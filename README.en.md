@@ -12,9 +12,29 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 **Latest successful branch build: 0.4.45** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/48368885002) · Source `2a2821085adf`
 <!-- UE_BUILD_END -->
 
-[Download ARM64 DMG](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) · [SHA-256](ue-boom-control/releases/latest/SHA256SUMS.txt) · [Build provenance](ue-boom-control/releases/latest/BUILD.md)
+## Download DMG
 
-These links become available after a successful CI build. No repository-wide GitHub Release is created.
+[![Download DMG for macOS](https://img.shields.io/badge/DOWNLOAD_DMG-macOS_Apple_Silicon-007AFF?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg)
+
+**[Direct download: UE-Boom-Control-arm64.dmg](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg)** · [SHA-256](ue-boom-control/releases/latest/SHA256SUMS.txt) · [Build provenance](ue-boom-control/releases/latest/BUILD.md)
+
+Apple Silicon (M1 or newer), macOS 13+. Open the DMG and copy the app into Applications, or use the command below to download, install and launch automatically. The DMG is ad-hoc signed, not notarized.
+
+## Install on macOS — one command
+
+Paste in macOS Terminal. The script resolves the project branch to a single immutable commit, downloads its ARM64 DMG and SHA-256 manifest, verifies the disk image and app signature, installs in `~/Applications`, opens the app and cleans project backups only after a launch check. It preserves app preferences. No Homebrew, Xcode or sudo is needed for installation.
+
+```bash
+/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install.sh -o "$f"; /bin/bash "$f"'
+```
+
+If the downloaded ad-hoc signed app is blocked after manual installation, first verify you obtained it from this repository. One-command repair for this app only (not a general Gatekeeper bypass):
+
+```bash
+/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/fix-dmg.sh -o "$f"; /bin/bash "$f"'
+```
+
+The install and repair scripts remove quarantine metadata **only on the verified app**. The app is ad-hoc signed, not Developer ID signed or notarized; a valid ad-hoc signature is an integrity check, not publisher authentication. Review source before running. Never disable system-wide security settings. If no successful branch DMG exists yet, the installer stops without modifying an existing installation.
 
 ## 0.4.42 — Optional Dock icon
 
@@ -64,21 +84,6 @@ Power-off requests pause the current macOS media session using an explicit pause
 
 Quick actions includes **Launch at login** (macOS Login Items via ServiceManagement) and **Start hidden**. Both are off by default; a menu bar item reopens the main window and provides Quit. Login Items approval may be required in System Settings. English and Tropical are the defaults for new preferences; previously saved language, speaker appearance and schedules are retained. Source changes do not imply a verified DMG is already published.
 
-## Quick installation — one command
-
-Paste in macOS Terminal. The script resolves the project branch to a single immutable commit, downloads its ARM64 DMG and SHA-256 manifest, verifies the disk image and app signature, installs in `~/Applications`, opens the app and cleans project backups only after a launch check. It preserves app preferences. No Homebrew, Xcode or sudo is needed for installation.
-
-```bash
-/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install.sh -o "$f"; /bin/bash "$f"'
-```
-
-If the downloaded ad-hoc signed app is blocked after manual installation, first verify you obtained it from this repository. One-command repair for this app only (not a general Gatekeeper bypass):
-
-```bash
-/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/fix-dmg.sh -o "$f"; /bin/bash "$f"'
-```
-
-The install and repair scripts remove quarantine metadata **only on the verified app**. The app is ad-hoc signed, not Developer ID signed or notarized; a valid ad-hoc signature is an integrity check, not publisher authentication. Review source before running. Never disable system-wide security settings. If no successful branch DMG exists yet, the installer stops without modifying an existing installation.
 
 ## Lightweight update (compatible command)
 
