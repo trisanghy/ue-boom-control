@@ -9,6 +9,7 @@ import CoreGraphics
 import ApplicationServices
 import UniformTypeIdentifiers
 import ImageIO
+import CoreImage
 import ServiceManagement
 
 private let languageKey = "uiLanguage.v1"
@@ -18,6 +19,7 @@ private var vietnamese: Bool { (captureMode ? captureArg("--language") : UserDef
 private func L(_ vi: String, _ en: String) -> String { vietnamese ? vi : en }
 private let captureArgs = ProcessInfo.processInfo.arguments
 private var captureMode: Bool { captureArgs.contains("--capture-ui") }
+private var captureDisconnected: Bool { captureMode && captureArg("--page") == "main-disconnected" }
 private func captureArg(_ key: String) -> String? {
     guard let i = captureArgs.firstIndex(of: key), i + 1 < captureArgs.count else { return nil }; return captureArgs[i+1]
 }
@@ -753,8 +755,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     override init() {
         super.init()
         if captureMode {
-            let sample = ClassicSpeaker(id: "02-00-00-00-00-01", name: "UE BOOM 3", connected: true)
-            classic = [sample]; classicSelected = sample.id; ready = true; battery = 78
+            let sample = ClassicSpeaker(id: "02-00-00-00-00-01", name: "UE BOOM 3", connected: !captureDisconnected)
+            classic = [sample]; classicSelected = sample.id; ready = true; battery = captureDisconnected ? nil : 78
             status = L("Dữ liệu minh họa CI · không kết nối Bluetooth", "CI sample data · no Bluetooth connection")
             schedules = [ScheduledJob(id: UUID(), action: .volumeSet, due: Date().addingTimeInterval(3600), target: sample.id, targetName: sample.name, days: [2,3,4,5,6], hour: 20, minute: 0, amount: 40, enabled: true)]
             return
@@ -2865,6 +2867,15 @@ private enum ApprovedSpeakerArt {
         previews.setObject(image, forKey: id as NSString)
         return image
     }
+    private static let captureImages = NSCache<NSString, NSImage>()
+    static func captureOriginal(_ id: String) -> NSImage? {
+        guard captureMode, ids.contains(id), let folder = captureArg("--artwork-dir") else { return nil }
+        if let image = captureImages.object(forKey: id as NSString) { return image }
+        let url = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(id + ".png")
+        guard let image = NSImage(contentsOf: url) else { return nil }
+        captureImages.setObject(image, forKey: id as NSString)
+        return image
+    }
     static func fullURL(_ id: String) -> URL? {
         guard ids.contains(id) else { return nil }
         return URL(string: "https://raw.githubusercontent.com/trisanghy/ue-boom-control/artwork-" + revision + "/ue-boom-control/assets/approved/v1/full/" + id + ".png")
@@ -3230,7 +3241,7 @@ struct ContentView: View {
     private var connected: Bool { model.confirmedConnected }
     private var appearanceKey: String { model.classicSelected.isEmpty ? "default" : model.classicSelected }
     private var selectedFinish: SpeakerFinish { SpeakerFinish.resolve((captureMode ? captureArg("--finish") : nil) ?? appearanceState.speakerFinishes[appearanceKey] ?? defaultSpeakerFinish) }
-    private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? (isBoom3 ? (appearanceState.productPhotos[selectedFinish.id] ?? ApprovedSpeakerArt.thumbnail(selectedFinish.id)) : nil) }
+    private var selectedArtwork: NSImage? { appearanceState.loadedSpeakerPhoto ?? (isBoom3 ? (appearanceState.productPhotos[selectedFinish.id] ?? (captureMode ? ApprovedSpeakerArt.captureOriginal(selectedFinish.id) : nil) ?? ApprovedSpeakerArt.thumbnail(selectedFinish.id)) : nil) }
     private var grayscaleAppearance: Bool { model.grayscaleAppearance }
     private var themeFabric: UInt32 { grayscaleAppearance ? 0x505050 : ThemeBackgroundPalette.softened(selectedFinish.fabric, finishID: selectedFinish.id) }
     private var themeCap: UInt32 { grayscaleAppearance ? 0x303030 : ThemeBackgroundPalette.softened(selectedFinish.cap, finishID: selectedFinish.id) }
@@ -3281,12 +3292,36 @@ struct ContentView: View {
         return Color(red: light(16), green: light(8), blue: light(0))
     }
     private var panel: Color { finishColor.opacity(0.16) }
+    // Bake the same Gaussian backdrop for isolated bitmap capture: AppKit's
+    // cacheDisplay can otherwise omit SwiftUI's compositor blur.
+    private static let captureBlurContext = CIContext(options: [.useSoftwareRenderer: true])
+    private static let captureBackdrops = NSCache<NSString, NSImage>()
+    private func captureBackdrop(_ art: NSImage, size: CGSize) -> NSImage? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        let key = "\(selectedFinish.id)-\(Int(size.width))x\(Int(size.height))-\(grayscaleAppearance)" as NSString
+        if let cached = Self.captureBackdrops.object(forKey: key) { return cached }
+        var rect = NSRect(origin: .zero, size: art.size)
+        guard let cg = art.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+        let input = CIImage(cgImage: cg)
+        let scale = max(size.width / input.extent.width, size.height / input.extent.height) * 1.14
+        let scaled = input.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let extent = CGRect(x: scaled.extent.midX - size.width / 2, y: scaled.extent.midY - size.height / 2, width: size.width, height: size.height).integral
+        let blurred = scaled.clampedToExtent().applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: backgroundSaturation]).applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 42.0]).cropped(to: extent)
+        guard let rendered = Self.captureBlurContext.createCGImage(blurred, from: extent) else { return nil }
+        let image = NSImage(cgImage: rendered, size: size)
+        Self.captureBackdrops.setObject(image, forKey: key)
+        return image
+    }
     private var themedBackground: some View {
         GeometryReader { proxy in
             ZStack {
                 grayscaleAppearance ? Color(white: 0.065) : Color(red: 0.065, green: 0.067, blue: 0.083)
                 LinearGradient(colors: [finishColor.opacity(0.62), SpeakerFinish.color(themeCap).opacity(0.38), .black.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                if let art = selectedArtwork {
+                if let art = selectedArtwork, captureMode {
+                    if let backdrop = captureBackdrop(art, size: proxy.size) {
+                        Image(nsImage: backdrop).resizable().interpolation(.high).frame(width: proxy.size.width, height: proxy.size.height).opacity(0.35)
+                    }
+                } else if let art = selectedArtwork {
                     Image(nsImage: art).resizable().scaledToFill()
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .clipped().scaleEffect(1.14).saturation(backgroundSaturation).blur(radius: 42).opacity(0.35)
@@ -3983,8 +4018,16 @@ struct ContentView: View {
     }
     var body: some View {
         if captureMode {
-            VStack(spacing: 4) { captureContent; Text(L("Ảnh giao diện · dữ liệu minh họa CI", "UI screenshot · CI sample data")).font(.caption2).foregroundStyle(muted) }
-                .padding(8).background(themedBackground).preferredColorScheme(.dark).tint(violet).environment(\.speakerAccent, violet).allowsHitTesting(false)
+            VStack(spacing: 4) {
+                captureContent
+                Text(L("Ảnh giao diện · dữ liệu minh họa CI", "UI screenshot · CI sample data")).font(.caption2).foregroundStyle(muted)
+                    .padding(.bottom, 6)
+            }
+                .background {
+                    // Dashboard already paints its own backdrop; avoid compositing a second copy.
+                    if ["main", "main-disconnected"].contains(captureArg("--page") ?? "main") { Color(white: 0.065) }
+                    else { themedBackground }
+                }.preferredColorScheme(.dark).tint(violet).environment(\.speakerAccent, violet).allowsHitTesting(false)
                 .environment(\.locale, Locale(identifier: vietnamese ? "vi_VN" : "en_US"))
                 .fixedSize()
         } else { dashboard.environment(\.locale, Locale(identifier: language == "vi" ? "vi_VN" : "en_US")) }
@@ -4008,8 +4051,13 @@ struct ContentView: View {
         window.orderFront(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(1))
         hosting.layoutSubtreeIfNeeded(); hosting.displayIfNeeded()
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { exit(3) }
+        // Explicit Retina raster: independent of the CI runner's backing scale.
+        let pixelWidth = Int(ceil(hosting.bounds.width * 2))
+        let pixelHeight = Int(ceil(hosting.bounds.height * 2))
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixelWidth, pixelsHigh: pixelHeight, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { exit(3) }
+        rep.size = hosting.bounds.size
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        guard rep.pixelsWide == pixelWidth, rep.pixelsHigh == pixelHeight else { exit(3) }
         guard rep.pixelsWide > 10, rep.pixelsHigh > 10, let png = rep.representation(using: .png, properties: [:]) else { exit(4) }
         let colors = Set((1...8).flatMap { y in (1...8).compactMap { x in rep.colorAt(x: rep.pixelsWide*x/9, y: rep.pixelsHigh*y/9)?.description } })
         guard colors.count > 2 else { exit(6) }
