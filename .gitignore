@@ -1,0 +1,6 @@
+.DS_Store
+**/.DS_Store
+ue-boom-control/dist/
+ue-boom-control/.build/
+ue-boom-control/build/
+*.xcuserstate
