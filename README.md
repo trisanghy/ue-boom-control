@@ -12,9 +12,21 @@
 **Bản CI thành công mới nhất trên nhánh: 0.4.45** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/48368885002) · Source `2a2821085adf`
 <!-- UE_BUILD_END -->
 
-[Tải DMG ARM64](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) · [SHA-256](ue-boom-control/releases/latest/SHA256SUMS.txt) · [Thông tin bản build](ue-boom-control/releases/latest/BUILD.md)
+## Tải ứng dụng DMG
 
-Các link sẽ hoạt động sau khi CI thành công. Không tạo GitHub Release chung của repo.
+[![Tải DMG cho macOS](https://img.shields.io/badge/TẢI_DMG-macOS_Apple_Silicon-007AFF?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg)
+
+**[Tải trực tiếp UE-Boom-Control-arm64.dmg](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg)** · [SHA-256](ue-boom-control/releases/latest/SHA256SUMS.txt) · [Thông tin bản build](ue-boom-control/releases/latest/BUILD.md)
+
+Dành cho Mac Apple Silicon (M1 trở lên), macOS 13+. Tải file DMG, mở và chép ứng dụng vào Applications; hoặc dùng lệnh bên dưới để tự động tải, cài và mở ứng dụng. Bản DMG ký ad-hoc, chưa notarize.
+
+## Cài đặt ngay trên macOS — một lệnh
+
+```bash
+/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install.sh -o "$f"; /bin/bash "$f"'
+```
+
+Tải đúng DMG ARM64 của bản CI mới nhất của dự án, kiểm tra SHA-256, xác minh ảnh đĩa/chữ ký, cài vào `~/Applications`, mở app và dọn bản sao lưu sau kiểm tra tiến trình. Không cần sudo, Homebrew hoặc Xcode để cài. Cấu hình và lịch được giữ. Nếu chưa có release CI, script dừng mà không thay thế app cũ.
 
 ## 0.4.42 — Tùy chọn ẩn biểu tượng Dock
 
@@ -64,13 +76,6 @@ Khi yêu cầu tắt loa đang kết nối, ứng dụng gửi lệnh Pause riê
 
 Tác vụ nhanh có **Khởi động cùng hệ thống** (Login Items của macOS qua ServiceManagement) và **Ẩn khi khởi động**. Mặc định tắt cả hai; có biểu tượng thanh menu để mở lại cửa sổ hoặc thoát. macOS có thể yêu cầu cho phép trong Cài đặt hệ thống. Tiếng Anh và Tropical là mặc định khi chưa lưu tùy chọn; giữ ngôn ngữ, ảnh loa và lịch đã lưu. Chỉ tải DMG sau khi CI xác minh thành công.
 
-## Cài nhanh một lệnh
-
-```bash
-/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install.sh -o "$f"; /bin/bash "$f"'
-```
-
-Tải đúng DMG ARM64 của bản CI mới nhất của dự án, kiểm tra SHA-256, xác minh ảnh đĩa/chữ ký, cài vào `~/Applications`, mở app và dọn bản sao lưu sau kiểm tra tiến trình. Không cần sudo, Homebrew hoặc Xcode để cài. Cấu hình và lịch được giữ. Nếu chưa có release CI, script dừng mà không thay thế app cũ.
 
 ## Fix lỗi mở app từ DMG — một lệnh
 
