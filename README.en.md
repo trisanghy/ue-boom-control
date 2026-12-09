@@ -9,7 +9,7 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 [CI builds](https://github.com/trisanghy/ue-boom-control/actions) · [Branch DMG files](https://github.com/trisanghy/ue-boom-control/tree/main/ue-boom-control/releases/latest) · [Source](ue-boom-control/Sources/Main.swift) · [Bluetooth protocol and engineering notes](ue-boom-control/docs/PROTOCOL.en.md)
 
 <!-- UE_BUILD_BEGIN -->
-**Latest successful branch build: 0.4.45** · [CI](https://github.com/trisanghy/trisanghy.github.io/actions/runs/47640110926) · Source `4e9e1ea82813`
+**Latest successful branch build: 0.4.45** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/48368885002) · Source `2a2821085adf`
 <!-- UE_BUILD_END -->
 
 [Download ARM64 DMG](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) · [SHA-256](ue-boom-control/releases/latest/SHA256SUMS.txt) · [Build provenance](ue-boom-control/releases/latest/BUILD.md)
