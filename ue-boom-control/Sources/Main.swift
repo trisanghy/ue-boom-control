@@ -1848,7 +1848,7 @@ final class DirectSpeakerVolumeController: ObservableObject, VolumeBarControl {
     @Published private(set) var boundary: String?
     @Published private(set) var message = L("Chờ kết nối loa để đọc âm lượng.", "Connect the speaker to read volume.")
     var report: ((String) -> Void)?
-    init() { if captureMode { level = 16; volume = 16.0 / 31.0 } }
+    init() { if captureMode && !captureDisconnected { level = 16; volume = 16.0 / 31.0 } }
     var available: Bool { !busy && !dragging && draft == nil && model?.directVolumeReady == true }
     var hasOutput: Bool { model?.directVolumeReady == true }
     var canVolume: Bool { level != nil && (captureMode || (model?.ready == true && (model?.confirmedConnected == true || (disconnectedSince.map { Date().timeIntervalSince($0) < 5 } ?? false)))) }
@@ -2084,7 +2084,7 @@ final class SystemMediaController: ObservableObject {
     @Published private(set) var nowPlayingStatus = L("Chưa có nội dung đang phát", "Nothing playing")
     @Published private(set) var seekDraft: Double?
     init() {
-        if captureMode {
+        if captureMode && !captureDisconnected {
             nowPlaying = NowPlayingSnapshot(title: "Sample Track", artist: "Demo Artist", bundle: "example.demo", identity: "sample", duration: 240, elapsed: 83, playing: true, rate: 0, received: ProcessInfo.processInfo.systemUptime)
             helperStatus = L("Media: dữ liệu minh họa", "Media: sample data")
         }
