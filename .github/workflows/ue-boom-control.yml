@@ -67,7 +67,7 @@ jobs:
           (cd dist; shasum -a 256 -c SHA256SUMS.txt)
           if [[ "$UE_CAPTURE_OUTCOME" == success ]]; then
             for lang in en vi; do
-              for page in main speaker device paired actions media schedule settings settings-advanced appearance; do
+              for page in main main-disconnected speaker device paired actions media schedule settings settings-advanced appearance; do
                 test -s "screenshots/$page-$lang.png"
               done
             done
@@ -76,7 +76,7 @@ jobs:
           cp dist/UE-Boom-Control-arm64.dmg dist/SHA256SUMS.txt releases/latest/
           printf 'Version: %s\n\nSource commit: %s\n\nCI run: https://github.com/%s/actions/runs/%s\n\nApple Silicon, ad-hoc signed, not notarized. Build and disk-image verification passed; screenshot capture is tracked separately. No physical Bluetooth test.\n' "$version" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > releases/latest/BUILD.md
           if [[ "$UE_CAPTURE_OUTCOME" == success ]]; then
-            printf 'Source commit: %s\n\nGitHub Actions run: https://github.com/%s/actions/runs/%s\n\nActual SwiftUI render with labeled sample data (no physical speaker or real media).\n' "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > screenshots/BUILD.md
+            printf 'Source commit: %s\n\nGitHub Actions run: https://github.com/%s/actions/runs/%s\n\nActual SwiftUI render at 2x scale with full-resolution artwork and labeled sample data (no physical speaker or real media).\n' "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > screenshots/BUILD.md
           fi
           export UE_VERSION="$version"
           python3 - <<'PY'
@@ -90,11 +90,11 @@ jobs:
               updated, count = re.subn(r'<!-- UE_BUILD_BEGIN -->.*?<!-- UE_BUILD_END -->', lambda _: new, old, flags=re.S)
               assert count == 1, filename
               if os.environ.get('UE_CAPTURE_OUTCOME') == 'success':
-                  pages = ['main','speaker','device','paired','actions','media','schedule','settings','settings-advanced','appearance']
+                  pages = ['main','main-disconnected','speaker','device','paired','actions','media','schedule','settings','settings-advanced','appearance']
                   if filename == 'README.en.md':
-                      rows = ['| English | Vietnamese |', '|---|---|'] + [f'| ![{p} English](ue-boom-control/screenshots/{p}-en.png) | ![{p} Vietnamese](ue-boom-control/screenshots/{p}-vi.png) |' for p in pages]
+                      rows = ['| English | Vietnamese |', '|---|---|'] + [f'| ![{p} English](ue-boom-control/screenshots/{p}-en.png?v={sha[:12]}) | ![{p} Vietnamese](ue-boom-control/screenshots/{p}-vi.png?v={sha[:12]}) |' for p in pages]
                   else:
-                      rows = ['| Chức năng | Giao diện tiếng Việt |', '|---|---|'] + [f'| {label} | ![{label}](ue-boom-control/screenshots/{p}-vi.png) |' for p,label in zip(pages,['Toàn cảnh','Loa và nguồn','Thông tin','Ghép đôi','Tác vụ nhanh','Media và âm lượng','Lịch tự động','Cài đặt','Cài đặt nâng cao','Bộ sưu tập màu loa'])]
+                      rows = ['| Chức năng | Giao diện tiếng Việt |', '|---|---|'] + [f'| {label} | ![{label}](ue-boom-control/screenshots/{p}-vi.png?v={sha[:12]}) |' for p,label in zip(pages,['Toàn cảnh — đã kết nối','Toàn cảnh — chưa kết nối','Loa và nguồn','Thông tin','Ghép đôi','Tác vụ nhanh','Media và âm lượng','Lịch tự động','Cài đặt','Cài đặt nâng cao','Bộ sưu tập màu loa'])]
                   provenance = (f'**Screenshot source:** `{sha[:12]}` · [CI capture]({run}) · [Provenance](ue-boom-control/screenshots/BUILD.md)' if filename == 'README.en.md' else f'**Ảnh chụp từ mã nguồn:** `{sha[:12]}` · [CI chụp ảnh]({run}) · [Thông tin ảnh](ue-boom-control/screenshots/BUILD.md)')
                   gallery = '<!-- UE_GALLERY_BEGIN -->\n' + provenance + '\n\n' + '\n'.join(rows) + '\n<!-- UE_GALLERY_END -->'
                   updated, count = re.subn(r'<!-- UE_GALLERY_BEGIN -->.*?<!-- UE_GALLERY_END -->', lambda _: gallery, updated, flags=re.S)
