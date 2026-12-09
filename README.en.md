@@ -9,7 +9,7 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 [CI builds](https://github.com/trisanghy/ue-boom-control/actions) · [Branch DMG files](https://github.com/trisanghy/ue-boom-control/tree/main/ue-boom-control/releases/latest) · [Source](ue-boom-control/Sources/Main.swift) · [Bluetooth protocol and engineering notes](ue-boom-control/docs/PROTOCOL.en.md)
 
 <!-- UE_BUILD_BEGIN -->
-**Latest successful branch build: 0.4.45** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/48368885002) · Source `2a2821085adf`
+**Latest successful branch build: 0.4.45** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/48381314350) · Source `02fbd59b183b`
 <!-- UE_BUILD_END -->
 
 ## Download DMG
@@ -165,6 +165,8 @@ CI captures the **actual built SwiftUI views**, in an isolated capture mode with
 **Interactive speaker image:** Click the body of the speaker image (outside the +/− symbols) to turn the speaker on or off, just like the Power button. Click **+** directly on the image to increase volume by one hardware step, or **−** to decrease it by one step. These two hotspots use direct RFCOMM volume commands with ACK and readback; they do not toggle power. No need to use the volume slider.
 
 <!-- UE_GALLERY_BEGIN -->
+**Screenshot source:** `02fbd59b183b` · [CI capture](https://github.com/trisanghy/ue-boom-control/actions/runs/48381314350) · [Provenance](ue-boom-control/screenshots/BUILD.md)
+
 | English | Vietnamese |
 |---|---|
 | ![main English](ue-boom-control/screenshots/main-en.png) | ![main Vietnamese](ue-boom-control/screenshots/main-vi.png) |
@@ -175,6 +177,7 @@ CI captures the **actual built SwiftUI views**, in an isolated capture mode with
 | ![media English](ue-boom-control/screenshots/media-en.png) | ![media Vietnamese](ue-boom-control/screenshots/media-vi.png) |
 | ![schedule English](ue-boom-control/screenshots/schedule-en.png) | ![schedule Vietnamese](ue-boom-control/screenshots/schedule-vi.png) |
 | ![settings English](ue-boom-control/screenshots/settings-en.png) | ![settings Vietnamese](ue-boom-control/screenshots/settings-vi.png) |
+| ![settings-advanced English](ue-boom-control/screenshots/settings-advanced-en.png) | ![settings-advanced Vietnamese](ue-boom-control/screenshots/settings-advanced-vi.png) |
 | ![appearance English](ue-boom-control/screenshots/appearance-en.png) | ![appearance Vietnamese](ue-boom-control/screenshots/appearance-vi.png) |
 <!-- UE_GALLERY_END -->
 

@@ -9,7 +9,7 @@
 [CI](https://github.com/trisanghy/ue-boom-control/actions) · [Tệp DMG trên nhánh](https://github.com/trisanghy/ue-boom-control/tree/main/ue-boom-control/releases/latest) · [Mã nguồn](ue-boom-control/Sources/Main.swift) · [Giao thức chi tiết](ue-boom-control/docs/PROTOCOL.vi.md)
 
 <!-- UE_BUILD_BEGIN -->
-**Bản CI thành công mới nhất trên nhánh: 0.4.45** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/48368885002) · Source `2a2821085adf`
+**Bản CI thành công mới nhất trên nhánh: 0.4.45** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/48381314350) · Source `02fbd59b183b`
 <!-- UE_BUILD_END -->
 
 ## Tải ứng dụng DMG
@@ -165,6 +165,8 @@ Chưa có lệnh giành quyền phát, chỉnh EQ và cập nhật firmware đã
 **Hình loa có thể tương tác trực tiếp:** Bấm vào thân hình loa (ngoài vùng dấu +/−) để bật hoặc tắt loa, tương tự nút nguồn. Bấm trực tiếp dấu **+** trên hình để tăng âm lượng một nấc phần cứng, hoặc dấu **−** để giảm một nấc. Hai vùng này điều khiển âm lượng loa qua RFCOMM, chờ ACK và đọc lại mức thực tế, không kích hoạt bật/tắt nguồn. Không cần kéo thanh âm lượng.
 
 <!-- UE_GALLERY_BEGIN -->
+**Ảnh chụp từ mã nguồn:** `02fbd59b183b` · [CI chụp ảnh](https://github.com/trisanghy/ue-boom-control/actions/runs/48381314350) · [Thông tin ảnh](ue-boom-control/screenshots/BUILD.md)
+
 | Chức năng | Giao diện tiếng Việt |
 |---|---|
 | Toàn cảnh | ![Toàn cảnh](ue-boom-control/screenshots/main-vi.png) |
@@ -175,6 +177,7 @@ Chưa có lệnh giành quyền phát, chỉnh EQ và cập nhật firmware đã
 | Media và âm lượng | ![Media và âm lượng](ue-boom-control/screenshots/media-vi.png) |
 | Lịch tự động | ![Lịch tự động](ue-boom-control/screenshots/schedule-vi.png) |
 | Cài đặt | ![Cài đặt](ue-boom-control/screenshots/settings-vi.png) |
+| Cài đặt nâng cao | ![Cài đặt nâng cao](ue-boom-control/screenshots/settings-advanced-vi.png) |
 | Bộ sưu tập màu loa | ![Bộ sưu tập màu loa](ue-boom-control/screenshots/appearance-vi.png) |
 <!-- UE_GALLERY_END -->
 
