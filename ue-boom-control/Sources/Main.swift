@@ -4054,14 +4054,33 @@ struct ContentView: View {
         // Explicit Retina raster: independent of the CI runner's backing scale.
         let pixelWidth = Int(ceil(hosting.bounds.width * 2))
         let pixelHeight = Int(ceil(hosting.bounds.height * 2))
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixelWidth, pixelsHigh: pixelHeight, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { exit(3) }
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: pixelWidth, pixelsHigh: pixelHeight,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: NSColorSpaceName.deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { exit(3) }
         rep.size = hosting.bounds.size
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
         guard rep.pixelsWide == pixelWidth, rep.pixelsHigh == pixelHeight else { exit(3) }
-        guard rep.pixelsWide > 10, rep.pixelsHigh > 10, let png = rep.representation(using: .png, properties: [:]) else { exit(4) }
-        let colors = Set((1...8).flatMap { y in (1...8).compactMap { x in rep.colorAt(x: rep.pixelsWide*x/9, y: rep.pixelsHigh*y/9)?.description } })
+        guard rep.pixelsWide > 10, rep.pixelsHigh > 10 else { exit(4) }
+        guard let png: Data = rep.representation(using: NSBitmapImageRep.FileType.png, properties: [:]) else { exit(4) }
+        var colors = Set<String>()
+        for y in 1...8 {
+            let py = pixelHeight * y / 9
+            for x in 1...8 {
+                let px = pixelWidth * x / 9
+                if let color = rep.colorAt(x: px, y: py) { colors.insert(color.description) }
+            }
+        }
         guard colors.count > 2 else { exit(6) }
-        do { try png.write(to: URL(fileURLWithPath: path), options: .atomic); window.orderOut(nil); exit(0) } catch { fputs("\(error)\n", stderr); exit(5) }
+        do {
+            try png.write(to: URL(fileURLWithPath: path), options: Data.WritingOptions.atomic)
+            window.orderOut(nil)
+            exit(0)
+        } catch {
+            fputs("\(error)\n", stderr)
+            exit(5)
+        }
     }
     private var dashboard: some View {
         VStack(spacing: 0) {
