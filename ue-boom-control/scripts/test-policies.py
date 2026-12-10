@@ -261,7 +261,9 @@ protocol ObservableObject {}
     var wrappedValue: Value
     init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
 }
-let captureMode = false
+// The extracted real controller uses both capture flags. Default to production mode.
+var captureMode = false
+var captureDisconnected = false
 final class Controller {
     var classicSelected = "speaker"
     var confirmedConnected = true
@@ -292,6 +294,16 @@ final class Controller {
 code += section('protocol VolumeBarControl:', 'final class EndpointVolumeController:')
 code += section('final class DirectSpeakerVolumeController:', 'private enum MediaCommandPolicy')
 code += """
+// Connected and disconnected CI captures must show truthful initial volume.
+captureMode = true
+let connectedCapture = DirectSpeakerVolumeController()
+assert(connectedCapture.canVolume && connectedCapture.percent == "52%")
+captureDisconnected = true
+let disconnectedCapture = DirectSpeakerVolumeController()
+assert(!disconnectedCapture.canVolume && disconnectedCapture.percent == "—")
+assert(!disconnectedCapture.muted)
+captureMode = false
+captureDisconnected = false
 let fake = Controller()
 let control = DirectSpeakerVolumeController()
 control.configure(fake)
