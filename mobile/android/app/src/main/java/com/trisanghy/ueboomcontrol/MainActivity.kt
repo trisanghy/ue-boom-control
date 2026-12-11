@@ -27,7 +27,6 @@ class MainActivity : Activity() {
     private val timer = Executors.newSingleThreadScheduledExecutor()
     private val spp = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val powerId = UUID.fromString("C6D6DC0D-07F5-47EF-9B59-630622B01FD3")
-    private val stateId = UUID.fromString("4356a21c-a599-4b94-a1c8-4b91fca02a9a")
     private val batteryId = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
     private val batteryService = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
     private val prefs by lazy { getSharedPreferences("boom",MODE_PRIVATE) }
@@ -112,7 +111,46 @@ class MainActivity : Activity() {
     private var activePower: Boolean?=null
     private val sizeOptions=listOf(100,125,135,150,170)
     private val speakerPercent get()=prefs.getInt("speakerImagePercent",if(prefs.getBoolean("largeSpeaker",true))125 else 100).let{if(it in sizeOptions)it else 125}
-    private fun wantsOff()= !powerRequestedOff && (volumeVerified || liveVolume || wakeRequestedAt>0L)
+    private var powerEpoch=0
+    private var offRequestedAt=0L
+    private var lastVolumeEvidenceAt=0L
+    private var powerCooldownUntil=0L
+    private fun routedToSpeaker():Boolean {
+        val address=classic?.address ?: return false
+        if(Build.VERSION.SDK_INT<28)return false
+        return runCatching{audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any{it.type==android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && it.address.equals(address,true)}}.getOrDefault(false)
+    }
+    private fun freshVolumeEvidence()=volumeVerified && PowerPolicy.fresh(lastVolumeEvidenceAt,SystemClock.elapsedRealtime())
+    private fun wantsOff()=PowerPolicy.wantsOff(powerRequestedOff,routedToSpeaker() || freshVolumeEvidence() || liveVolume,wakeRequestedAt,SystemClock.elapsedRealtime())
+    private fun waitingForWake()=PowerPolicy.waiting(wakeRequestedAt,SystemClock.elapsedRealtime()) && !routedToSpeaker() && !freshVolumeEvidence()
+    private fun powerReady()=activePower==null && queuedPower==null && scanDialog==null && !hostDialogOpen && !waitingForWake() && SystemClock.elapsedRealtime()>=powerCooldownUntil
+    private fun expirePowerEvidence(){
+        val now=SystemClock.elapsedRealtime()
+        if(wakeRequestedAt!=0L && !PowerPolicy.fresh(wakeRequestedAt,now))wakeRequestedAt=0
+        if(powerRequestedOff && !PowerPolicy.fresh(offRequestedAt,now)){powerRequestedOff=false;offRequestedAt=0}
+    }
+    private fun recordPowerSent(on:Boolean){
+        val now=SystemClock.elapsedRealtime()
+        val token=++powerEpoch
+        volumeVerified=false;lastVolumeEvidenceAt=0
+        powerRequestedOff=!on;offRequestedAt=if(on)0 else now
+        wakeRequestedAt=if(on)now else 0
+        powerCooldownUntil=now+1500
+        if(!on)volume=null
+        main.postDelayed({if(!destroyed && powerEpoch==token)sync()},1600)
+        main.postDelayed({if(!destroyed && powerEpoch==token)sync()},12100)
+        main.postDelayed({if(!destroyed && powerEpoch==token){expirePowerEvidence();sync()}},45100)
+        if(on)scheduleWakeRead(token,1)
+    }
+    private fun scheduleWakeRead(token:Int,attempt:Int){
+        if(attempt>3)return
+        val selected=classic ?: return
+        main.postDelayed({
+            if(destroyed || classic!=selected || powerEpoch!=token || !PowerPolicy.fresh(wakeRequestedAt,SystemClock.elapsedRealtime()))return@postDelayed
+            if(busy || gattBusy || activePower!=null || queuedPower!=null || scanDialog!=null){scheduleWakeRead(token,attempt);return@postDelayed}
+            direct("Đọc âm lượng",completion={result->if(result==null && powerEpoch==token)scheduleWakeRead(token,attempt+1)}){readVolume(it)}
+        },3500)
+    }
     private val holdStops=mutableListOf<()->Unit>()
     private fun stopHolds(){holdStops.toList().forEach{it()}}
     private val artDimFilter=ColorMatrixColorFilter(ColorMatrix().apply{setSaturation(0f)})
@@ -125,7 +163,7 @@ class MainActivity : Activity() {
     private lateinit var speakerArt:ImageView
     private lateinit var artPlus:View
     private lateinit var artMinus:View
-    private val batteryPoll=object:Runnable { override fun run(){ if(destroyed || !foreground)return;autoBattery();main.postDelayed(this,15000) } }
+    private val batteryPoll=object:Runnable { override fun run(){ if(destroyed || !foreground)return;sync();autoBattery();main.postDelayed(this,15000) } }
     private val liveStart=Runnable { liveScheduled=false;startLiveVolume() }
     private var systemVolumeSlider: SeekBar? = null
     private val audioObserver = object: android.database.ContentObserver(main) {
@@ -284,13 +322,14 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button("Trước"){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)});keys.addWeight(button("Phát / Dừng"){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)},6);keys.addWeight(button("Tiếp"){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.3.1  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.3.2  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         setContentView(backdropRoot); sync()
     }
     private fun sync() {
         if(destroyed) return
+        expirePowerEvidence()
         title.text=try { classic?.name ?: bleName.ifEmpty { "BOOM 3" } } catch(_:SecurityException) { "BOOM 3" }
-        status.text=when { busy || gattBusy -> "● Đang xử lý";powerRequestedOff -> "○ Đã gửi tắt loa";power!=null -> "● BLE sẵn sàng";classic!=null && volumeVerified -> "● Đã đọc từ loa";wakeRequestedAt>0 && SystemClock.elapsedRealtime()-wakeRequestedAt<45000 -> "● Đã gửi bật loa";classic!=null -> "● Đã chọn loa";else -> "○ Chưa chọn loa" }
+        status.text=when { activePower==true || queuedPower==true -> "● Đang bật loa";activePower==false || queuedPower==false -> "● Đang tắt loa";powerRequestedOff -> "○ Đã gửi tắt · chưa xác nhận";routedToSpeaker() || freshVolumeEvidence() -> "● Loa đã kết nối";wakeRequestedAt>0 -> "● Đã gửi bật · chờ kết nối";busy || gattBusy -> "● Đang đồng bộ";classic!=null -> "○ Chưa rõ nguồn";else -> "○ Chưa chọn loa" }
         pin.text="PIN "+(batteryValue?.let { "$it%" } ?: "—")
         pin.setTextColor(if(batteryValue!=null)accent else 0xffa6afc3.toInt())
         val dimmed=!wantsOff() || activePower==false
@@ -309,9 +348,9 @@ class MainActivity : Activity() {
         muteButton.text=if((desiredVolume.get().takeIf{it>=0} ?: volume)==0) "Bật tiếng" else "Tắt tiếng"
         selectButton.isEnabled=!busy && !gattBusy
         val transition=activePower ?: queuedPower
-        powerButton.text=when(transition){true->"⏻  Đang bật…";false->"⏻  Đang tắt…";null->if(wantsOff())"⏻  Tắt loa" else "⏻  Bật loa"}
-        powerButton.isEnabled=transition==null
-        speakerArt.isEnabled=transition==null
+        powerButton.text=when(transition){true->"Đang bật…";false->"Đang tắt…";null->if(waitingForWake())"Đang chờ kết nối…" else if(wantsOff())"Tắt loa" else "Bật loa"}
+        powerButton.isEnabled=powerReady()
+        speakerArt.isEnabled=powerReady()
     }
     private fun note(s: String) { lastDetail=s; if(!destroyed) detail.text=s }
     private fun withPermission(action: () -> Unit) {
@@ -330,14 +369,14 @@ class MainActivity : Activity() {
     }
     private fun choose() = withPermission {
         AlertDialog.Builder(this).setTitle("Chọn kết nối").setItems(arrayOf("Classic — âm lượng trực tiếp","BLE — nguồn và pin","Mở Cài đặt Bluetooth","Ngắt và xóa lựa chọn")) { _,which ->
-            when(which){0->chooseClassic();1->scan();2->startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS));3->{pendingWake=false;prefs.edit().remove(linkKey()).remove(batteryLinkKey()).apply();closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;powerRequestedOff=false;wakeRequestedAt=0;activePower=null;queuedPower=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null; classic=null;soundRequest=null;volumeVerified=false; volume=null; lastNonzero=null;prefs.edit().remove("classicAddress").remove("bleAddress").apply(); sync(); note("Đã xóa lựa chọn.")}}
+            when(which){0->chooseClassic();1->scan();2->startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS));3->{pendingWake=false;prefs.edit().remove(linkKey()).remove(batteryLinkKey()).apply();closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;activePower=null;queuedPower=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null; classic=null;soundRequest=null;volumeVerified=false; volume=null; lastNonzero=null;prefs.edit().remove("classicAddress").remove("bleAddress").apply(); sync(); note("Đã xóa lựa chọn.")}}
         }.show()
     }
     private fun chooseClassic() {
         val list=adapter.bondedDevices.filter { it.name?.contains("boom",true)==true }.sortedBy { it.name }
         if(list.isEmpty()){ note("Chưa có loa BOOM đã ghép đôi."); startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); return }
         AlertDialog.Builder(this).setTitle("Loa đã ghép đôi").setItems(list.map { (it.name ?: "BOOM")+" · "+it.address.takeLast(5) }.toTypedArray()) { _,i ->
-            pendingWake=false;closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;powerRequestedOff=false;wakeRequestedAt=0;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;volumeVerified=false;soundRequest=null; classic=list[i]; prefs.edit().putString("classicAddress",list[i].address).remove("bleAddress").apply(); volume=null; lastNonzero=null; sync(); direct("Đọc âm lượng"){ s->readVolume(s) }
+            pendingWake=false;closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;volumeVerified=false;soundRequest=null; classic=list[i]; prefs.edit().putString("classicAddress",list[i].address).remove("bleAddress").apply(); volume=null; lastNonzero=null; sync(); direct("Đọc âm lượng"){ s->readVolume(s) }
         }.show()
     }
     private fun direct(action:String, completion:((Int?)->Unit)?=null, task:(BluetoothSocket)->Int?) {
@@ -352,13 +391,13 @@ class MainActivity : Activity() {
                 var message="Đã gửi lệnh; chưa xác minh trạng thái vật lý."
                 try {
                     val active=device.createRfcommSocketToServiceRecord(spp); s=active; socket=active
-                    deadline=timer.schedule({ try { active.close() } catch(_:Exception){} },if(action=="Tắt nguồn") 15 else 45,TimeUnit.SECONDS)
+                    deadline=timer.schedule({ try { active.close() } catch(_:Exception){} },if(action=="Tắt nguồn") 15 else if(action=="Đọc âm lượng") 8 else 45,TimeUnit.SECONDS)
                     adapter.cancelDiscovery(); active.connect()
                     result=task(active)
                     if(result!=null) message="Đã đọc lại mức âm lượng từ loa."
                 } catch(e:Exception){ message="Chưa xác nhận: "+(e.message ?: "lỗi kết nối") }
                 finally { deadline?.cancel(false); try { s?.close() } catch(_:Exception){}; socket=null }
-                main.post { if(!destroyed){ busy=false; if(classic==device){ if(result!=null){volume=result;volumeVerified=true;powerRequestedOff=false;wakeRequestedAt=0; if(result!!>0 && desiredVolume.get()!=0)lastNonzero=result} else if(action=="Tắt nguồn" || action=="Đặt âm lượng" || action=="Chỉnh âm lượng" || action=="Đổi trạng thái tắt tiếng" || action=="Đọc âm lượng") {volumeVerified=false;if(action=="Tắt nguồn") volume=null}; note(message) };completion?.invoke(result);sync();drainActions() } }
+                main.post { if(!destroyed){ busy=false; if(classic==device){ if(result!=null){volume=result;volumeVerified=true;lastVolumeEvidenceAt=SystemClock.elapsedRealtime();powerRequestedOff=false;offRequestedAt=0;wakeRequestedAt=0; if(result!!>0 && desiredVolume.get()!=0)lastNonzero=result} else if(action=="Tắt nguồn" || action=="Đặt âm lượng" || action=="Chỉnh âm lượng" || action=="Đổi trạng thái tắt tiếng" || action=="Đọc âm lượng") {volumeVerified=false;if(action=="Tắt nguồn") volume=null}; note(message) };completion?.invoke(result);sync();drainActions() } }
             }
         }
     }
@@ -379,7 +418,7 @@ class MainActivity : Activity() {
         }) { s ->
             var current=readVolume(s)
             do {
-                current=Protocol.trackVolume(current,{desiredVolume.get().coerceIn(0,31)},{readVolume(s)},{p->Protocol.volumeWrite(s.inputStream,s.outputStream,p)},{ms->Thread.sleep(ms)},{v->main.post{if(!destroyed){volume=v;volumeVerified=true;if(v>0 && desiredVolume.get()!=0)lastNonzero=v}}})
+                current=Protocol.trackVolume(current,{desiredVolume.get().coerceIn(0,31)},{readVolume(s)},{p->Protocol.volumeWrite(s.inputStream,s.outputStream,p)},{ms->Thread.sleep(ms)},{v->main.post{if(!destroyed){volume=v;volumeVerified=true;lastVolumeEvidenceAt=SystemClock.elapsedRealtime();if(v>0 && desiredVolume.get()!=0)lastNonzero=v}}})
                 Thread.sleep(180)
             }while(desiredVolume.get()>=0 && desiredVolume.get()!=current)
             current
@@ -472,7 +511,7 @@ class MainActivity : Activity() {
         if(desiredVolume.get()>=0)startLiveVolume()
     }
     private fun autoBattery(){
-        if(activePower!=null || hostDialogOpen || !foreground || !prefs.getBoolean("autoBattery",true) || classic==null || powerRequestedOff || busy || gattBusy || queuedPower!=null || scanCallback!=null || scanDialog!=null || desiredVolume.get()>=0)return
+        if(activePower!=null || waitingForWake() || hostDialogOpen || !foreground || !prefs.getBoolean("autoBattery",true) || classic==null || powerRequestedOff || busy || gattBusy || queuedPower!=null || scanCallback!=null || scanDialog!=null || desiredVolume.get()>=0)return
         val now=SystemClock.elapsedRealtime()
         if((lastBatteryAttempt!=0L && now-lastBatteryAttempt<60000) || (pinUpdated!=0L && now-pinUpdated<60000))return
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return
@@ -480,16 +519,27 @@ class MainActivity : Activity() {
         val d=batteryLinkedBle() ?: classic ?: return
         lastBatteryAttempt=now;connectBle(d,BleTask.BATTERY,identityConfirmed=true)
     }
-    private fun toggleSpeakerPower(){if(activePower==null && queuedPower==null)requestPower(!wantsOff())}
+    private fun toggleSpeakerPower(){if(powerReady())requestPower(!wantsOff())}
     private fun requestPower(on:Boolean){
         bleTrace("Power request: "+(if(on)"WAKE" else "OFF"))
         if(classic==null){bleTrace("Power blocked: no Classic selection");choose();return}
-        if(activePower!=null)return
-        if(busy || gattBusy){queuedPower=on;bleTrace("Power queued: Classic/GATT busy");note("Đã xếp lệnh nguồn.");sync();return}
+        if(activePower!=null || scanDialog!=null)return
+        if(gattBusy && bleTask==BleTask.BATTERY){bleTrace("Power priority: cancel passive battery");closeGatt();pendingBattery=false}
+        if(busy || gattBusy){queuedPower=on;stopHolds();bleTrace("Power queued: Classic/GATT busy");note("Đã xếp lệnh nguồn.");sync();return}
+        powerEpoch++;stopHolds();desiredVolume.set(-1);pendingRelative=0;queuedMute=false
+        wakeRequestedAt=0
         if(on){wake();return}
         withPermission {
-            activePower=false;stopHolds();sync()
-            direct("Tắt nguồn",completion={activePower=null;sync()}){s->Protocol.ack(s.inputStream,s.outputStream,byteArrayOf(2,1,0xb6.toByte()));main.post{powerRequestedOff=true;wakeRequestedAt=0};null}
+            val verified=linkedBle()
+            if(verified!=null && (!prefs.getBoolean("manualPowerHost",false) || hostAddress()!=null)){
+                connectBle(verified,BleTask.OFF,identityConfirmed=true)
+            }else if(routedToSpeaker() || freshVolumeEvidence()){
+                activePower=false;sync()
+                direct("Tắt nguồn",completion={activePower=null;sync()}){s->
+                    Protocol.ack(s.inputStream,s.outputStream,byteArrayOf(2,1,0xb6.toByte()))
+                    main.post{if(!destroyed)recordPowerSent(false)};null
+                }
+            }else {note("Chưa có BLE đã xác minh hoặc Classic đang kết nối để tắt loa.");sync()}
         }
     }
     private enum class BleTask { VERIFY, BATTERY, WAKE, OFF }
@@ -497,7 +547,6 @@ class MainActivity : Activity() {
     private var bleTask=BleTask.VERIFY
     private var bleGeneration=0
     private var gattDeadlineToken=0
-    private var readingPowerState=false
     private var bleAttempt=0
     private var bleSubmitted=false
     private var batteryIdentityConfirmed=false
@@ -586,7 +635,7 @@ class MainActivity : Activity() {
         },60000)
     }
     private fun closeGatt(){
-        val old=gatt;gatt=null;power=null;battery=null;gattBusy=false;bleName="";bleGeneration++;gattDeadlineToken++;readingPowerState=false
+        val old=gatt;gatt=null;power=null;battery=null;gattBusy=false;bleName="";bleGeneration++;gattDeadlineToken++
         runCatching{old?.disconnect()};runCatching{old?.close()}
     }
     private fun finishBle(message:String) {
@@ -595,7 +644,8 @@ class MainActivity : Activity() {
     private fun retryBle(g:BluetoothGatt,message:String) {
         if(gatt!==g)return
         val d=g.device;val task=bleTask;val identity=batteryIdentityConfirmed
-        if(bleSubmitted || bleAttempt>=1){finishBle(message);return}
+        if(bleSubmitted){recordPowerSent(task==BleTask.WAKE);finishBle("$message; lệnh đã gửi, nguồn chưa xác nhận.");return}
+        if(bleAttempt>=1){finishBle(message);return}
         bleTrace("$message; retry GATT once")
         closeGatt();gattBusy=true;sync()
         val token=bleGeneration
@@ -607,7 +657,7 @@ class MainActivity : Activity() {
             bleTrace("GATT state=$state status=$s")
             if(s==BluetoothGatt.GATT_SUCCESS && state==BluetoothProfile.STATE_CONNECTED){
                 if(!g.discoverServices())retryBle(g,"Không thể tìm dịch vụ BLE.")
-            }else if(bleSubmitted)finishBle("BLE ngắt sau khi gửi lệnh; kiểm tra nguồn thực tế.")
+            }else if(bleSubmitted){recordPowerSent(bleTask==BleTask.WAKE);finishBle("BLE ngắt sau khi gửi lệnh; nguồn chưa xác nhận.")}
             else retryBle(g,"BLE kết nối thất bại (GATT $s, state $state).")
         }}
         override fun onServicesDiscovered(g:BluetoothGatt,s:Int){main.post{
@@ -624,13 +674,7 @@ class MainActivity : Activity() {
             else bleTrace("Read battery only: matching selected speaker; no wake binding")
             gattBusy=false
             when(bleTask){
-                BleTask.WAKE,BleTask.OFF->{
-                    val state=power?.service?.getCharacteristic(stateId)
-                    if(state!=null && state.properties and BluetoothGattCharacteristic.PROPERTY_READ!=0){
-                        readingPowerState=true;gattBusy=g.readCharacteristic(state);sync()
-                        if(gattBusy)gattTimeout(g)else {readingPowerState=false;finishBle("Không thể đọc trạng thái nguồn BLE.")}
-                    }else sendPower(bleTask==BleTask.WAKE)
-                }
+                BleTask.WAKE,BleTask.OFF->sendPower(bleTask==BleTask.WAKE)
                 BleTask.VERIFY,BleTask.BATTERY->{
                     val c=battery
                     if(c==null)finishBle("Đã xác minh GATT nguồn UE; không tìm thấy đặc tính pin.")
@@ -640,13 +684,6 @@ class MainActivity : Activity() {
         }}
         private fun receiveBattery(g:BluetoothGatt,c:BluetoothGattCharacteristic,value:ByteArray?,s:Int){main.post{
             if(gatt!==g)return@post
-            if(c.uuid==stateId && readingPowerState){
-                readingPowerState=false;gattBusy=false;gattDeadlineToken++
-                val state=value?.firstOrNull()?.toInt()?.and(255)
-                bleTrace("Power state: "+state+" status="+s)
-                if(s!=BluetoothGatt.GATT_SUCCESS || state==null){finishBle("Không đọc được trạng thái nguồn ($s).");return@post}
-                sendPower(bleTask==BleTask.WAKE);return@post
-            }
             if(c.uuid!=batteryId)return@post
             val v=value?.singleOrNull()?.toInt()?.and(255)
             if(s==BluetoothGatt.GATT_SUCCESS && v!=null && v<=100){batteryValue=v;pinUpdated=SystemClock.elapsedRealtime();if(classic!=null)prefs.edit().putString(batteryLinkKey(),g.device.address).apply();finishBle("Pin loa: $v% (BLE)")}
@@ -656,10 +693,8 @@ class MainActivity : Activity() {
         override fun onCharacteristicRead(g:BluetoothGatt,c:BluetoothGattCharacteristic,value:ByteArray,s:Int){receiveBattery(g,c,value.clone(),s)}
         override fun onCharacteristicWrite(g:BluetoothGatt,c:BluetoothGattCharacteristic,s:Int){main.post{
             if(gatt!==g || c.uuid!=powerId)return@post
-            val waking=bleTask==BleTask.WAKE && s==BluetoothGatt.GATT_SUCCESS
-            if(waking){wakeRequestedAt=SystemClock.elapsedRealtime();powerRequestedOff=false}
-            finishBle(if(s==BluetoothGatt.GATT_SUCCESS)"Đã gửi lệnh BLE; kiểm tra loa thực tế." else "Gửi lệnh nguồn thất bại ($s).")
-            if(waking){val selected=classic;main.postDelayed({if(!destroyed && classic==selected && !busy && !gattBusy && !powerRequestedOff)direct("Đọc âm lượng"){readVolume(it)}},3500)}
+            if(s==BluetoothGatt.GATT_SUCCESS)recordPowerSent(bleTask==BleTask.WAKE)
+            finishBle(if(s==BluetoothGatt.GATT_SUCCESS)"Loa đã ACK lệnh BLE; nguồn chưa xác nhận." else "Gửi lệnh nguồn thất bại ($s).")
         }}
     }
     private fun connectBle(d:BluetoothDevice,task:BleTask=BleTask.VERIFY,attempt:Int=0,identityConfirmed:Boolean=false){
@@ -673,7 +708,7 @@ class MainActivity : Activity() {
     }
     private fun gattTimeout(g:BluetoothGatt){
         val token=++gattDeadlineToken
-        main.postDelayed({if(gatt===g && gattBusy && gattDeadlineToken==token)finishBle("BLE hết thời gian phản hồi; không tự gửi lại.")},9000)
+        main.postDelayed({if(gatt===g && gattBusy && gattDeadlineToken==token){if(bleSubmitted)recordPowerSent(bleTask==BleTask.WAKE);finishBle("BLE hết thời gian phản hồi; không tự gửi lại.")}},9000)
     }
     private fun readBattery()=withPermission {
         if(busy || gattBusy)return@withPermission
@@ -681,7 +716,7 @@ class MainActivity : Activity() {
         if(d!=null)connectBle(d,BleTask.BATTERY,identityConfirmed=true)else scan(forBattery=true)
     }
     private fun powerDialog(){
-        if(activePower!=null || queuedPower!=null)return
+        if(!powerReady())return
         if(classic==null){choose();return}
         AlertDialog.Builder(this).setTitle("Nguồn loa").setItems(arrayOf("Gửi lệnh bật loa","Gửi lệnh tắt loa")){_,i->requestPower(i==0)}.show()
     }
@@ -738,7 +773,7 @@ class MainActivity : Activity() {
             bleTrace("GATT power write: "+(if(on)"WAKE" else "OFF")+" / 7 bytes / type="+c.writeType)
             gattBusy=if(Build.VERSION.SDK_INT>=33)g.writeCharacteristic(c,payload,c.writeType)==BluetoothStatusCodes.SUCCESS else {c.value=payload;g.writeCharacteristic(c)};bleSubmitted=gattBusy;sync()
             if(!gattBusy){finishBle("Không thể gửi lệnh GATT.");return}
-            if(c.writeType==BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)main.postDelayed({if(gatt===g && gattBusy)finishBle("Đã gửi BLE không phản hồi; kiểm tra nguồn thực tế.")},1500) else gattTimeout(g)
+            if(c.writeType==BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)main.postDelayed({if(gatt===g && gattBusy){recordPowerSent(on);finishBle("Đã gửi BLE không phản hồi; nguồn chưa xác nhận.")}},1500) else gattTimeout(g)
         }catch(e:Exception){finishBle("Lỗi gửi nguồn BLE: ${e.message}")}
     }
     private fun settings(){

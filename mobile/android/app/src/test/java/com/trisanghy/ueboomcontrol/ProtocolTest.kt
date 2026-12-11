@@ -6,6 +6,16 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class ProtocolTest {
+    @Test fun powerRequestEvidenceExpires() {
+        assertTrue(PowerPolicy.wantsOff(false,false,1000,45999))
+        assertFalse(PowerPolicy.wantsOff(false,false,1000,46000))
+        assertTrue(PowerPolicy.wantsOff(false,true,0,46000))
+        assertFalse(PowerPolicy.wantsOff(true,true,0,46000))
+        assertTrue(PowerPolicy.waiting(1000,12999))
+        assertFalse(PowerPolicy.waiting(1000,13000))
+        assertFalse(PowerPolicy.fresh(0,1000))
+    }
+
     @org.junit.Test fun automaticPowerUsesSeparateZeroHostMode() {
         org.junit.Assert.assertArrayEquals(byteArrayOf(0,0,0,0,0,0,1),Protocol.automaticPower(true))
         org.junit.Assert.assertArrayEquals(byteArrayOf(0,0,0,0,0,0,2),Protocol.automaticPower(false))
