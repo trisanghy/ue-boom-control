@@ -27,6 +27,7 @@ class MainActivity : Activity() {
     private val timer = Executors.newSingleThreadScheduledExecutor()
     private val spp = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val powerId = UUID.fromString("C6D6DC0D-07F5-47EF-9B59-630622B01FD3")
+    private val stateId = UUID.fromString("4356a21c-a599-4b94-a1c8-4b91fca02a9a")
     private val batteryId = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
     private val batteryService = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
     private val prefs by lazy { getSharedPreferences("boom",MODE_PRIVATE) }
@@ -231,7 +232,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button("Trước"){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)});keys.addWeight(button("Phát / Dừng"){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)},6);keys.addWeight(button("Tiếp"){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.2.8  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.2.9  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         setContentView(scroll); sync()
     }
     private fun sync() {
@@ -401,6 +402,8 @@ class MainActivity : Activity() {
     private data class BleCandidate(val device:BluetoothDevice,val name:String,val hints:String,val rssi:Int?,val strong:Boolean,val connectable:Boolean)
     private var bleTask=BleTask.VERIFY
     private var bleGeneration=0
+    private var gattDeadlineToken=0
+    private var readingPowerState=false
     private var bleAttempt=0
     private var bleSubmitted=false
     private var batteryIdentityConfirmed=false
@@ -489,7 +492,7 @@ class MainActivity : Activity() {
         },60000)
     }
     private fun closeGatt(){
-        val old=gatt;gatt=null;power=null;battery=null;gattBusy=false;bleName="";bleGeneration++
+        val old=gatt;gatt=null;power=null;battery=null;gattBusy=false;bleName="";bleGeneration++;gattDeadlineToken++;readingPowerState=false
         runCatching{old?.disconnect()};runCatching{old?.close()}
     }
     private fun finishBle(message:String) {
@@ -527,8 +530,13 @@ class MainActivity : Activity() {
             else bleTrace("Read battery only: matching selected speaker; no wake binding")
             gattBusy=false
             when(bleTask){
-                BleTask.WAKE->sendPower(true)
-                BleTask.OFF->sendPower(false)
+                BleTask.WAKE,BleTask.OFF->{
+                    val state=power?.service?.getCharacteristic(stateId)
+                    if(state!=null && state.properties and BluetoothGattCharacteristic.PROPERTY_READ!=0){
+                        readingPowerState=true;gattBusy=g.readCharacteristic(state);sync()
+                        if(gattBusy)gattTimeout(g)else {readingPowerState=false;finishBle("Không thể đọc trạng thái nguồn BLE.")}
+                    }else sendPower(bleTask==BleTask.WAKE)
+                }
                 BleTask.VERIFY,BleTask.BATTERY->{
                     val c=battery
                     if(c==null)finishBle("Đã xác minh GATT nguồn UE; không tìm thấy đặc tính pin.")
@@ -537,7 +545,15 @@ class MainActivity : Activity() {
             }
         }}
         private fun receiveBattery(g:BluetoothGatt,c:BluetoothGattCharacteristic,value:ByteArray?,s:Int){main.post{
-            if(gatt!==g || c.uuid!=batteryId)return@post
+            if(gatt!==g)return@post
+            if(c.uuid==stateId && readingPowerState){
+                readingPowerState=false;gattBusy=false;gattDeadlineToken++
+                val state=value?.firstOrNull()?.toInt()?.and(255)
+                bleTrace("Power state: "+state+" status="+s)
+                if(s!=BluetoothGatt.GATT_SUCCESS || state==null){finishBle("Không đọc được trạng thái nguồn ($s).");return@post}
+                sendPower(bleTask==BleTask.WAKE);return@post
+            }
+            if(c.uuid!=batteryId)return@post
             val v=value?.singleOrNull()?.toInt()?.and(255)
             if(s==BluetoothGatt.GATT_SUCCESS && v!=null && v<=100){batteryValue=v;pinUpdated=SystemClock.elapsedRealtime();if(classic!=null)prefs.edit().putString(batteryLinkKey(),g.device.address).apply();finishBle("Pin loa: $v% (BLE)")}
             else finishBle("Đọc pin BLE thất bại ($s). Dùng nút Loa đọc pin.")
@@ -562,8 +578,8 @@ class MainActivity : Activity() {
         main.postDelayed({if(gatt===g && token==bleGeneration && power==null)retryBle(g,"Hết thời gian xác minh GATT.")},22000)
     }
     private fun gattTimeout(g:BluetoothGatt){
-        val token=bleGeneration
-        main.postDelayed({if(gatt===g && gattBusy && bleGeneration==token)finishBle("BLE hết thời gian phản hồi; không tự gửi lại.")},9000)
+        val token=++gattDeadlineToken
+        main.postDelayed({if(gatt===g && gattBusy && gattDeadlineToken==token)finishBle("BLE hết thời gian phản hồi; không tự gửi lại.")},9000)
     }
     private fun readBattery()=withPermission {
         if(busy || gattBusy)return@withPermission
@@ -613,19 +629,19 @@ class MainActivity : Activity() {
     }
     private fun wake() = withPermission {
         if(classic==null){chooseClassic();return@withPermission}
-        if(hostAddress()==null) {
-            bleTrace("WAKE blocked: host Bluetooth MAC unavailable")
-            note("Đã tìm thấy loa BLE; thiếu MAC Bluetooth của host để bật nguồn.")
+        if(prefs.getBoolean("manualPowerHost",false) && hostAddress()==null) {
+            bleTrace("WAKE manual host missing")
             promptWakeHost();return@withPermission
         }
         val d=linkedBle() ?: batteryLinkedBle() ?: classic
-        bleTrace("WAKE: using saved/paired device; host configured")
+        bleTrace("WAKE: using saved/paired BLE; mode="+(if(prefs.getBoolean("manualPowerHost",false))"manual host" else "automatic host"))
         if(d!=null)connectBle(d,BleTask.WAKE)else scan(true)
     }
     private fun sendPower(on:Boolean){
         val g=gatt ?: return; val c=power ?: return
         if(gattBusy || busy)return
-        val payload=try{Protocol.power(hostAddress() ?: "",on)}catch(_:Exception){finishBle("Cần MAC Bluetooth host đã ghép đôi. Mở Cài đặt.");return}
+        val manual=prefs.getBoolean("manualPowerHost",false)
+        val payload=try{if(manual)Protocol.power(hostAddress() ?: "",on)else Protocol.automaticPower(on)}catch(_:Exception){finishBle("Chế độ MAC thủ công cần địa chỉ host hợp lệ.");return}
         try {
             c.writeType=if(c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE!=0) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             bleTrace("GATT power write: "+(if(on)"WAKE" else "OFF")+" / 7 bytes / type="+c.writeType)
@@ -643,7 +659,8 @@ class MainActivity : Activity() {
         box.addBlock(Switch(this).apply{text="Tự cập nhật pin BLE";isChecked=prefs.getBoolean("autoBattery",true);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("autoBattery",checked).apply()}})
         box.addBlock(Switch(this).apply{text="Gửi âm lượng trong lúc kéo";isChecked=prefs.getBoolean("liveSlider",true);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("liveSlider",checked).apply()}})
         box.addBlock(button("Chẩn đoán BLE"){AlertDialog.Builder(this).setTitle("Nhật ký BLE").setMessage(bleLog.joinToString("\n").ifEmpty{"Chưa có dữ liệu"}).setPositiveButton("Sao chép"){_,_->getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("BLE",bleLog.joinToString("\n")))}.setNegativeButton("Đóng",null).show()})
-        box.addBlock(label("MAC Bluetooth thiết bị chủ đã ghép đôi",14f))
+        box.addBlock(Switch(this).apply{text="Dùng MAC host thủ công (dự phòng)";isChecked=prefs.getBoolean("manualPowerHost",false);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("manualPowerHost",checked).apply()}})
+        box.addBlock(label("MAC Bluetooth thiết bị chủ (không cần ở chế độ tự động)",14f))
         val host=EditText(this).apply{setSingleLine();hint="AA:BB:CC:DD:EE:FF";setText(hostAddress() ?: "")}
         box.addBlock(host,4)
         val hostActions=row();hostActions.addWeight(button("Tự điền"){withPermission{val value=hostAddress();if(value!=null){host.setText(value);Toast.makeText(this,"Đã điền địa chỉ Bluetooth",Toast.LENGTH_SHORT).show()}else Toast.makeText(this,"Android không cho đọc MAC; hãy sao chép từ thông tin thiết bị.",Toast.LENGTH_LONG).show()}})
