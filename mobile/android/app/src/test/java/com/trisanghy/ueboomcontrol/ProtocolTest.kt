@@ -6,6 +6,10 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class ProtocolTest {
+    @org.junit.Test fun automaticPowerUsesSeparateZeroHostMode() {
+        org.junit.Assert.assertArrayEquals(byteArrayOf(0,0,0,0,0,0,1),Protocol.automaticPower(true))
+        org.junit.Assert.assertArrayEquals(byteArrayOf(0,0,0,0,0,0,2),Protocol.automaticPower(false))
+    }
     @Test fun readsVolumeWithUnrelatedFrame() {
         val rx=ByteArrayInputStream(byteArrayOf(2,1,0x75,3,1,0x8f.toByte(),17))
         val tx=ByteArrayOutputStream()
