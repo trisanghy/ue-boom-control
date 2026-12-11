@@ -48,10 +48,10 @@ class MainActivity : Activity() {
         (Color.red(a)*(1-f)+Color.red(b)*f).roundToInt(),
         (Color.green(a)*(1-f)+Color.green(b)*f).roundToInt(),
         (Color.blue(a)*(1-f)+Color.blue(b)*f).roundToInt())
-    private val accent get()=mix(finish.fabric,Color.WHITE,0.40f)
+    private val accent get()=mix(finish.fabric,Color.WHITE,0.56f)
     private val base get()=mix(finish.fabric,0xff080b12.toInt(),0.88f)
-    private val surface get()=mix(finish.fabric,0xff171923.toInt(),0.87f)
-    private val controlColor get()=mix(finish.fabric,0xff252633.toInt(),0.74f)
+    private val surface get()=mix(finish.fabric,0xff171923.toInt(),0.94f)
+    private val controlColor get()=mix(finish.fabric,0xff272a35.toInt(),0.90f)
     private fun speakerBitmap(id:String,thumb:Boolean=false):Bitmap? {
         val suffix=if(thumb) "-thumb" else ""
         return assets.open("speakers/"+id+suffix+".png").use { BitmapFactory.decodeStream(it) }
@@ -119,7 +119,7 @@ class MainActivity : Activity() {
         this.text=text; textSize=size; setTextColor(color); if(bold) typeface=Typeface.create("sans-serif-medium",Typeface.BOLD)
     }
     private fun button(text: String, primary: Boolean=false, click: () -> Unit) = Button(this).apply {
-        this.text=text; isAllCaps=false; textSize=15f; minHeight=dp(48); setPadding(dp(8),0,dp(8),0)
+        this.text=text; isAllCaps=false; textSize=13f; minHeight=dp(44); minimumHeight=dp(44); setPadding(dp(8),0,dp(8),0);stateListAnimator=null
         setTextColor(if(primary) 0xff092321.toInt() else Color.WHITE)
         background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg(if(primary) accent else controlColor,17),null); setOnClickListener { click() }
     }
@@ -127,7 +127,7 @@ class MainActivity : Activity() {
     private fun row() = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
     private fun LinearLayout.addBlock(v: View, top: Int=12) { addView(v,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(top) }) }
     private fun LinearLayout.addWeight(v: View, left: Int=0) { addView(v,LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=dp(left) }) }
-    private fun card() = column().apply { background=GradientDrawable().apply { setColor(surface); cornerRadius=dp(20).toFloat();setStroke(dp(1),mix(accent,surface,0.85f)) }; setPadding(dp(17),dp(15),dp(17),dp(15)) }
+    private fun card() = column().apply { background=GradientDrawable().apply { setColor(surface); cornerRadius=dp(18).toFloat();setStroke(dp(1),mix(accent,surface,0.90f)) }; setPadding(dp(15),dp(13),dp(15),dp(13)) }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         finishId=prefs.getString("speakerFinishID","tropical") ?: "tropical"
@@ -145,23 +145,23 @@ class MainActivity : Activity() {
         window.statusBarColor=base
         soundButtons.clear()
         val scroll=ScrollView(this).apply { isFillViewport=true; background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(base,mix(base,0xff101e24.toInt(),0.65f),0xff080e12.toInt())) }
-        val body=column().apply { setPadding(dp(16),dp(12),dp(16),dp(24)) }
+        val body=column().apply { setPadding(dp(16),dp(8),dp(16),dp(24)) }
         scroll.addView(body)
         val header=row(); val heading=column()
-        heading.addView(label("BOOM Control",23f,bold=true))
-        heading.addView(label("ULTIMATE EARS  /  BLUETOOTH",9f,accent,true).apply { letterSpacing=0.12f })
+        heading.addView(label("BOOM",27f,bold=true).apply {letterSpacing=-0.04f})
+        heading.addView(label("CONTROL",9f,accent,true).apply { letterSpacing=0.23f })
         header.addWeight(heading)
-        header.addView(button("⚙",false){ settings() }.apply { contentDescription="Cài đặt" },LinearLayout.LayoutParams(dp(52),dp(52)))
+        header.addView(button("⚙",false){ settings() }.apply { contentDescription="Cài đặt" },LinearLayout.LayoutParams(dp(44),dp(44)))
         body.addBlock(header,0)
         val hero=card()
         val info=row()
         status=label("",13f,accent,true); info.addWeight(status)
         pin=label("PIN —",13f,0xffc9dfdf.toInt(),true).apply { setOnClickListener { readBattery() }; contentDescription="Đọc lại pin" }
         info.addView(pin); hero.addBlock(info,0)
-        title=label("BOOM 3",26f,bold=true).apply { gravity=Gravity.CENTER }
-        hero.addBlock(title,10)
+        title=label("BOOM 3",22f,bold=true).apply { gravity=Gravity.CENTER }
+        hero.addBlock(title,7)
         val art=FrameLayout(this).apply {
-            background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(mix(finish.fabric,surface,0.48f),surface,base)).apply{cornerRadius=dp(22).toFloat()}
+            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(mix(finish.fabric,surface,0.60f),surface)).apply{cornerRadius=dp(18).toFloat()}
         }
         speakerArt=ImageView(this).apply {
             setImageBitmap(speakerBitmap(finish.id));scaleType=ImageView.ScaleType.FIT_CENTER
@@ -173,10 +173,10 @@ class MainActivity : Activity() {
         artMinus=View(this).apply{contentDescription="Giảm âm lượng trên loa";isClickable=true;setOnClickListener{pulseSpeaker();adjust(-1)}}
         art.addView(artPlus,FrameLayout.LayoutParams(1,1));art.addView(artMinus,FrameLayout.LayoutParams(1,1))
         art.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->layoutHotspots(art)}
-        val artHeight=if(prefs.getBoolean("largeSpeaker",true)) 300 else 216
+        val artHeight=if(prefs.getBoolean("largeSpeaker",true)) 280 else 190
         hero.addView(art,LinearLayout.LayoutParams(-1,dp(artHeight)).apply{topMargin=dp(9)})
-        hero.addBlock(label("Chạm thân loa • Giữ + / − để chỉnh âm lượng",10f,0xffa6afc3.toInt()).apply{gravity=Gravity.CENTER},5)
-        hero.addBlock(label("◈  "+finish.name+"  ·  Đổi màu",12f,accent,true).apply { gravity=Gravity.CENTER;minHeight=dp(32);setOnClickListener{appearance()};contentDescription="Đổi giao diện loa" },2)
+        hero.addBlock(label("Chạm loa để điều khiển",10f,0xffa6afc3.toInt()).apply{gravity=Gravity.CENTER},3)
+        hero.addBlock(label(finish.name+"  ·  Đổi màu",12f,accent,true).apply { gravity=Gravity.CENTER;minHeight=dp(32);setOnClickListener{appearance()};contentDescription="Đổi giao diện loa" },0)
         val actions=row()
         powerButton=button("Bật loa",true){requestPower(true)};actions.addWeight(powerButton)
         val offButton=button("Tắt loa"){requestPower(false)};actions.addWeight(offButton,6)
@@ -185,7 +185,7 @@ class MainActivity : Activity() {
         installHold(artPlus,1);installHold(artMinus,-1)
         val controls=card()
         val volHead=row(); volHead.addWeight(label("Âm lượng loa",16f,bold=true))
-        volumeLabel=label("—",24f,accent,true); volHead.addView(volumeLabel)
+        volumeLabel=label("—",26f,accent,true); volHead.addView(volumeLabel)
         controls.addBlock(volHead,0)
         volumeSlider=SeekBar(this).apply {
             max=31; progressTintList=ColorStateList.valueOf(accent); thumbTintList=ColorStateList.valueOf(accent)
@@ -202,10 +202,10 @@ class MainActivity : Activity() {
         plusButton=button("+"){ adjust(1) }; volButtons.addWeight(plusButton,8)
         installHold(minusButton,-1);installHold(plusButton,1)
         controls.addBlock(volButtons,4)
-        refreshButton=button("↻  Đồng bộ âm lượng"){ direct("Đọc âm lượng"){ s -> readVolume(s) } }
-        controls.addBlock(refreshButton,10); body.addBlock(controls)
-        val phone=card(); phone.addBlock(label("Âm lượng phát nhạc",16f,bold=true),0)
-        phone.addBlock(label("Điều chỉnh trực tiếp đầu ra Android",12f,0xffa6afc3.toInt()),4)
+        refreshButton=button("↻  Đồng bộ"){ direct("Đọc âm lượng"){ s -> readVolume(s) } }
+        controls.addBlock(refreshButton,4); body.addBlock(controls,8)
+        val phone=card(); phone.addBlock(label("Âm lượng điện thoại",15f,bold=true),0)
+        phone.addBlock(label("Đầu ra phát nhạc",11f,0xffa6afc3.toInt()),2)
         val mediaSlider=SeekBar(this).apply {
             max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC); progress=audio.getStreamVolume(AudioManager.STREAM_MUSIC)
             progressTintList=ColorStateList.valueOf(accent); thumbTintList=ColorStateList.valueOf(accent)
@@ -231,7 +231,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("Điều khiển nhạc",16f,bold=true),0)
         val keys=row();keys.addWeight(button("Trước"){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)});keys.addWeight(button("Phát / Dừng"){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)},6);keys.addWeight(button("Tiếp"){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.2.6  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.2.7  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         setContentView(scroll); sync()
     }
     private fun sync() {
