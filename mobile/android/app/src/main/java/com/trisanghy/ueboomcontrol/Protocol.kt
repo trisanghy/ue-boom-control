@@ -10,6 +10,89 @@ internal object Protocol {
         require(value in 0..31)
         return byteArrayOf(3,1,0x8d.toByte(),value.toByte())
     }
+
+    fun relativeVolume(up: Boolean) = byteArrayOf(4,1,0xbb.toByte(),0,if(up) 0 else 1)
+    fun legacyVolume(target: Int): ByteArray {
+        require(target in 0..31)
+        return byteArrayOf(3,1,0x90.toByte(),((target*15+15)/31).toByte())
+    }
+    // The current macOS implementation uses 0xBB first. Each write is
+    // followed by readback; a stale read is never a reason to repeat a step.
+    fun moveVolume(initial: Int, target: Int, read: () -> Int,
+                   write: (ByteArray) -> Unit, pause: (Long) -> Unit): Int {
+        require(initial in 0..31 && target in 0..31)
+        var current=initial
+        var relativeSteps=0
+        var absoluteTried=false
+        var legacyTried=false
+        while(current!=target) {
+            if(relativeSteps>=62) throw IOException("Vượt giới hạn điều chỉnh âm lượng")
+            val expected=current+if(target>current) 1 else -1
+            write(relativeVolume(target>current))
+            relativeSteps++
+            pause(15)
+            var actual=read()
+            if(actual==current) { pause(150);actual=read() }
+            if(actual==current) { pause(350);actual=read() }
+            if(actual==target) return actual
+            if(actual==expected) { current=actual;continue }
+            if(actual!=current) throw IOException("Âm lượng thay đổi ngoài bước dự kiến: $actual")
+            if(relativeSteps!=1 || absoluteTried) throw IOException("Loa không đổi âm lượng; không gửi lặp")
+            absoluteTried=true
+            write(writeVolume(target));pause(200);actual=read()
+            if(actual==target) return actual
+            if(actual==current && !legacyTried) {
+                legacyTried=true
+                write(legacyVolume(target));pause(200);actual=read()
+            }
+            if(actual==target) return actual
+            throw IOException("Chưa xác nhận mức âm lượng: $actual/$target")
+        }
+        return current
+    }
+    // Socket streams are polled with a bounded per-response deadline so
+    // a missing ACK can be followed by a read, rather than a duplicate write.
+    private fun timedFrame(input: InputStream, deadline: Long): ByteArray {
+        fun next(): Int {
+            while(input.available()==0) {
+                if(System.nanoTime()>=deadline) throw java.net.SocketTimeoutException("Hết thời gian phản hồi")
+                Thread.sleep(5)
+            }
+            return input.read().also { if(it<0) throw IOException("Mất kết nối RFCOMM") }
+        }
+        val n=next()
+        if(n !in 1..64) throw IOException("Frame RFCOMM không hợp lệ")
+        return ByteArray(n+1).also { f -> f[0]=n.toByte(); for(i in 1..n) f[i]=next().toByte() }
+    }
+    fun timedVolume(input: InputStream,out: OutputStream): Int {
+        repeat(2) { attempt ->
+            send(out,readVolume)
+            val deadline=System.nanoTime()+650_000_000L
+            try {
+                while(System.nanoTime()<deadline) {
+                    val f=timedFrame(input,deadline)
+                    if(f.size==4 && f[1]==1.toByte() && f[2]==0x8f.toByte()) {
+                        val v=f[3].toInt() and 255
+                        if(v !in 0..31) throw IOException("Nấc âm lượng ngoài phạm vi")
+                        return v
+                    }
+                }
+            } catch(e:java.net.SocketTimeoutException) { if(attempt==1) throw e }
+        }
+        throw IOException("Không có phản hồi âm lượng")
+    }
+    fun volumeWrite(input:InputStream,out:OutputStream,packet:ByteArray) {
+        send(out,packet)
+        val deadline=System.nanoTime()+650_000_000L
+        try {
+            while(System.nanoTime()<deadline) {
+                val f=timedFrame(input,deadline)
+                if(f.size==6 && f[1]==0.toByte() && f[2]==0.toByte() && f[3]==packet[1] && f[4]==packet[2]) return
+            }
+        } catch(_:java.net.SocketTimeoutException) {
+            // No blind write retry: the caller checks the physical level first.
+        }
+    }
     fun power(mac: String, on: Boolean): ByteArray {
         val s = mac.trim().replace(":", "").replace("-", "")
         require(s.matches(Regex("[0-9a-fA-F]{12}")) && s.lowercase() !in listOf("000000000000","020000000000","ffffffffffff")) { "MAC host không hợp lệ" }
