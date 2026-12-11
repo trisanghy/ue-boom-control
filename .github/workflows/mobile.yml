@@ -50,6 +50,20 @@ jobs:
           python3 -m venv /tmp/boom-art-venv
           /tmp/boom-art-venv/bin/pip install Pillow==11.3.0
           /tmp/boom-art-venv/bin/python mobile/prepare-artwork.py
+      - name: Restore permanent Android test signing key
+        env:
+          BOOM_ANDROID_KEYSTORE_BASE64: ${{ secrets.BOOM_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -eu
+          if [ -z "$BOOM_ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing BOOM_ANDROID_KEYSTORE_BASE64 repository secret. Refusing to create an incompatible random APK signing key."
+            exit 1
+          fi
+          umask 077
+          mkdir -p "$HOME/.android"
+          printf '%s' "$BOOM_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+          keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/boom-cert.sha256"
       - name: Protocol tests and Android APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Verify and package APK
@@ -57,7 +71,9 @@ jobs:
           set -eu
           mkdir -p ../../dist/android
           cp app/build/outputs/apk/debug/app-debug.apk ../../dist/android/BOOM-Control-0.2.5.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose ../../dist/android/BOOM-Control-0.2.5.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs ../../dist/android/BOOM-Control-0.2.5.apk > ../../dist/android/SIGNING.txt
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' ../../dist/android/SIGNING.txt)
+          test "$actual" = "$(cat "$RUNNER_TEMP/boom-cert.sha256")"
           cd ../../dist/android
           sha256sum *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
