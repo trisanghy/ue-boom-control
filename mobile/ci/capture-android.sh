@@ -65,7 +65,7 @@ capture 01-home
 read -r width height < <(adb shell wm size | tail -1 | tr -d '\r' | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/')
 adb shell input swipe "$((width/2))" "$((height*4/5))" "$((width/2))" "$((height/4))" 450
 sleep 1
-capture 02-volume
+capture 02-fullscreen
 adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/.MainActivity"
 sleep 3
@@ -86,9 +86,6 @@ dump_app_ui "$out/settings.xml"
 grep -F 'Cài đặt' "$out/settings.xml" >/dev/null
 grep -F 'Giao diện loa' "$out/settings.xml" >/dev/null
 capture 03-settings
-adb shell am force-stop "$pkg"
-adb shell am start -W -n "$pkg/.MainActivity"
-sleep 3
 dump_app_ui "$out/ui.xml"
 read -r x y < <(python3 - "$out/ui.xml" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
