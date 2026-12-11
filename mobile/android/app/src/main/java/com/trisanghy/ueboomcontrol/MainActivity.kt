@@ -32,9 +32,28 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("boom",MODE_PRIVATE) }
     private val adapter get() = getSystemService(BluetoothManager::class.java).adapter
     private val audio get() = getSystemService(AudioManager::class.java)
-    private val accents = intArrayOf(0xff4fdcc7.toInt(),0xff6cafff.toInt(),0xfff49bbf.toInt(),0xffa69bff.toInt(),0xffb5c3ca.toInt())
-    private var accentIndex = 0
-    private val accent get() = accents[accentIndex]
+    private data class Finish(val id:String,val name:String,val fabric:Int,val cap:Int)
+    private val finishes by lazy {
+        val array=org.json.JSONArray(assets.open("speakers/catalog.json").bufferedReader().use { it.readText() })
+        (0 until array.length()).map { i ->
+            val item=array.getJSONObject(i)
+            Finish(item.getString("id"),item.getString("name"),
+                android.graphics.Color.parseColor("#"+item.getString("fabric")),
+                android.graphics.Color.parseColor("#"+item.getString("cap")))
+        }.also { check(it.size==20) }
+    }
+    private var finishId="tropical"
+    private val finish get()=finishes.firstOrNull{it.id==finishId} ?: finishes.first()
+    private fun mix(a:Int,b:Int,f:Float):Int=Color.rgb(
+        (Color.red(a)*(1-f)+Color.red(b)*f).roundToInt(),
+        (Color.green(a)*(1-f)+Color.green(b)*f).roundToInt(),
+        (Color.blue(a)*(1-f)+Color.blue(b)*f).roundToInt())
+    private val accent get()=mix(finish.fabric,Color.WHITE,0.40f)
+    private val base get()=mix(finish.fabric,Color.BLACK,0.72f)
+    private fun speakerBitmap(id:String,thumb:Boolean=false):Bitmap? {
+        val suffix=if(thumb) "-thumb" else ""
+        return assets.open("speakers/"+id+suffix+".png").use { BitmapFactory.decodeStream(it) }
+    }
     private var classic: BluetoothDevice? = null
     @Volatile private var socket: BluetoothSocket? = null
     private var busy = false
@@ -77,15 +96,16 @@ class MainActivity : Activity() {
     private fun row() = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
     private fun LinearLayout.addBlock(v: View, top: Int=12) { addView(v,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(top) }) }
     private fun LinearLayout.addWeight(v: View, left: Int=0) { addView(v,LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=dp(left) }) }
-    private fun card() = column().apply { background=bg(0xff17282d.toInt()); setPadding(dp(18),dp(18),dp(18),dp(18)) }
+    private fun card() = column().apply { background=bg(mix(base,0xff17282d.toInt(),0.55f)); setPadding(dp(18),dp(18),dp(18),dp(18)) }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        accentIndex=prefs.getInt("accent",0).coerceIn(accents.indices)
-        window.statusBarColor=0xff153937.toInt(); window.navigationBarColor=0xff0a1418.toInt()
+        finishId=prefs.getString("speakerFinishID","tropical") ?: "tropical"
+        window.statusBarColor=base; window.navigationBarColor=0xff0a1418.toInt()
         render()
     }
     private fun render() {
-        val scroll=ScrollView(this).apply { isFillViewport=true; background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff204544.toInt(),0xff101e24.toInt(),0xff080e12.toInt())) }
+        window.statusBarColor=base
+        val scroll=ScrollView(this).apply { isFillViewport=true; background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(base,mix(base,0xff101e24.toInt(),0.65f),0xff080e12.toInt())) }
         val body=column().apply { setPadding(dp(20),dp(20),dp(20),dp(28)) }
         scroll.addView(body)
         val header=row(); val heading=column()
@@ -99,9 +119,10 @@ class MainActivity : Activity() {
         status=label("",13f,accent,true); info.addWeight(status)
         pin=label("PIN —",13f,0xffc9dfdf.toInt(),true).apply { setOnClickListener { readBattery() }; contentDescription="Đọc lại pin" }
         info.addView(pin); hero.addBlock(info,0)
-        hero.addView(SpeakerView(),LinearLayout.LayoutParams(-1,dp(238)))
+        hero.addView(ImageView(this).apply { setImageBitmap(speakerBitmap(finish.id)); scaleType=ImageView.ScaleType.FIT_CENTER; setPadding(dp(44),dp(9),dp(44),dp(9)); contentDescription="Đổi hình loa"; isClickable=true; setOnClickListener{appearance()} },LinearLayout.LayoutParams(-1,dp(255)))
         title=label("BOOM 3",30f,bold=true).apply { gravity=Gravity.CENTER }
         hero.addBlock(title,0)
+        hero.addBlock(button("◈  "+finish.name){appearance()},6)
         val actions=row()
         powerButton=button("⏻  Nguồn",true){ powerDialog() }; actions.addWeight(powerButton)
         selectButton=button("Chọn loa"){ choose() }; actions.addWeight(selectButton,10)
@@ -139,7 +160,7 @@ class MainActivity : Activity() {
             })
         },6); body.addBlock(phone)
         detail=label("Ghép đôi loa trong Cài đặt Bluetooth, sau đó chọn kết nối.",13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.1.0  •  Bản thử nghiệm độc lập",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },20)
+        body.addBlock(label("0.2.0  •  Bản thử nghiệm độc lập",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },20)
         setContentView(scroll); sync()
     }
     private fun sync() {
@@ -311,10 +332,8 @@ class MainActivity : Activity() {
     }
     private fun settings(){
         val box=column().apply{setPadding(dp(20),dp(10),dp(20),0)}
-        box.addBlock(label("Màu loa",16f,bold=true),0)
-        val palette=row()
-        accents.forEachIndexed{i,color->palette.addWeight(Button(this).apply{ text=if(i==accentIndex)"✓" else "";background=bg(color,20);setTextColor(Color.BLACK);contentDescription="Màu "+(i+1);setOnClickListener{accentIndex=i;prefs.edit().putInt("accent",i).apply();render();for(j in 0 until palette.childCount)(palette.getChildAt(j) as Button).text=if(j==i)"✓" else ""} },4)}
-        box.addBlock(palette)
+        box.addBlock(label("Giao diện loa",16f,bold=true),0)
+        box.addBlock(button("20 mẫu • "+finish.name){appearance()})
         box.addBlock(label("MAC Bluetooth thiết bị chủ đã ghép đôi",14f))
         val host=EditText(this).apply{setSingleLine();hint="AA:BB:CC:DD:EE:FF";setText(prefs.getString("host",""))}
         box.addBlock(host,4);box.addBlock(label("Không dùng MAC loa. Android không cung cấp MAC host thật cho ứng dụng thông thường.",12f,0xffb6c7ca.toInt()))
@@ -323,18 +342,38 @@ class MainActivity : Activity() {
     override fun onDestroy(){
         destroyed=true;stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
     }
-    private inner class SpeakerView:View(this@MainActivity){
-        private val p=Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun onDraw(c:Canvas){
-            super.onDraw(c);val scale=minOf(width/320f,height/238f);c.save();c.translate(width/2f,height/2f);c.scale(scale,scale)
-            p.shader=RadialGradient(0f,0f,120f,intArrayOf(accent and 0x00ffffff or 0x40000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP);c.drawCircle(0f,0f,120f,p)
-            p.shader=null;p.color=0x55000000;c.drawOval(-62f,91f,62f,108f,p)
-            val rect=RectF(-53f,-96f,53f,96f)
-            p.shader=LinearGradient(-53f,0f,53f,0f,intArrayOf(0xff183b3e.toInt(),accent,0xff19393d.toInt()),floatArrayOf(0f,0.48f,1f),Shader.TileMode.CLAMP);c.drawRoundRect(rect,48f,48f,p)
-            p.shader=null;val path=Path().apply{addRoundRect(rect,48f,48f,Path.Direction.CW)};c.save();c.clipPath(path);p.color=0x33000000
-            for(y in -96..96 step 4)for(x in -53..53 step 4)c.drawCircle(x.toFloat(),y.toFloat(),0.7f,p)
-            c.restore();p.color=0x99081216.toInt();c.drawOval(-35f,-94f,35f,-80f,p);c.drawOval(-35f,80f,35f,94f,p)
-            p.color=Color.WHITE;p.strokeWidth=9f;p.strokeCap=Paint.Cap.ROUND;c.drawLine(-18f,-31f,18f,-31f,p);c.drawLine(0f,-49f,0f,-13f,p);c.drawLine(-18f,35f,18f,35f,p);c.restore()
+    private fun appearance(){
+        val scroll=ScrollView(this)
+        val grid=column().apply{setPadding(dp(12),dp(8),dp(12),dp(12))}
+        scroll.addView(grid)
+        val dialog=AlertDialog.Builder(this).setTitle("20 giao diện loa").setView(scroll).setNegativeButton("Xong",null).create()
+        for(group in finishes.chunked(3)){
+            val line=row()
+            for(item in group){
+                val chosen=item.id==finish.id
+                val tile=column().apply{
+                    setPadding(dp(6),dp(8),dp(6),dp(8))
+                    background=GradientDrawable().apply{
+                        setColor(mix(item.fabric,0xff17282d.toInt(),0.68f))
+                        cornerRadius=dp(16).toFloat()
+                        setStroke(dp(if(chosen)2 else 1),if(chosen)Color.WHITE else 0xff3c4548.toInt())
+                    }
+                    contentDescription=item.name+(if(chosen)" — Đã chọn" else "")
+                    isClickable=true
+                    setOnClickListener{
+                        finishId=item.id
+                        prefs.edit().putString("speakerFinishID",finishId).apply()
+                        dialog.dismiss()
+                        render()
+                    }
+                }
+                tile.addView(ImageView(this).apply{setImageBitmap(speakerBitmap(item.id,true));scaleType=ImageView.ScaleType.FIT_CENTER;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(-1,dp(104)))
+                tile.addView(label((if(chosen)"✓ " else "")+item.name,12f,Color.WHITE,true).apply{gravity=Gravity.CENTER;minLines=2;maxLines=2})
+                line.addView(tile,LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(4),dp(4),dp(4),dp(4))})
+            }
+            repeat(3-group.size){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(4),0,dp(4),0)})}
+            grid.addView(line,LinearLayout.LayoutParams(-1,-2))
         }
+        dialog.show()
     }
 }
