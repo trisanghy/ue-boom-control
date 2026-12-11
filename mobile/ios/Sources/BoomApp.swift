@@ -2,6 +2,9 @@ import SwiftUI
 import CoreBluetooth
 import MediaPlayer
 import AVFoundation
+import AVKit
+import Combine
+import UIKit
 
 private let powerUUID = CBUUID(string: "C6D6DC0D-07F5-47EF-9B59-630622B01FD3")
 private let batteryUUID = CBUUID(string: "2A19")
@@ -208,8 +211,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         } else if !verified { finish("Không có GATT nguồn UE."); return }
         if verified {
             if savedID != peripheral.identifier { battery = nil; lastBattery = .distantPast; powerOffRequested = false }
+            let same = savedID == peripheral.identifier
             UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: savedPeripheralKey)
-            name = peripheral.name?.trimmingCharacters(in: .controlCharacters).isEmpty == false ? (peripheral.name ?? "BOOM 3") : (savedID == peripheral.identifier ? name : "BOOM 3")
+            let cleanName = peripheral.name?.trimmingCharacters(in: .controlCharacters) ?? ""
+            name = cleanName.isEmpty ? (same ? name : "BOOM 3") : cleanName
             UserDefaults.standard.set(name, forKey: "verifiedBoomName")
             ready = true
         }
@@ -282,15 +287,23 @@ struct SystemVolume: UIViewRepresentable {
     func updateUIView(_ uiView: MPVolumeView, context: Context) {}
 }
 
+struct RoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView { let v = AVRoutePickerView(); v.tintColor = .white; v.activeTintColor = .systemGreen; return v }
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+}
+
 struct SpeakerArt: View {
     let finish: SpeakerFinish
+    let large: Bool
+    let dimmed: Bool
     var body: some View {
         ZStack {
             Circle().fill(finish.tint.opacity(0.32)).frame(width: 220).blur(radius: 38)
             Image("speaker-" + finish.id).resizable().scaledToFit()
-                .frame(maxWidth: 215, maxHeight: 235)
+                .frame(maxWidth: large ? 275 : 215, maxHeight: large ? 285 : 205)
+                .opacity(dimmed ? 0.42 : 1)
                 .shadow(color: .black.opacity(0.42), radius: 18, x: 0, y: 12)
-        }.frame(maxWidth: .infinity).frame(height: 255).accessibilityHidden(true)
+        }.frame(maxWidth: .infinity).frame(height: large ? 300 : 216).accessibilityHidden(true)
     }
 }
 
@@ -303,6 +316,13 @@ struct Home: View {
     @State private var appearance = false
     @State private var showPower = false
     @State private var route = ""
+    @State private var outputVolume: Float = 0
+    @State private var showDiagnostics = false
+    @State private var pulsing = false
+    @AppStorage("largeSpeaker") private var largeSpeaker = true
+    @AppStorage("autoBattery") private var autoBattery = true
+    @Environment(\.scenePhase) private var scenePhase
+    private let poll = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
     private var finish: SpeakerFinish { SpeakerFinish.resolve(finishID) }
     private var tint: Color { finish.tint }
     private func card<V: View>(@ViewBuilder _ contents: () -> V) -> some View {
@@ -312,6 +332,12 @@ struct Home: View {
     }
     private func updateRoute() {
         route = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portName }.joined(separator: ", ")
+        outputVolume = AVAudioSession.sharedInstance().outputVolume
+    }
+    private func powerAction(_ on: Bool) {
+        if !ble.hasSelection { showDevices = true; ble.scan(); return }
+        if BoomBLE.macBytes(host) == nil { settings = true; return }
+        ble.setPower(on, host: host)
     }
     var body: some View {
         ZStack {
@@ -320,8 +346,8 @@ struct Home: View {
                 VStack(spacing: 15) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("BOOM").font(.system(size: 30, weight: .black, design: .rounded))
-                            Text("CONTROL / MOBILE").font(.system(size: 10, weight: .bold)).tracking(2).foregroundStyle(.white.opacity(0.55))
+                            Text("BOOM Control").font(.system(size: 24, weight: .bold))
+                            Text("ULTIMATE EARS / BLUETOOTH").font(.system(size: 10, weight: .bold)).tracking(2).foregroundStyle(.white.opacity(0.55))
                         }
                         Spacer()
                         Button { settings = true } label: { Image(systemName: "gearshape").font(.title2).frame(width: 48, height: 48).background(.white.opacity(0.09), in: Circle()) }.accessibilityLabel("Cài đặt")
@@ -332,26 +358,36 @@ struct Home: View {
                             Spacer()
                             Button { ble.refreshBattery() } label: { Label(ble.battery.map { "\($0)%" } ?? "—", systemImage: "battery.75").font(.subheadline.monospacedDigit()) }.accessibilityLabel("Đọc lại pin")
                         }
-                        Button { appearance = true } label: { SpeakerArt(finish: finish) }.buttonStyle(.plain).accessibilityLabel("Đổi hình loa")
-                        Text(ble.name).font(.system(size: 30, weight: .bold, design: .rounded)).frame(maxWidth: .infinity)
+                        Text(ble.name).font(.system(size: 24, weight: .bold)).frame(maxWidth: .infinity)
+                        Button {
+                            withAnimation(.spring(response: 0.22, dampingFraction: 0.55)) { pulsing = true }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { withAnimation(.spring()) { pulsing = false } }
+                            showPower = true
+                        } label: { SpeakerArt(finish: finish, large: largeSpeaker, dimmed: ble.powerOffRequested).scaleEffect(pulsing ? 0.96 : 1) }.buttonStyle(.plain).accessibilityLabel("Chạm thân loa để điều khiển nguồn").disabled(ble.writing)
+                        Text("Chạm thân loa để bật / tắt").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                         Button { appearance = true } label: { Label(finish.name, systemImage: "paintpalette").font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.85)).frame(maxWidth: .infinity) }.buttonStyle(.plain)
-                        HStack(spacing: 12) {
-                            Button { showPower = true } label: {
-                                Label("Nguồn", systemImage: "power").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 15).background(tint, in: Capsule()).foregroundStyle(.black)
-                            }.disabled(!ble.ready || ble.writing)
-                            Button { showDevices = true; ble.scan() } label: {
-                                Label("Chọn loa", systemImage: "dot.radiowaves.left.and.right").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 15).background(.white.opacity(0.12), in: Capsule())
-                            }
+                        HStack(spacing: 8) {
+                            Button { powerAction(true) } label: { Text("Bật loa").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 14).background(tint, in: RoundedRectangle(cornerRadius: 17)).foregroundStyle(.black) }.disabled(ble.writing)
+                            Button { powerAction(false) } label: { Text("Tắt loa").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 14).background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 17)) }.disabled(ble.writing)
+                            Button { showDevices = true; ble.scan() } label: { Text("Chọn loa").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 14).background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 17)) }
                         }.buttonStyle(.plain)
                     }
                     card {
-                        Text("Âm lượng điện thoại").font(.headline)
-                        Text(route.isEmpty ? "Đầu ra hệ thống" : route).font(.caption).foregroundStyle(.secondary)
+                        HStack { Text("Âm lượng phát nhạc").font(.headline); Spacer(); Text("\(Int((outputVolume * 100).rounded()))%").font(.title2.monospacedDigit()).foregroundStyle(tint) }
+                        HStack { Text(route.isEmpty ? "Đầu ra hệ thống" : route).font(.caption).foregroundStyle(.secondary); Spacer(); RoutePicker().frame(width: 34, height: 34) }
                         SystemVolume().frame(height: 42)
-                        Text("Điều khiển âm lượng đầu ra đang phát, không phải lệnh RFCOMM trực tiếp.").font(.caption).foregroundStyle(.secondary)
+                        Text("Âm lượng đầu ra iOS, không phải âm lượng firmware trực tiếp.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    card {
+                        Text("Chức năng loa").font(.headline)
+                        HStack {
+                            Button { if ble.hasSelection { ble.refreshBattery() } else { showDevices = true; ble.scan() } } label: { Label("Đọc % pin", systemImage: "battery.75").frame(maxWidth: .infinity).padding(12).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14)) }.disabled(ble.writing)
+                            Button { showDiagnostics = true } label: { Label("Chẩn đoán", systemImage: "waveform.path.ecg").frame(maxWidth: .infinity).padding(12).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14)) }
+                        }.font(.subheadline).buttonStyle(.plain)
+                        Text("Loa đọc pin, âm báo và âm lượng trực tiếp cần Classic RFCOMM; iOS chưa hỗ trợ qua API công khai.").font(.caption).foregroundStyle(.secondary)
                     }
                     Text(ble.note).font(.footnote).foregroundStyle(.white.opacity(0.68)).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("0.2.1  •  Bản thử nghiệm độc lập").font(.caption2).foregroundStyle(.white.opacity(0.4))
+                    Text("0.2.2  •  BOOM Control").font(.caption2).foregroundStyle(.white.opacity(0.4))
                 }.padding(20).frame(maxWidth: 510).frame(maxWidth: .infinity)
             }
         }.preferredColorScheme(.dark)
@@ -364,6 +400,8 @@ struct Home: View {
             #endif
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in updateRoute() }
+        .onReceive(poll) { _ in if scenePhase == .active { updateRoute(); if autoBattery { ble.pollBattery() } } }
+        .sheet(isPresented: $showDiagnostics) { NavigationStack { ScrollView { Text(ble.logs.joined(separator: "\n").isEmpty ? "Chưa có nhật ký." : ble.logs.joined(separator: "\n")).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding() }.navigationTitle("Chẩn đoán BLE").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Sao chép") { UIPasteboard.general.string = ble.logs.joined(separator: "\n") } }; ToolbarItem(placement: .cancellationAction) { Button("Đóng") { showDiagnostics = false } } } } }
         .sheet(isPresented: $showDevices) {
             NavigationStack {
                 List {
@@ -376,17 +414,17 @@ struct Home: View {
                         if ble.scanning { HStack { ProgressView(); Text("Đang tìm loa…") } }
                     }
                     ForEach(ble.devices, id: \.identifier) { p in
-                        Button(p.name ?? "Thiết bị BOOM (\(p.identifier.uuidString.suffix(4)))") { ble.connect(p); showDevices = false }
+                        Button { ble.connect(p); showDevices = false } label: { VStack(alignment: .leading) { Text(p.name ?? "Ứng viên UE (\(p.identifier.uuidString.suffix(4)))"); Text(ble.details[p.identifier] ?? "BLE đã lưu / kết nối").font(.caption2).foregroundStyle(.secondary) } }
                     }
                     if ble.showAllDevices {
                         Section("BLE khác — chọn đúng loa để xác minh") {
                             ForEach(ble.nearby.filter { p in !ble.devices.contains(where: { $0.identifier == p.identifier }) }, id: \.identifier) { p in
-                                Button(p.name ?? "Không tên (\(p.identifier.uuidString.suffix(4)))") { ble.connect(p); showDevices = false }
+                                Button { ble.connect(p); showDevices = false } label: { VStack(alignment: .leading) { Text(p.name ?? "Không tên (\(p.identifier.uuidString.suffix(4)))"); Text(ble.details[p.identifier] ?? "").font(.caption2).foregroundStyle(.secondary) } }
                             }
                         }
                     }
                     Button("Quét lại") { ble.scan() }
-                    if ble.ready { Button("Ngắt kết nối", role: .destructive) { ble.disconnect(); showDevices = false } }
+                    if ble.hasSelection { Button("Xóa loa đã lưu", role: .destructive) { ble.disconnect(); showDevices = false } }
                 }.navigationTitle("Chọn loa").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Đóng") { showDevices = false } } }
             }.presentationDetents([.medium, .large])
         }
@@ -394,10 +432,13 @@ struct Home: View {
             NavigationStack {
                 Form {
                     Section("Giao diện loa") {
+                        Toggle("Hình loa cỡ lớn", isOn: $largeSpeaker)
+                        Toggle("Tự cập nhật pin BLE", isOn: $autoBattery)
                         Button { settings = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { appearance = true } } label: { HStack { Text("Chọn 1 trong 20 mẫu loa"); Spacer(); Text(finish.name).foregroundStyle(.secondary) } }
                     }
                     Section("Nguồn BLE nâng cao") {
                         TextField("MAC Bluetooth thiết bị chủ", text: $host).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                        Button("Dán MAC đã xác minh") { if let v = UIPasteboard.general.string, BoomBLE.macBytes(v) != nil { host = v } }
                         Text("iOS không cung cấp MAC Bluetooth của máy qua API công khai. Chỉ nhập MAC đã xác minh của host từng ghép đôi. Không nhập MAC loa.").font(.footnote)
                     }
                     Section("Khả năng tương thích") { Text("Pin và nguồn qua BLE. RFCOMM SPP trực tiếp chưa được hỗ trợ trên iOS. Hãy ghép đôi âm thanh trong Cài đặt Bluetooth.").font(.footnote) }
@@ -426,8 +467,8 @@ struct Home: View {
             }.preferredColorScheme(.dark)
         }
         .confirmationDialog("Chọn lệnh nguồn", isPresented: $showPower, titleVisibility: .visible) {
-            Button("Bật loa") { ble.setPower(true, host: host) }
-            Button("Tắt loa", role: .destructive) { ble.setPower(false, host: host) }
+            Button("Bật loa") { powerAction(true) }
+            Button("Tắt loa", role: .destructive) { powerAction(false) }
             Button("Hủy", role: .cancel) {}
         }
     }
