@@ -97,6 +97,10 @@ internal object Protocol {
             // No blind write retry: the caller checks the physical level first.
         }
     }
+    // BOOM 3 auto-host wire format independently documented by BoomSwitch:
+    // https://github.com/Shingyx/BoomSwitch/blob/af303e0644b016f6e88db17694eb2c181176e090/app/src/main/java/com/github/shingyx/boomswitch/data/BoomClient.kt
+    // This is a distinct protocol mode, not a valid literal host MAC.
+    fun automaticPower(on: Boolean): ByteArray = ByteArray(7).apply { this[6] = if(on) 1 else 2 }
     fun power(mac: String, on: Boolean): ByteArray {
         val s = mac.trim().replace(":", "").replace("-", "")
         require(s.matches(Regex("[0-9a-fA-F]{12}")) && s.lowercase() !in listOf("000000000000","020000000000","ffffffffffff")) { "MAC host không hợp lệ" }
