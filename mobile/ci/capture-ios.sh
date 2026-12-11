@@ -28,6 +28,10 @@ xcrun simctl terminate "$udid" "$pkg"
 xcrun simctl launch "$udid" "$pkg" --capture-settings
 sleep 3
 xcrun simctl io "$udid" screenshot "$out/02-settings.png"
+xcrun simctl terminate "$udid" "$pkg"
+xcrun simctl launch "$udid" "$pkg" --capture-appearance
+sleep 3
+xcrun simctl io "$udid" screenshot "$out/03-appearance.png"
 for f in "$out"/*.png; do
   test -s "$f"
   sips -g pixelWidth -g pixelHeight "$f"
