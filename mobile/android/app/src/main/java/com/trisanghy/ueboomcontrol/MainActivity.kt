@@ -50,7 +50,42 @@ class MainActivity : Activity() {
         (Color.green(a)*(1-f)+Color.green(b)*f).roundToInt(),
         (Color.blue(a)*(1-f)+Color.blue(b)*f).roundToInt())
     private val accent get()=mix(finish.fabric,Color.WHITE,0.56f)
-    private val themeFabric get()=if(finish.id in listOf("love","sunset","berry-pink","ultraviolet")) mix(finish.fabric,Color.rgb((Color.red(finish.fabric)*0.2126+Color.green(finish.fabric)*0.7152+Color.blue(finish.fabric)*0.0722).roundToInt(),(Color.red(finish.fabric)*0.2126+Color.green(finish.fabric)*0.7152+Color.blue(finish.fabric)*0.0722).roundToInt(),(Color.red(finish.fabric)*0.2126+Color.green(finish.fabric)*0.7152+Color.blue(finish.fabric)*0.0722).roundToInt()),0.25f) else finish.fabric
+    private fun softened(color:Int):Int {
+        if(finish.id !in listOf("love","sunset","berry-pink","ultraviolet"))return color
+        val gray=(Color.red(color)*0.2126+Color.green(color)*0.7152+Color.blue(color)*0.0722).roundToInt()
+        return mix(color,Color.rgb(gray,gray,gray),0.25f)
+    }
+    private val themeFabric get()=softened(finish.fabric)
+    private val themeCap get()=softened(finish.cap)
+    private fun chromeColor(rgb:Int):Int {
+        fun channel(v:Int)=(255*0.075+v*0.26).roundToInt()
+        return Color.rgb(channel(Color.red(rgb)),channel(Color.green(rgb)),channel(Color.blue(rgb)))
+    }
+    private fun translucent(rgb:Int,alpha:Float)= (rgb and 0x00ffffff) or ((alpha*255).roundToInt().coerceIn(0,255) shl 24)
+    private lateinit var backdropRoot:FrameLayout
+    private lateinit var backdropArt:ImageView
+    private lateinit var backdropTint:View
+    private lateinit var backdropTop:View
+    private lateinit var heroPanel:LinearLayout
+    private var backdropDimmed:Boolean?=null
+    private var backdropKey=""
+    private var backdropBitmap:Bitmap?=null
+    // Original Mac themedBackground at a676ab1d125a. The blurred image is
+    // precomputed by prepare-artwork.py; no per-frame bitmap processing.
+    private fun updateBackdrop(dimmed:Boolean){
+        if(!::backdropRoot.isInitialized || backdropDimmed==dimmed)return
+        backdropDimmed=dimmed
+        val fabric=if(dimmed)0xff505050.toInt() else themeFabric
+        val cap=if(dimmed)0xff303030.toInt() else themeCap
+        val dark=if(dimmed)0xff111111.toInt() else 0xff111115.toInt()
+        val chrome=chromeColor(fabric)
+        backdropRoot.setBackgroundColor(dark)
+        backdropTint.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(translucent(fabric,0.62f),translucent(cap,0.38f),0x1f000000))
+        backdropArt.colorFilter=if(dimmed)artDimFilter else null
+        backdropTop.background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(chrome,translucent(chrome,0f)))
+        window.statusBarColor=chrome;window.navigationBarColor=dark
+        heroPanel.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(translucent(fabric,if(dimmed)0.15f else 0.23f),translucent(fabric,0.14f),0x06ffffff)).apply{cornerRadius=dp(12).toFloat();setStroke(dp(1),0x1affffff)}
+    }
     private val base get()=mix(themeFabric,0xff151720.toInt(),0.84f)
     private val surface get()=mix(themeFabric,0xff20222b.toInt(),0.88f)
     private val controlColor get()=mix(themeFabric,0xff32343f.toInt(),0.82f)
@@ -136,7 +171,7 @@ class MainActivity : Activity() {
     private fun row() = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
     private fun LinearLayout.addBlock(v: View, top: Int=12) { addView(v,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(top) }) }
     private fun LinearLayout.addWeight(v: View, left: Int=0) { addView(v,LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=dp(left) }) }
-    private fun card() = column().apply { background=GradientDrawable().apply { setColor(surface); cornerRadius=dp(18).toFloat();setStroke(dp(1),mix(accent,surface,0.90f)) }; setPadding(dp(15),dp(13),dp(15),dp(13)) }
+    private fun card() = column().apply { background=GradientDrawable().apply { setColor(0x14ffffff); cornerRadius=dp(12).toFloat();setStroke(dp(1),0x15ffffff) }; setPadding(dp(15),dp(13),dp(15),dp(13)) }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         finishId=prefs.getString("speakerFinishID","tropical") ?: "tropical"
@@ -153,7 +188,18 @@ class MainActivity : Activity() {
     private fun render() {
         window.statusBarColor=base
         stopHolds();holdStops.clear();soundButtons.clear()
-        val scroll=ScrollView(this).apply { isFillViewport=true; isVerticalScrollBarEnabled=false;background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(base,mix(finish.cap,0xff12141b.toInt(),0.86f),0xff111218.toInt())) }
+        backdropDimmed=null
+        if(backdropKey!=finish.id){backdropBitmap=runCatching{assets.open("speakers/"+finish.id+"-backdrop.png").use{BitmapFactory.decodeStream(it)}}.getOrNull();backdropKey=finish.id}
+        backdropRoot=FrameLayout(this)
+        backdropTint=View(this)
+        backdropArt=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP;setImageBitmap(backdropBitmap);alpha=0.35f;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
+        backdropTop=View(this)
+        backdropRoot.addView(backdropTint,FrameLayout.LayoutParams(-1,-1))
+        backdropRoot.addView(backdropArt,FrameLayout.LayoutParams(-1,-1))
+        backdropRoot.addView(View(this).apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0x40000000,0x24000000))},FrameLayout.LayoutParams(-1,-1))
+        backdropRoot.addView(backdropTop,FrameLayout.LayoutParams(-1,dp(140),Gravity.TOP))
+        val scroll=ScrollView(this).apply { isFillViewport=true; isVerticalScrollBarEnabled=false;setBackgroundColor(Color.TRANSPARENT) }
+        backdropRoot.addView(scroll,FrameLayout.LayoutParams(-1,-1))
         val body=column().apply { setPadding(dp(20),dp(10),dp(20),dp(24)) }
         scroll.addView(body)
         val header=row(); val heading=column()
@@ -162,7 +208,7 @@ class MainActivity : Activity() {
         header.addWeight(heading)
         header.addView(button("⚙",false){ settings() }.apply { contentDescription="Cài đặt" },LinearLayout.LayoutParams(dp(44),dp(44)))
         body.addBlock(header,0)
-        val hero=column().apply { background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(mix(finish.fabric,base,0.72f),surface,base)).apply{cornerRadius=dp(16).toFloat();setStroke(dp(1),mix(themeFabric,surface,0.80f))};setPadding(dp(16),dp(16),dp(16),dp(15)) }
+        val hero=column().apply {setPadding(dp(16),dp(16),dp(16),dp(15))};heroPanel=hero
         val info=row()
         status=label("",11f,accent,true); info.addWeight(status)
         pin=label("PIN —",12f,0xffc9dfdf.toInt(),true).apply {setPadding(dp(10),dp(6),dp(10),dp(6));background=bg(0xff2b303b.toInt(),12);setOnClickListener { readBattery() }; contentDescription="Đọc lại pin" }
@@ -238,8 +284,8 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button("Trước"){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)});keys.addWeight(button("Phát / Dừng"){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)},6);keys.addWeight(button("Tiếp"){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.3.0  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
-        setContentView(scroll); sync()
+        body.addBlock(label("0.3.1  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        setContentView(backdropRoot); sync()
     }
     private fun sync() {
         if(destroyed) return
@@ -248,6 +294,7 @@ class MainActivity : Activity() {
         pin.text="PIN "+(batteryValue?.let { "$it%" } ?: "—")
         pin.setTextColor(if(batteryValue!=null)accent else 0xffa6afc3.toInt())
         val dimmed=!wantsOff() || activePower==false
+        updateBackdrop(dimmed)
         speakerArt.alpha=if(dimmed)0.48f else 1f
         speakerArt.colorFilter=if(dimmed)artDimFilter else null
         val connected=wantsOff()
