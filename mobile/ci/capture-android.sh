@@ -93,7 +93,7 @@ dump_app_ui "$out/ui.xml"
 read -r x y < <(python3 - "$out/ui.xml" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
 for node in ET.parse(sys.argv[1]).iter("node"):
-    if node.get("content-desc")=="Đổi hình loa":
+    if node.get("content-desc")=="Đổi giao diện loa":
         a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds")))
         print((a+c)//2,(b+d)//2)
         break
