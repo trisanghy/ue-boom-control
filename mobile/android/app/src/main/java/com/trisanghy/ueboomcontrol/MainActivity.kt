@@ -1,0 +1,341 @@
+package com.trisanghy.ueboomcontrol
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.bluetooth.*
+import android.bluetooth.le.*
+import android.content.*
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.os.*
+import android.provider.Settings
+import android.view.*
+import android.widget.*
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
+
+@Suppress("DEPRECATION", "MissingPermission")
+class MainActivity : Activity() {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private val timer = Executors.newSingleThreadScheduledExecutor()
+    private val spp = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    private val powerId = UUID.fromString("C6D6DC0D-07F5-47EF-9B59-630622B01FD3")
+    private val batteryId = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
+    private val batteryService = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+    private val prefs by lazy { getSharedPreferences("boom",MODE_PRIVATE) }
+    private val adapter get() = getSystemService(BluetoothManager::class.java).adapter
+    private val audio get() = getSystemService(AudioManager::class.java)
+    private val accents = intArrayOf(0xff4fdcc7.toInt(),0xff6cafff.toInt(),0xfff49bbf.toInt(),0xffa69bff.toInt(),0xffb5c3ca.toInt())
+    private var accentIndex = 0
+    private val accent get() = accents[accentIndex]
+    private var classic: BluetoothDevice? = null
+    @Volatile private var socket: BluetoothSocket? = null
+    private var busy = false
+    private var volume: Int? = null
+    private var lastNonzero: Int? = null
+    private var gatt: BluetoothGatt? = null
+    private var power: BluetoothGattCharacteristic? = null
+    private var battery: BluetoothGattCharacteristic? = null
+    private var gattBusy = false
+    private var batteryValue: Int? = null
+    private var bleName = ""
+    private var scanCallback: ScanCallback? = null
+    private var scanner: BluetoothLeScanner? = null
+    private var scanDialog: AlertDialog? = null
+    private var pendingPermission: (() -> Unit)? = null
+    private var destroyed = false
+    private lateinit var title: TextView
+    private lateinit var status: TextView
+    private lateinit var detail: TextView
+    private lateinit var pin: TextView
+    private lateinit var volumeLabel: TextView
+    private lateinit var volumeSlider: SeekBar
+    private lateinit var powerButton: Button
+    private lateinit var selectButton: Button
+    private lateinit var refreshButton: Button
+    private lateinit var muteButton: Button
+    private lateinit var minusButton: Button
+    private lateinit var plusButton: Button
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
+    private fun bg(color: Int, radius: Int=24) = GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat() }
+    private fun label(text: String, size: Float, color: Int=Color.WHITE, bold: Boolean=false) = TextView(this).apply {
+        this.text=text; textSize=size; setTextColor(color); if(bold) typeface=Typeface.create("sans-serif-medium",Typeface.BOLD)
+    }
+    private fun button(text: String, primary: Boolean=false, click: () -> Unit) = Button(this).apply {
+        this.text=text; isAllCaps=false; textSize=15f; minHeight=dp(48); setPadding(dp(8),0,dp(8),0)
+        setTextColor(if(primary) 0xff092321.toInt() else Color.WHITE)
+        background=bg(if(primary) accent else 0xff28383c.toInt(),25); setOnClickListener { click() }
+    }
+    private fun column() = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+    private fun row() = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+    private fun LinearLayout.addBlock(v: View, top: Int=12) { addView(v,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(top) }) }
+    private fun LinearLayout.addWeight(v: View, left: Int=0) { addView(v,LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=dp(left) }) }
+    private fun card() = column().apply { background=bg(0xff17282d.toInt()); setPadding(dp(18),dp(18),dp(18),dp(18)) }
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        accentIndex=prefs.getInt("accent",0).coerceIn(accents.indices)
+        window.statusBarColor=0xff153937.toInt(); window.navigationBarColor=0xff0a1418.toInt()
+        render()
+    }
+    private fun render() {
+        val scroll=ScrollView(this).apply { isFillViewport=true; background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff204544.toInt(),0xff101e24.toInt(),0xff080e12.toInt())) }
+        val body=column().apply { setPadding(dp(20),dp(20),dp(20),dp(28)) }
+        scroll.addView(body)
+        val header=row(); val heading=column()
+        heading.addView(label("BOOM",32f,bold=true))
+        heading.addView(label("CONTROL / MOBILE",11f,0xffa4c4c7.toInt(),true).apply { letterSpacing=0.17f })
+        header.addWeight(heading)
+        header.addView(button("⚙",false){ settings() }.apply { contentDescription="Cài đặt" },LinearLayout.LayoutParams(dp(52),dp(52)))
+        body.addBlock(header,0)
+        val hero=card()
+        val info=row()
+        status=label("",13f,accent,true); info.addWeight(status)
+        pin=label("PIN —",13f,0xffc9dfdf.toInt(),true).apply { setOnClickListener { readBattery() }; contentDescription="Đọc lại pin" }
+        info.addView(pin); hero.addBlock(info,0)
+        hero.addView(SpeakerView(),LinearLayout.LayoutParams(-1,dp(238)))
+        title=label("BOOM 3",30f,bold=true).apply { gravity=Gravity.CENTER }
+        hero.addBlock(title,0)
+        val actions=row()
+        powerButton=button("⏻  Nguồn",true){ powerDialog() }; actions.addWeight(powerButton)
+        selectButton=button("Chọn loa"){ choose() }; actions.addWeight(selectButton,10)
+        hero.addBlock(actions,17); body.addBlock(hero)
+        val controls=card()
+        val volHead=row(); volHead.addWeight(label("Âm lượng loa",18f,bold=true))
+        volumeLabel=label("— / 31",17f,accent,true); volHead.addView(volumeLabel)
+        controls.addBlock(volHead,0)
+        volumeSlider=SeekBar(this).apply {
+            max=31; progressTintList=ColorStateList.valueOf(accent); thumbTintList=ColorStateList.valueOf(accent)
+            contentDescription="Âm lượng loa, 0 đến 31"
+            setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onProgressChanged(s: SeekBar,p: Int,user: Boolean) { if(user) volumeLabel.text="Mục tiêu: "+p+"/31" }
+                override fun onStopTrackingTouch(s: SeekBar) { val p=s.progress; direct("Đặt âm lượng") { sock -> setVolume(sock,p) } }
+            })
+        }; controls.addBlock(volumeSlider,8)
+        val volButtons=row()
+        minusButton=button("−"){ adjust(-1) }; volButtons.addWeight(minusButton)
+        muteButton=button("Tắt tiếng"){ mute() }; volButtons.addWeight(muteButton,8)
+        plusButton=button("+"){ adjust(1) }; volButtons.addWeight(plusButton,8)
+        controls.addBlock(volButtons,4)
+        refreshButton=button("Đọc lại âm lượng"){ direct("Đọc âm lượng"){ s -> readVolume(s) } }
+        controls.addBlock(refreshButton,10); body.addBlock(controls)
+        val phone=card(); phone.addBlock(label("Âm lượng điện thoại",18f,bold=true),0)
+        phone.addBlock(label("Đầu ra media hệ thống hiện tại",12f,0xffb6c7ca.toInt()),4)
+        phone.addBlock(SeekBar(this).apply {
+            max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC); progress=audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            progressTintList=ColorStateList.valueOf(accent); thumbTintList=ColorStateList.valueOf(accent)
+            contentDescription="Âm lượng điện thoại"
+            setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
+                override fun onProgressChanged(s: SeekBar,p: Int,user: Boolean) { if(user) try { audio.setStreamVolume(AudioManager.STREAM_MUSIC,p,0) } catch(_: Exception) {} }
+            })
+        },6); body.addBlock(phone)
+        detail=label("Ghép đôi loa trong Cài đặt Bluetooth, sau đó chọn kết nối.",13f,0xffb6c7ca.toInt()); body.addBlock(detail)
+        body.addBlock(label("0.1.0  •  Bản thử nghiệm độc lập",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },20)
+        setContentView(scroll); sync()
+    }
+    private fun sync() {
+        if(destroyed) return
+        title.text=try { classic?.name ?: bleName.ifEmpty { "BOOM 3" } } catch(_:SecurityException) { "BOOM 3" }
+        status.text=when { power!=null && classic!=null -> "BLE + Classic đã chọn"; power!=null -> "BLE đã xác minh"; classic!=null -> "Classic đã chọn"; else -> "Chưa kết nối" }
+        pin.text="PIN "+(batteryValue?.let { "$it%" } ?: "—")
+        volumeLabel.text=volume?.let { "$it / 31" } ?: "— / 31"
+        volumeSlider.progress=volume ?: 0
+        volumeSlider.isEnabled=classic!=null && volume!=null && !busy
+        for(b in listOf(refreshButton,minusButton,plusButton,muteButton)) b.isEnabled=classic!=null && !busy
+        muteButton.text=if(volume==0) "Bật tiếng" else "Tắt tiếng"
+        selectButton.isEnabled=!busy && !gattBusy
+        powerButton.isEnabled=(power!=null || classic!=null) && !busy && !gattBusy
+    }
+    private fun note(s: String) { if(!destroyed) detail.text=s }
+    private fun withPermission(action: () -> Unit) {
+        val perms=if(Build.VERSION.SDK_INT>=31) arrayOf(Manifest.permission.BLUETOOTH_CONNECT,Manifest.permission.BLUETOOTH_SCAN) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        val missing=perms.filter { checkSelfPermission(it)!=PackageManager.PERMISSION_GRANTED }
+        if(missing.isNotEmpty()){ pendingPermission=action; requestPermissions(missing.toTypedArray(),42); return }
+        if(adapter==null || !adapter.isEnabled){ note("Hãy bật Bluetooth."); startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); return }
+        action()
+    }
+    override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray) {
+        super.onRequestPermissionsResult(code,permissions,results)
+        if(code==42){ val action=pendingPermission; pendingPermission=null
+            if(results.isNotEmpty() && results.all { it==PackageManager.PERMISSION_GRANTED } && action!=null) withPermission(action)
+            else note("Cần quyền thiết bị lân cận để kết nối loa.")
+        }
+    }
+    private fun choose() = withPermission {
+        AlertDialog.Builder(this).setTitle("Chọn kết nối").setItems(arrayOf("Classic — âm lượng trực tiếp","BLE — nguồn và pin","Mở Cài đặt Bluetooth","Ngắt và xóa lựa chọn")) { _,which ->
+            when(which){0->chooseClassic();1->scan();2->startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS));3->{closeGatt(); classic=null; volume=null; lastNonzero=null; sync(); note("Đã xóa lựa chọn.")}}
+        }.show()
+    }
+    private fun chooseClassic() {
+        val list=adapter.bondedDevices.filter { it.name?.contains("boom",true)==true }.sortedBy { it.name }
+        if(list.isEmpty()){ note("Chưa có loa BOOM đã ghép đôi."); startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); return }
+        AlertDialog.Builder(this).setTitle("Loa đã ghép đôi").setItems(list.map { (it.name ?: "BOOM")+" · "+it.address.takeLast(5) }.toTypedArray()) { _,i ->
+            closeGatt(); classic=list[i]; volume=null; lastNonzero=null; sync(); direct("Đọc âm lượng"){ s->readVolume(s) }
+        }.show()
+    }
+    private fun direct(action:String, task:(BluetoothSocket)->Int?) {
+        val device=classic ?: return
+        if(busy || gattBusy) return
+        withPermission {
+            busy=true; sync(); note("$action…")
+            worker.execute {
+                var s:BluetoothSocket?=null
+                var deadline:java.util.concurrent.ScheduledFuture<*>?=null
+                var result:Int?=null
+                var message="Đã gửi lệnh; chưa xác minh trạng thái vật lý."
+                try {
+                    s=device.createRfcommSocketToServiceRecord(spp); socket=s
+                    val active=s
+                    deadline=timer.schedule({ try { active.close() } catch(_:Exception){} },15,TimeUnit.SECONDS)
+                    adapter.cancelDiscovery(); active.connect()
+                    result=task(active)
+                    if(result!=null) message="Đã đọc lại mức âm lượng từ loa."
+                } catch(e:Exception){ message="Chưa xác nhận: "+(e.message ?: "lỗi kết nối") }
+                finally { deadline?.cancel(false); try { s?.close() } catch(_:Exception){}; socket=null }
+                main.post { if(!destroyed){ busy=false; if(classic==device){ if(result!=null){volume=result; if(result!!>0)lastNonzero=result} else if(action!="Tắt nguồn") volume=null; note(message) };sync() } }
+            }
+        }
+    }
+    private fun readVolume(s:BluetoothSocket)=Protocol.volume(s.inputStream,s.outputStream)
+    private fun setVolume(s:BluetoothSocket,target:Int):Int {
+        val old=readVolume(s); if(old==target)return old
+        Protocol.ack(s.inputStream,s.outputStream,Protocol.writeVolume(target))
+        Thread.sleep(500)
+        val actual=readVolume(s)
+        if(actual!=target) throw java.io.IOException("Mức đọc lại $actual khác mục tiêu $target")
+        return actual
+    }
+    private fun adjust(delta:Int) = direct("Chỉnh âm lượng") { s -> setVolume(s,(readVolume(s)+delta).coerceIn(0,31)) }
+    private fun mute() {
+        val previous=lastNonzero
+        direct("Đổi trạng thái tắt tiếng") { s ->
+            val current=readVolume(s)
+            if(current>0) setVolume(s,0) else setVolume(s,previous ?: throw java.io.IOException("Chưa có mức âm lượng để khôi phục"))
+        }
+    }
+    private fun stopScan() { val cb=scanCallback; scanCallback=null; if(cb!=null) try { scanner?.stopScan(cb) } catch(_:Exception){};scanner=null }
+    private fun scan() {
+        stopScan()
+        val found=linkedMapOf<String,BluetoothDevice>()
+        val items=ArrayAdapter<String>(this,android.R.layout.simple_list_item_1)
+        val dialog=AlertDialog.Builder(this).setTitle("Đang tìm BLE…").setAdapter(items){ _,i ->
+            val d=found.values.toList().getOrNull(i)
+            if(d!=null) AlertDialog.Builder(this).setTitle("Xác nhận đúng loa").setMessage("Chọn đúng loa vật lý bạn muốn điều khiển. BLE và Classic không tự động được coi là cùng thiết bị.")
+                .setPositiveButton("Xác minh BLE"){ _,_-> connectBle(d) }.setNegativeButton("Hủy",null).show()
+        }.setNegativeButton("Đóng",null).create()
+        scanDialog=dialog; dialog.setOnDismissListener{stopScan();scanDialog=null};dialog.show()
+        val sc=adapter.bluetoothLeScanner
+        if(sc==null){dialog.dismiss();note("BLE chưa sẵn sàng.");return}
+        scanner=sc
+        val cb=object:ScanCallback(){
+            override fun onScanResult(type:Int,result:ScanResult){main.post {
+                if(scanCallback!==this || destroyed)return@post
+                val d=result.device
+                val n=result.scanRecord?.deviceName ?: d.name ?: ""
+                val uuids=result.scanRecord?.serviceUuids?.map { it.uuid.toString().take(8) } ?: emptyList()
+                if(n.contains("boom",true) || uuids.any { it=="000061fe" || it=="0000fe9f" }){
+                    if(!found.containsKey(d.address)){found[d.address]=d;items.add(n.ifEmpty{"Thiết bị BOOM"}+" · "+d.address.takeLast(5))}
+                }
+            }}
+            override fun onScanFailed(code:Int){main.post{if(scanCallback===this){stopScan();dialog.setTitle("Quét thất bại ($code)")}}}
+        }
+        scanCallback=cb
+        try { sc.startScan(cb) } catch(e:Exception){stopScan();dialog.setTitle("Không thể quét BLE")}
+        main.postDelayed({if(scanCallback===cb){stopScan();dialog.setTitle(if(found.isEmpty())"Không tìm thấy loa" else "Chọn loa BLE")}},12000)
+    }
+    private fun closeGatt(){
+        val old=gatt;gatt=null;power=null;battery=null;batteryValue=null;gattBusy=false;bleName=""
+        try { old?.disconnect();old?.close() } catch(_:Exception){}
+    }
+    private val callback=object:BluetoothGattCallback(){
+        override fun onConnectionStateChange(g:BluetoothGatt,s:Int,state:Int){main.post {
+            if(gatt!==g)return@post
+            if(s==BluetoothGatt.GATT_SUCCESS && state==BluetoothProfile.STATE_CONNECTED){ if(!g.discoverServices()){closeGatt();sync();note("Không thể tìm dịch vụ BLE.")} }
+            else {closeGatt();sync();note("BLE đã ngắt; không xác định nguồn vật lý.")}
+        }}
+        override fun onServicesDiscovered(g:BluetoothGatt,s:Int){main.post{
+            if(gatt!==g)return@post
+            if(s!=BluetoothGatt.GATT_SUCCESS){closeGatt();sync();note("Lỗi tìm dịch vụ BLE.");return@post}
+            power=g.services.flatMap{it.characteristics}.firstOrNull{it.uuid==powerId && it.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0}
+            battery=g.getService(batteryService)?.getCharacteristic(batteryId)?.takeIf { it.properties and BluetoothGattCharacteristic.PROPERTY_READ !=0 }
+            gattBusy=false
+            if(power==null){closeGatt();sync();note("Không có đặc tính nguồn BOOM đã xác minh.");return@post}
+            sync();note("BLE đã xác minh. Chỉ dùng đúng loa vật lý đã chọn.");readBattery()
+        }}
+        override fun onCharacteristicRead(g:BluetoothGatt,c:BluetoothGattCharacteristic,s:Int){val value=c.value?.clone();main.post{
+            if(gatt!==g || c.uuid!=batteryId)return@post
+            gattBusy=false
+            if(s==BluetoothGatt.GATT_SUCCESS && value?.size==1){val v=value[0].toInt() and 255;if(v<=100)batteryValue=v}
+            sync()
+        }}
+        override fun onCharacteristicWrite(g:BluetoothGatt,c:BluetoothGattCharacteristic,s:Int){main.post{
+            if(gatt!==g || c.uuid!=powerId)return@post
+            gattBusy=false;sync();note(if(s==BluetoothGatt.GATT_SUCCESS)"Đã gửi lệnh GATT; chưa xác minh nguồn vật lý." else "Gửi lệnh nguồn thất bại.")
+        }}
+    }
+    private fun connectBle(d:BluetoothDevice){
+        closeGatt();bleName=d.name ?: "BOOM 3";gattBusy=true;note("Đang xác minh BLE…");sync()
+        try { gatt=d.connectGatt(this,false,callback,BluetoothDevice.TRANSPORT_LE) } catch(_:Exception){closeGatt();sync();note("Không thể kết nối BLE.");return}
+        val g=gatt; main.postDelayed({if(gatt===g && power==null){closeGatt();sync();note("Hết thời gian xác minh BLE.")}},18000)
+    }
+    private var gattToken=0
+    private fun gattTimeout(g:BluetoothGatt){val token=++gattToken;main.postDelayed({if(gatt===g && gattBusy && gattToken==token){closeGatt();sync();note("BLE hết thời gian phản hồi; không tự gửi lại.")}},6000)}
+    private fun readBattery(){
+        val g=gatt ?: return;val c=battery ?: return
+        if(gattBusy || busy)return
+        try {gattBusy=g.readCharacteristic(c);sync();if(gattBusy)gattTimeout(g)}catch(_:Exception){closeGatt();sync();note("Không đọc được pin.")}
+    }
+    private fun powerDialog(){
+        val options=mutableListOf<String>()
+        if(power!=null){options.add("Bật qua BLE");options.add("Tắt qua BLE")}
+        if(classic!=null)options.add("Tắt qua Classic")
+        if(options.isEmpty())return
+        AlertDialog.Builder(this).setTitle("Nguồn loa").setItems(options.toTypedArray()){ _,i->
+            when(options[i]){"Bật qua BLE"->sendPower(true);"Tắt qua BLE"->sendPower(false);else->direct("Tắt nguồn"){s->Protocol.ack(s.inputStream,s.outputStream,byteArrayOf(2,1,0xb6.toByte()));null}}
+        }.show()
+    }
+    private fun sendPower(on:Boolean){
+        val g=gatt ?: return; val c=power ?: return
+        if(gattBusy || busy)return
+        val payload=try{Protocol.power(prefs.getString("host","") ?: "",on)}catch(_:Exception){note("Cần MAC Bluetooth host đã ghép đôi. Mở Cài đặt.");return}
+        try {c.writeType=BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;c.value=payload;gattBusy=g.writeCharacteristic(c);sync();if(gattBusy)gattTimeout(g)else note("Không thể gửi lệnh GATT.")}
+        catch(_:Exception){closeGatt();sync();note("Lỗi gửi nguồn BLE.")}
+    }
+    private fun settings(){
+        val box=column().apply{setPadding(dp(20),dp(10),dp(20),0)}
+        box.addBlock(label("Màu loa",16f,bold=true),0)
+        val palette=row()
+        accents.forEachIndexed{i,color->palette.addWeight(Button(this).apply{ text=if(i==accentIndex)"✓" else "";background=bg(color,20);setTextColor(Color.BLACK);contentDescription="Màu "+(i+1);setOnClickListener{accentIndex=i;prefs.edit().putInt("accent",i).apply();render();for(j in 0 until palette.childCount)(palette.getChildAt(j) as Button).text=if(j==i)"✓" else ""} },4)}
+        box.addBlock(palette)
+        box.addBlock(label("MAC Bluetooth thiết bị chủ đã ghép đôi",14f))
+        val host=EditText(this).apply{setSingleLine();hint="AA:BB:CC:DD:EE:FF";setText(prefs.getString("host",""))}
+        box.addBlock(host,4);box.addBlock(label("Không dùng MAC loa. Android không cung cấp MAC host thật cho ứng dụng thông thường.",12f,0xffb6c7ca.toInt()))
+        AlertDialog.Builder(this).setTitle("Cài đặt").setView(box).setPositiveButton("Lưu"){_,_->prefs.edit().putString("host",host.text.toString()).apply()}.setNegativeButton("Đóng",null).show()
+    }
+    override fun onDestroy(){
+        destroyed=true;stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
+    }
+    private inner class SpeakerView:View(this@MainActivity){
+        private val p=Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(c:Canvas){
+            super.onDraw(c);val scale=minOf(width/320f,height/238f);c.save();c.translate(width/2f,height/2f);c.scale(scale,scale)
+            p.shader=RadialGradient(0f,0f,120f,intArrayOf(accent and 0x00ffffff or 0x40000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP);c.drawCircle(0f,0f,120f,p)
+            p.shader=null;p.color=0x55000000;c.drawOval(-62f,91f,62f,108f,p)
+            val rect=RectF(-53f,-96f,53f,96f)
+            p.shader=LinearGradient(-53f,0f,53f,0f,intArrayOf(0xff183b3e.toInt(),accent,0xff19393d.toInt()),floatArrayOf(0f,0.48f,1f),Shader.TileMode.CLAMP);c.drawRoundRect(rect,48f,48f,p)
+            p.shader=null;val path=Path().apply{addRoundRect(rect,48f,48f,Path.Direction.CW)};c.save();c.clipPath(path);p.color=0x33000000
+            for(y in -96..96 step 4)for(x in -53..53 step 4)c.drawCircle(x.toFloat(),y.toFloat(),0.7f,p)
+            c.restore();p.color=0x99081216.toInt();c.drawOval(-35f,-94f,35f,-80f,p);c.drawOval(-35f,80f,35f,94f,p)
+            p.color=Color.WHITE;p.strokeWidth=9f;p.strokeCap=Paint.Cap.ROUND;c.drawLine(-18f,-31f,18f,-31f,p);c.drawLine(0f,-49f,0f,-13f,p);c.drawLine(-18f,35f,18f,35f,p);c.restore()
+        }
+    }
+}
