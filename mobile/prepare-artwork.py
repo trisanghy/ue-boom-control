@@ -11,8 +11,12 @@ for m in re.finditer(r'\.init\(id: "([^"]+)", name: "([^"]+)", localName: "([^"]
     ident, name, local, fabric, cap, button = m.groups()
     entries[ident] = dict(id=ident,name=name,fabric=fabric,cap=cap)
 catalog = [entries[i] for i in ids]
-ref = "refs/heads/artwork-" + revision
-subprocess.run(["git","fetch","--depth=1","origin",ref],cwd=root,check=True)
+# The approved artwork revision lives in the original macOS repository.
+artwork_origin = "https://github.com/trisanghy/trisanghy.github.io.git"
+subprocess.run(["git","fetch","--depth=1",artwork_origin,revision],cwd=root,check=True)
+fetched_revision = subprocess.check_output(["git","rev-parse","FETCH_HEAD"],cwd=root,text=True).strip()
+if fetched_revision != revision:
+    raise RuntimeError(f"Artwork revision mismatch: {fetched_revision} != {revision}")
 ios = root/"mobile/ios/Sources/Assets.xcassets"
 android = root/"mobile/android/app/src/main/assets/speakers"
 android.mkdir(parents=True,exist_ok=True)
