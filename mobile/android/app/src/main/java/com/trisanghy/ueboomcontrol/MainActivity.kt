@@ -188,6 +188,34 @@ class MainActivity : Activity() {
     private var pendingPermission: (() -> Unit)? = null
     private var destroyed = false
     private var immersive=false
+    private var switchingDashboard=false
+    private lateinit var dashboardContent:LinearLayout
+    private fun tapHaptic(view:View){
+        if(prefs.getBoolean("tapHaptic",true))view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
+    private fun roundOutline():GradientDrawable=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(0x0affffff);setStroke(dp(1),Color.WHITE)}
+    private fun thickenSeek(seek:SeekBar){
+        val track=bg(0x38ffffff,8)
+        val progress=android.graphics.drawable.ClipDrawable(bg(accent,8),Gravity.LEFT,android.graphics.drawable.ClipDrawable.HORIZONTAL)
+        val layers=android.graphics.drawable.LayerDrawable(arrayOf(track,progress))
+        layers.setId(0,android.R.id.background);layers.setId(1,android.R.id.progress)
+        for(i in 0..1){layers.setLayerHeight(i,dp(5));layers.setLayerGravity(i,Gravity.CENTER_VERTICAL or Gravity.FILL_HORIZONTAL)}
+        seek.progressDrawable=layers
+        val thumb=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(accent);setSize(dp(13),dp(13))}
+        seek.thumb=thumb;seek.thumbOffset=dp(6)
+        seek.setPadding(dp(10),0,dp(10),0)
+    }
+    private fun openCurrentPlayer(){
+        if(!mediaAccessGranted()){openMediaAccess();return}
+        val controller=mediaController
+        if(controller==null){Toast.makeText(this,"Hãy mở một ứng dụng phát nhạc.",Toast.LENGTH_SHORT).show();return}
+        if(runCatching{controller.sessionActivity?.let{it.send();true} ?: false}.getOrDefault(false))return
+        val opened=runCatching{
+            if(Build.VERSION.SDK_INT>=33){packageManager.getLaunchIntentSenderForPackage(controller.packageName).sendIntent(this,0,null,null,null);true}
+            else{val intent=packageManager.getLaunchIntentForPackage(controller.packageName);if(intent!=null){startActivity(intent);true}else false}
+        }.getOrDefault(false)
+        if(!opened)Toast.makeText(this,"Không mở được ứng dụng phát nhạc này.",Toast.LENGTH_SHORT).show()
+    }
     private var swipeX=0f
     private var swipeY=0f
     private var swipeAllowed=false
@@ -274,15 +302,29 @@ class MainActivity : Activity() {
         val v=view as? VectorButton ?: return
         v.text="";v.artwork=vector(name,color);v.artworkSize=size;v.invalidate()
     }
+    private inner class BatteryArtwork(private val percent:Int?,private val color:Int):android.graphics.drawable.Drawable(){
+        private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun draw(canvas:Canvas){
+            canvas.save();canvas.translate(bounds.left.toFloat(),bounds.top.toFloat());canvas.scale(bounds.width()/24f,bounds.height()/16f)
+            paint.color=color;paint.style=Paint.Style.STROKE;paint.strokeWidth=1.7f;canvas.drawRoundRect(1.5f,2.5f,20f,13.5f,3f,3f,paint)
+            paint.style=Paint.Style.FILL;canvas.drawRoundRect(21.2f,5.5f,23f,10.5f,1f,1f,paint)
+            val fraction=(percent ?: 0).coerceIn(0,100)/100f
+            if(fraction>0f)canvas.drawRoundRect(4f,5f,4f+13.5f*fraction,11f,1.4f,1.4f,paint)
+            canvas.restore()
+        }
+        override fun setAlpha(alpha:Int){paint.alpha=alpha}
+        override fun setColorFilter(filter:ColorFilter?){paint.colorFilter=filter}
+        override fun getOpacity()=android.graphics.PixelFormat.TRANSLUCENT
+    }
     private fun batteryIcon(view:TextView,color:Int){
-        val d=vector("battery",color)
-        d?.setBounds(0,0,dp(18),dp(18))
+        val d=BatteryArtwork(batteryValue,color)
+        d.setBounds(0,0,dp(24),dp(16))
         view.setCompoundDrawables(d,null,null,null);view.compoundDrawablePadding=dp(4)
     }
     private fun button(text: String, primary: Boolean=false, click: () -> Unit):Button = VectorButton().apply {
         this.text=text; isAllCaps=false; textSize=13f; minHeight=dp(44); minimumHeight=dp(44); setPadding(dp(8),0,dp(8),0);stateListAnimator=null
         setTextColor(if(primary) 0xff092321.toInt() else Color.WHITE)
-        background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg(if(primary) accent else controlColor,12),null); setOnClickListener { click() };installPressFeedback(this)
+        background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg(if(primary) accent else controlColor,12),null); setOnClickListener { tapHaptic(this);click() };installPressFeedback(this)
     }
     private fun column() = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
     private fun row() = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -322,27 +364,22 @@ class MainActivity : Activity() {
         backdropRoot.addView(scroll,FrameLayout.LayoutParams(-1,-1))
         val body=column().apply { setPadding(dp(20),dp(10),dp(20),dp(24)) }
         scroll.addView(body)
-        val header=row(); val heading=column()
-        heading.addView(label("UE Boom Control",22f,bold=true).apply {letterSpacing=-0.025f})
-        heading.addView(label("Điều khiển loa Bluetooth",11f,0xffa5a9b7.toInt()))
-        header.addWeight(heading)
-        header.addView(button("",false){ settings() }.apply { contentDescription="Cài đặt";icon(this,"settings",Color.WHITE,22) },LinearLayout.LayoutParams(dp(44),dp(44)))
-        body.addBlock(header,0)
+        dashboardContent=body
         val hero=column().apply {setPadding(dp(16),dp(16),dp(16),dp(15))};heroPanel=hero
         val info=row()
         status=label("",11f,accent,true); info.addWeight(status)
-        pin=label("PIN —",12f,0xffc9dfdf.toInt(),true).apply {setPadding(dp(10),dp(6),dp(10),dp(6));background=bg(0xff2b303b.toInt(),12);setOnClickListener { readBattery() }; contentDescription="Đọc lại pin" }
-        info.addView(pin); hero.addBlock(info,0)
+        pin=label("PIN —",12f,0xffc9dfdf.toInt(),true).apply {setPadding(dp(10),dp(6),dp(10),dp(6));background=bg(0xff2b303b.toInt(),12);setOnClickListener { tapHaptic(this);readBattery() }; contentDescription="Đọc lại pin" }
+        info.addView(pin);info.addView(button(""){settings()}.apply{contentDescription="Cài đặt";icon(this,"settings",Color.WHITE,20);minWidth=0;minimumWidth=0;setPadding(0,0,0,0);background=bg(0x20ffffff,22)},LinearLayout.LayoutParams(dp(44),dp(44)).apply{leftMargin=dp(4)});hero.addBlock(info,0)
         title=label("BOOM 3",24f,bold=true).apply { gravity=Gravity.CENTER;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END }
         val art=FrameLayout(this);artFrame=art
         speakerArt=ImageView(this).apply {
             setImageBitmap(speakerBitmap(finish.id));scaleType=ImageView.ScaleType.FIT_CENTER
             contentDescription="Hình loa";isClickable=true
-            setOnClickListener{pulseSpeaker();toggleSpeakerPower()};setOnLongClickListener{powerDialog();true};installPressFeedback(this)
+            setOnClickListener{tapHaptic(this);pulseSpeaker();toggleSpeakerPower()};setOnLongClickListener{powerDialog();true};installPressFeedback(this)
         }
         art.addView(speakerArt,FrameLayout.LayoutParams(-1,-1))
-        artPlus=View(this).apply{contentDescription="Tăng âm lượng trên loa";isClickable=true;setOnClickListener{adjust(1)}}
-        artMinus=View(this).apply{contentDescription="Giảm âm lượng trên loa";isClickable=true;setOnClickListener{adjust(-1)}}
+        artPlus=View(this).apply{contentDescription="Tăng âm lượng trên loa";isClickable=true;setOnClickListener{tapHaptic(this);adjust(1)}}
+        artMinus=View(this).apply{contentDescription="Giảm âm lượng trên loa";isClickable=true;setOnClickListener{tapHaptic(this);adjust(-1)}}
         art.addView(artPlus,FrameLayout.LayoutParams(1,1));art.addView(artMinus,FrameLayout.LayoutParams(1,1))
         art.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->layoutHotspots(art)}
         val scale=speakerPercent/100f
@@ -368,7 +405,7 @@ class MainActivity : Activity() {
                 override fun onProgressChanged(s: SeekBar,p: Int,user: Boolean) { if(user) { volumeRevision++;volumeLabel.text="${(p*100f/31).roundToInt()}%";desiredVolume.set(p);if(prefs.getBoolean("liveSlider",true) && !liveScheduled && !liveVolume) {liveScheduled=true;main.postDelayed(liveStart,40)} } }
                 override fun onStopTrackingTouch(s: SeekBar) { draggingVolume=false;volumeRevision++;desiredVolume.set(s.progress);main.removeCallbacks(liveStart);liveScheduled=false;startLiveVolume() }
             })
-        }; controls.addBlock(volumeSlider,8)
+        };thickenSeek(volumeSlider);controls.addBlock(volumeSlider,8)
         val volButtons=row()
         minusButton=button(""){ adjust(-1) }.apply{icon(this,"minus",Color.WHITE,22);contentDescription="Giảm âm lượng"};volButtons.addView(minusButton,LinearLayout.LayoutParams(dp(54),dp(46)))
         muteButton=button("Tắt tiếng"){ mute() };volButtons.addWeight(muteButton,8)
@@ -404,7 +441,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"},6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.3.5  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.3.6  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         setContentView(backdropRoot); sync()
     }
 
@@ -423,10 +460,10 @@ class MainActivity : Activity() {
         backdropRoot.addView(backdropTop,FrameLayout.LayoutParams(-1,dp(140),Gravity.TOP))
         legacyScroll=null
         val body=column().apply { setPadding(dp(16),dp(4),dp(16),dp(12)) }
-        backdropRoot.addView(body,FrameLayout.LayoutParams(-1,-1))
+        backdropRoot.addView(body,FrameLayout.LayoutParams(-1,-1));dashboardContent=body
         val info=row().apply{gravity=Gravity.END or Gravity.CENTER_VERTICAL}
         status=label("",11f,accent,true)
-        pin=label("—",11f,0xffc9dfdf.toInt(),true).apply {setPadding(dp(8),dp(4),dp(8),dp(4));background=bg(0x18ffffff,16);setOnClickListener {readBattery()};contentDescription="Đọc lại pin"}
+        pin=label("—",11f,0xffc9dfdf.toInt(),true).apply {setPadding(dp(8),dp(4),dp(8),dp(4));background=bg(0x18ffffff,16);setOnClickListener {tapHaptic(this);readBattery()};contentDescription="Đọc lại pin"}
         info.addView(pin)
         info.addView(button(""){settings()}.apply{contentDescription="Cài đặt";icon(this,"settings",Color.WHITE,20);minWidth=0;minimumWidth=0;setPadding(0,0,0,0);background=bg(0x20ffffff,22)},LinearLayout.LayoutParams(dp(44),dp(44)).apply{leftMargin=dp(4)})
         body.addBlock(info,0);topControls=info
@@ -436,11 +473,11 @@ class MainActivity : Activity() {
         speakerArt=ImageView(this).apply {
             setImageBitmap(speakerBitmap(finish.id));scaleType=ImageView.ScaleType.FIT_CENTER
             contentDescription="Hình loa";isClickable=true
-            setOnClickListener{pulseSpeaker()};installPressFeedback(this)
+            setOnClickListener{tapHaptic(this);pulseSpeaker()};installPressFeedback(this)
         }
         art.addView(speakerArt,FrameLayout.LayoutParams(-1,-1))
-        artPlus=View(this).apply{contentDescription="Tăng âm lượng trên loa";isClickable=true;setOnClickListener{adjust(1)}}
-        artMinus=View(this).apply{contentDescription="Giảm âm lượng trên loa";isClickable=true;setOnClickListener{adjust(-1)}}
+        artPlus=View(this).apply{contentDescription="Tăng âm lượng trên loa";isClickable=true;setOnClickListener{tapHaptic(this);adjust(1)}}
+        artMinus=View(this).apply{contentDescription="Giảm âm lượng trên loa";isClickable=true;setOnClickListener{tapHaptic(this);adjust(-1)}}
         art.addView(artPlus,FrameLayout.LayoutParams(1,1));art.addView(artMinus,FrameLayout.LayoutParams(1,1))
         art.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->layoutHotspots(art)}
         val canvasWidth=minOf(dp((220*speakerPercent/125f).roundToInt()),(resources.displayMetrics.widthPixels-dp(32)).coerceAtLeast(dp(120)))
@@ -462,7 +499,7 @@ class MainActivity : Activity() {
         trackTitle=label("Chưa có bài hát",15f,bold=true).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         trackArtist=label("Mở ứng dụng phát nhạc",11f,0xffb6c7ca.toInt()).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         trackInfo.addBlock(trackTitle,0);trackInfo.addBlock(trackArtist,2);meta.addWeight(trackInfo)
-        meta.setOnClickListener{if(!mediaAccessGranted())openMediaAccess() else if(mediaController!=null)runCatching{mediaController?.sessionActivity?.send()} else Toast.makeText(this,"Hãy mở một ứng dụng phát nhạc.",Toast.LENGTH_SHORT).show()}
+        meta.setOnClickListener{tapHaptic(meta);openCurrentPlayer()};media.setOnClickListener{tapHaptic(media);openCurrentPlayer()}
         media.addBlock(meta,0)
         trackSeek=SeekBar(this).apply{max=1000;progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent);contentDescription="Tua bài hát";isEnabled=false
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
@@ -471,11 +508,13 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(s:SeekBar){runCatching{mediaController?.transportControls?.seekTo(mediaDuration*s.progress/1000)};mediaDragging=false}
             })
         }
-        media.addBlock(trackSeek,0)
+        thickenSeek(trackSeek);media.addBlock(trackSeek,0)
         trackTime=label("— / —",10f,0xffb6c7ca.toInt()).apply{gravity=Gravity.END};media.addBlock(trackTime,0)
-        val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,24);contentDescription="Bài trước";background=bg(Color.TRANSPARENT)})
-        playButton=button("",true){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{textSize=24f;contentDescription="Phát hoặc dừng";background=bg(accent,24)}
-        keys.addWeight(playButton,8);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,24);contentDescription="Bài tiếp";background=bg(Color.TRANSPARENT)},8);media.addBlock(keys,2)
+        val keys=row().apply{gravity=Gravity.CENTER}
+        keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,24);contentDescription="Bài trước";background=bg(Color.TRANSPARENT)})
+        playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{contentDescription="Phát hoặc dừng";minWidth=0;minimumWidth=0;setPadding(0,0,0,0);background=roundOutline();icon(this,"play",Color.WHITE,26)}
+        keys.addView(playButton,LinearLayout.LayoutParams(dp(54),dp(54)))
+        keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,24);contentDescription="Bài tiếp";background=bg(Color.TRANSPARENT)});media.addBlock(keys,2)
         body.addBlock(media,6)
         val controls=row();volumePanel=controls
         muteButton=button(""){mute()}.apply{contentDescription="Tắt hoặc bật tiếng";textSize=18f;minWidth=0;minimumWidth=0;background=bg(Color.TRANSPARENT)}
@@ -489,7 +528,7 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(s:SeekBar){draggingVolume=false;volumeRevision++;desiredVolume.set(s.progress);main.removeCallbacks(liveStart);liveScheduled=false;startLiveVolume()}
             })
         }
-        controls.addWeight(volumeSlider);controls.addView(volumeLabel,LinearLayout.LayoutParams(dp(52),-2));body.addBlock(controls,4)
+        thickenSeek(volumeSlider);controls.addWeight(volumeSlider);controls.addView(volumeLabel,LinearLayout.LayoutParams(dp(52),-2));body.addBlock(controls,4)
         // Legacy controls remain available via settings, not on the dashboard.
         selectButton=button("Chọn loa"){choose()};refreshButton=button("Đồng bộ âm lượng"){direct("Đọc âm lượng"){readVolume(it)}}
         minusButton=button("−"){adjust(-1)};plusButton=button("+"){adjust(1)}
@@ -513,25 +552,41 @@ class MainActivity : Activity() {
         trackImage.setImageBitmap(image)
         mediaDuration=metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0) ?: 0
         val playing=state?.state==PlaybackState.STATE_PLAYING
-        icon(playButton,if(playing)"pause" else "play",0xff092321.toInt(),25)
+        icon(playButton,if(playing)"pause" else "play",Color.WHITE,26)
         trackSeek.isEnabled=mediaDuration>0 && ((state?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO)!=0L
         if(!mediaDragging){val elapsed=if(playing && state!=null)(SystemClock.elapsedRealtime()-state.lastPositionUpdateTime).coerceAtLeast(0)*state.playbackSpeed else 0f;val position=((state?.position ?: 0L)+elapsed.toLong()).coerceIn(0,mediaDuration);trackSeek.progress=if(mediaDuration>0)(position*1000/mediaDuration).toInt() else 0;trackTime.text=if(mediaDuration>0)mediaClock(position)+" / "+mediaClock(mediaDuration) else "— / —"}
     }
+    private fun fadeItems(view:ViewGroup):List<View>{
+        val result=mutableListOf<View>()
+        for(i in 0 until view.childCount){
+            val child=view.getChildAt(i)
+            if(child is LinearLayout && child.background==null)result.addAll(fadeItems(child))
+            else result.add(child)
+        }
+        return result
+    }
     private fun switchDashboard(){
-        stopHolds()
-        immersive=!immersive
-        render()
-        backdropRoot.alpha=0f
-        backdropRoot.translationY=dp(if(immersive)14 else -14).toFloat()
-        backdropRoot.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        if(switchingDashboard || destroyed)return
+        switchingDashboard=true;stopHolds()
+        val direction=if(immersive)-1 else 1
+        fadeItems(dashboardContent).forEach{v->v.animate().cancel();v.animate().alpha(0f).translationY(dp(8*direction).toFloat()).setDuration(130).setInterpolator(android.view.animation.AccelerateInterpolator()).start()}
+        main.postDelayed({
+            if(destroyed){switchingDashboard=false;return@postDelayed}
+            immersive=!immersive;render()
+            val items=fadeItems(dashboardContent)
+            items.forEach{v->v.alpha=0f;v.translationY=dp(-8*direction).toFloat()}
+            items.forEachIndexed{i,v->v.animate().alpha(1f).translationY(0f).setStartDelay((i*12L).coerceAtMost(48L)).setDuration(250).setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()}
+            main.postDelayed({switchingDashboard=false},310)
+        },140)
     }
     private fun within(view:View,x:Float,y:Float):Boolean {if(!view.isShown)return false;val loc=IntArray(2);view.getLocationOnScreen(loc);return x>=loc[0] && x<=loc[0]+view.width && y>=loc[1] && y<=loc[1]+view.height}
     override fun dispatchTouchEvent(ev:MotionEvent):Boolean{
+        if(switchingDashboard)return true
         if(!::artFrame.isInitialized)return super.dispatchTouchEvent(ev)
         when(ev.actionMasked){
             MotionEvent.ACTION_DOWN->{swipeX=ev.rawX;swipeY=ev.rawY;swipeConsumed=false;swipeAllowed=!within(volumeSlider,swipeX,swipeY) && (!immersive || !within(trackSeek,swipeX,swipeY)) && !within(artPlus,swipeX,swipeY) && !within(artMinus,swipeX,swipeY) && (immersive || within(artFrame,swipeX,swipeY) || (legacyScroll?.scrollY==0 && swipeY<dp(150)))}
             MotionEvent.ACTION_MOVE->{val dy=ev.rawY-swipeY;val dx=ev.rawX-swipeX
-                if(!swipeConsumed && swipeAllowed && kotlin.math.abs(dy)>dp(65) && kotlin.math.abs(dy)>kotlin.math.abs(dx)*1.5f && ((!immersive && dy<0)||(immersive && dy>0))){
+                if(!swipeConsumed && swipeAllowed && kotlin.math.abs(dy)>dp(65) && kotlin.math.abs(dy)>kotlin.math.abs(dx)*1.5f && ((!immersive && dy>0)||(immersive && dy<0))){
                     val cancel=MotionEvent.obtain(ev);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle();swipeConsumed=true;switchDashboard();return true
                 }}
         }
@@ -685,7 +740,7 @@ class MainActivity : Activity() {
         }
         val repeat=object:Runnable{override fun run(){
             if(!holding || destroyed || !foreground || !view.isAttachedToWindow || !view.isEnabled || volumeBoundary(delta)){holding=false;feedback(false);return}
-            adjust(delta);main.postDelayed(this,180)
+            tapHaptic(view);adjust(delta);main.postDelayed(this,180)
         }}
         val stop:()->Unit={holding=false;main.removeCallbacks(repeat);feedback(false)}
         holdStops.add(stop)
@@ -1003,6 +1058,7 @@ class MainActivity : Activity() {
         for(percent in sizeOptions){val b=button("$percent%"){prefs.edit().putInt("speakerImagePercent",percent).apply();sizeButtons.forEachIndexed{i,item->item.setTextColor(if(sizeOptions[i]==percent)accent else Color.WHITE)};render()}.apply{textSize=11f;setPadding(0,0,0,0);setTextColor(if(speakerPercent==percent)accent else Color.WHITE)};sizeButtons.add(b);sizeRow.addWeight(b,if(sizeButtons.size==1)0 else 4)}
         box.addBlock(sizeRow,4)
         box.addBlock(label("100–170% • Giữ tỷ lệ ảnh, áp dụng ngay.",11f,0xffb6c7ca.toInt()),2)
+        box.addBlock(Switch(this).apply{text="Rung khi ấn";isChecked=prefs.getBoolean("tapHaptic",true);setOnCheckedChangeListener{v,checked->prefs.edit().putBoolean("tapHaptic",checked).apply();if(checked)tapHaptic(v)}})
         box.addBlock(Switch(this).apply{text="Tự cập nhật pin BLE";isChecked=prefs.getBoolean("autoBattery",true);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("autoBattery",checked).apply()}})
         box.addBlock(Switch(this).apply{text="Gửi âm lượng trong lúc kéo";isChecked=prefs.getBoolean("liveSlider",true);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("liveSlider",checked).apply()}})
         box.addBlock(button("Chẩn đoán BLE"){AlertDialog.Builder(this).setTitle("Nhật ký BLE").setMessage(bleLog.joinToString("\n").ifEmpty{"Chưa có dữ liệu"}).setPositiveButton("Sao chép"){_,_->getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("BLE",bleLog.joinToString("\n")))}.setNegativeButton("Đóng",null).show()})

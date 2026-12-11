@@ -73,14 +73,14 @@ PY
 capture 01-home
 # Swipe on the artwork away from the +/- hotspots.
 read -r width height < <(adb shell wm size | tail -1 | tr -d '\r' | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/')
-adb shell input swipe "$((width*2/5))" "$((height*2/5))" "$((width*2/5))" "$((height/6))" 450
+adb shell input swipe "$((width*2/5))" "$((height/6))" "$((width*2/5))" "$((height*2/5))" 450
 sleep 1
 capture 02-expanded
 grep -F 'Tua bài hát' "$out/foreground.xml" >/dev/null
-adb shell input swipe "$((width/3))" "$((height/4))" "$((width/3))" "$((height*3/5))" 450
+adb shell input swipe "$((width/3))" "$((height*3/5))" "$((width/3))" "$((height/4))" 450
 sleep 1
 capture 03-return
-grep -F 'UE Boom Control' "$out/foreground.xml" >/dev/null
+grep -F 'Đổi giao diện loa' "$out/foreground.xml" >/dev/null
 adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/.MainActivity"
 sleep 3
