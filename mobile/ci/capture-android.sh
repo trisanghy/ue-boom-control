@@ -7,10 +7,49 @@ pkg=com.trisanghy.ueboomcontrol
 adb wait-for-device
 adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 adb shell input keyevent 82
+# The background Pixel Launcher may ANR on cold emulator boot. Do not
+# suppress or accept an ANR/crash from the app under test.
+adb shell settings put global anr_show_background 0
+dump_app_ui() {
+  local dest="$1"
+  local attempt result
+  for attempt in {1..12}; do
+    if adb shell uiautomator dump /sdcard/boom-current.xml >/dev/null 2>&1 && adb pull /sdcard/boom-current.xml "$dest" >/dev/null 2>&1; then
+      result=$(python3 - "$dest" "$pkg" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+nodes=list(ET.parse(sys.argv[1]).iter("node"))
+texts=[n.get("text","") for n in nodes]
+if any("Pixel Launcher isn't responding" in t for t in texts):
+    for n in nodes:
+        if n.get("resource-id")=="android:id/aerr_close":
+            a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds")))
+            print("launcher", (a+c)//2, (b+d)//2)
+            break
+    else: print("retry")
+elif any("isn't responding" in t or "keeps stopping" in t for t in texts):
+    print("app_error")
+elif any(n.get("package")==sys.argv[2] for n in nodes):
+    print("ok")
+else:
+    print("retry")
+PY
+)
+      case "$result" in
+        ok) return 0 ;;
+        app_error) echo "Unexpected ANR/crash dialog; refusing screenshot" >&2; return 1 ;;
+        launcher\ *) read -r _ x y <<< "$result"; adb shell input tap "$x" "$y"; adb shell am start -W -n "$pkg/.MainActivity" >/dev/null ;;
+        *) adb shell am start -W -n "$pkg/.MainActivity" >/dev/null ;;
+      esac
+    fi
+    sleep 2
+  done
+  echo "App UI not visible after retries" >&2
+  return 1
+}
 adb shell am start -W -n "$pkg/.MainActivity"
 sleep 3
 capture() {
-  adb shell dumpsys activity activities | grep -F "$pkg" >/dev/null
+  dump_app_ui "$out/foreground.xml"
   adb exec-out screencap -p > "$out/$1.png"
   python3 - "$out/$1.png" <<'PY'
 import sys,struct
@@ -30,8 +69,7 @@ capture 02-volume
 adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/.MainActivity"
 sleep 3
-adb shell uiautomator dump /sdcard/boom-ui.xml >/dev/null
-adb pull /sdcard/boom-ui.xml "$out/ui.xml" >/dev/null
+dump_app_ui "$out/ui.xml"
 read -r x y < <(python3 - "$out/ui.xml" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
 for node in ET.parse(sys.argv[1]).iter('node'):
@@ -44,16 +82,14 @@ PY
 )
 adb shell input tap "$x" "$y"
 sleep 2
-adb shell uiautomator dump /sdcard/boom-settings.xml >/dev/null
-adb pull /sdcard/boom-settings.xml "$out/settings.xml" >/dev/null
+dump_app_ui "$out/settings.xml"
 grep -F 'Cài đặt' "$out/settings.xml" >/dev/null
 grep -F 'Giao diện loa' "$out/settings.xml" >/dev/null
 capture 03-settings
 adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/.MainActivity"
 sleep 3
-adb shell uiautomator dump /sdcard/boom-ui.xml >/dev/null
-adb pull /sdcard/boom-ui.xml "$out/ui.xml" >/dev/null
+dump_app_ui "$out/ui.xml"
 read -r x y < <(python3 - "$out/ui.xml" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
 for node in ET.parse(sys.argv[1]).iter("node"):
@@ -67,5 +103,5 @@ PY
 adb shell input tap "$x" "$y"
 sleep 2
 capture 04-appearance
-rm "$out/ui.xml" "$out/settings.xml"
+rm "$out/ui.xml" "$out/settings.xml" "$out/foreground.xml"
 printf 'Source: %s\nActual Android emulator; no physical speaker connected.\n' "$(git rev-parse HEAD)" > "$out/BUILD.txt"
