@@ -36,19 +36,26 @@ jobs:
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK/emulator" >> "$GITHUB_PATH"
           "$MANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
+      - name: Generate 20 approved speaker artworks
+        run: |
+          set -eu
+          cd "$(git rev-parse --show-toplevel)"
+          python3 -m venv /tmp/boom-art-venv
+          /tmp/boom-art-venv/bin/pip install Pillow==11.3.0
+          /tmp/boom-art-venv/bin/python mobile/prepare-artwork.py
       - name: Protocol tests and Android APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Verify and package APK
         run: |
           set -eu
           mkdir -p ../../dist/android
-          cp app/build/outputs/apk/debug/app-debug.apk ../../dist/android/BOOM-Control-0.1.0.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose ../../dist/android/BOOM-Control-0.1.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../../dist/android/BOOM-Control-0.2.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose ../../dist/android/BOOM-Control-0.2.0.apk
           cd ../../dist/android
           sha256sum *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: BOOM-Control-Android-0.1.0
+          name: BOOM-Control-Android-0.2.0
           path: dist/android/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -85,6 +92,13 @@ jobs:
         working-directory: mobile/ios
     steps:
       - uses: actions/checkout@v4
+      - name: Generate 20 approved speaker artworks
+        run: |
+          set -eu
+          cd "$(git rev-parse --show-toplevel)"
+          python3 -m venv /tmp/boom-art-venv
+          /tmp/boom-art-venv/bin/pip install Pillow==11.3.0
+          /tmp/boom-art-venv/bin/python mobile/prepare-artwork.py
       - name: Generate app project and icon
         run: |
           set -eu
@@ -104,13 +118,13 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' package/Payload/UEBoom.app/Info.plist
           test -s package/Payload/UEBoom.app/UEBoom
           lipo package/Payload/UEBoom.app/UEBoom -verify_arch arm64
-          (cd package && zip -qry ../../../dist/ios/BOOM-Control-0.1.0-unsigned.ipa Payload)
+          (cd package && zip -qry ../../../dist/ios/BOOM-Control-0.2.0-unsigned.ipa Payload)
           cd ../../dist/ios
-          unzip -t BOOM-Control-0.1.0-unsigned.ipa
+          unzip -t BOOM-Control-0.2.0-unsigned.ipa
           shasum -a 256 *.ipa > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: BOOM-Control-iOS-0.1.0-unsigned
+          name: BOOM-Control-iOS-0.2.0-unsigned
           path: dist/ios/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
