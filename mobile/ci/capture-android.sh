@@ -47,7 +47,25 @@ sleep 2
 adb shell uiautomator dump /sdcard/boom-settings.xml >/dev/null
 adb pull /sdcard/boom-settings.xml "$out/settings.xml" >/dev/null
 grep -F 'Cài đặt' "$out/settings.xml" >/dev/null
-grep -F 'Màu loa' "$out/settings.xml" >/dev/null
+grep -F 'Giao diện loa' "$out/settings.xml" >/dev/null
 capture 03-settings
+adb shell am force-stop "$pkg"
+adb shell am start -W -n "$pkg/.MainActivity"
+sleep 3
+adb shell uiautomator dump /sdcard/boom-ui.xml >/dev/null
+adb pull /sdcard/boom-ui.xml "$out/ui.xml" >/dev/null
+read -r x y < <(python3 - "$out/ui.xml" <<'PY'
+import re,sys,xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if node.get("content-desc")=="Đổi hình loa":
+        a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds")))
+        print((a+c)//2,(b+d)//2)
+        break
+else: raise SystemExit("Appearance control missing")
+PY
+)
+adb shell input tap "$x" "$y"
+sleep 2
+capture 04-appearance
 rm "$out/ui.xml" "$out/settings.xml"
 printf 'Source: %s\nActual Android emulator; no physical speaker connected.\n' "$(git rev-parse HEAD)" > "$out/BUILD.txt"
