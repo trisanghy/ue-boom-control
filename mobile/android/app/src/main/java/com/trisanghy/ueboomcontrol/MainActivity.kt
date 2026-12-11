@@ -421,8 +421,8 @@ class MainActivity : Activity() {
         val art=FrameLayout(this);artFrame=art
         speakerArt=ImageView(this).apply {
             setImageBitmap(speakerBitmap(finish.id));scaleType=ImageView.ScaleType.FIT_CENTER
-            contentDescription="Hình loa";isClickable=true
-            setOnClickListener{tapHaptic(this);pulseSpeaker();toggleSpeakerPower()};setOnLongClickListener{powerDialog();true};installPressFeedback(this)
+            contentDescription="Loa: chạm để bật, giữ 1 giây để tắt";isClickable=true
+            installSpeakerPowerGesture(this)
         }
         art.addView(speakerArt,FrameLayout.LayoutParams(-1,-1))
         artPlus=View(this).apply{contentDescription="Tăng âm lượng trên loa";isClickable=true;setOnClickListener{tapHaptic(this);adjust(1)}}
@@ -488,7 +488,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"},6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.3.8  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.3.9  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         setContentView(backdropRoot); sync()
     }
 
@@ -519,8 +519,8 @@ class MainActivity : Activity() {
         val art=FrameLayout(this);artFrame=art
         speakerArt=ImageView(this).apply {
             setImageBitmap(speakerBitmap(finish.id));scaleType=ImageView.ScaleType.FIT_CENTER
-            contentDescription="Hình loa";isClickable=true
-            setOnClickListener{tapHaptic(this);pulseSpeaker()};installPressFeedback(this)
+            contentDescription="Loa: chạm để bật, giữ 1 giây để tắt";isClickable=true
+            installSpeakerPowerGesture(this)
         }
         art.addView(speakerArt,FrameLayout.LayoutParams(-1,-1))
         artPlus=View(this).apply{contentDescription="Tăng âm lượng trên loa";isClickable=true;setOnClickListener{tapHaptic(this);adjust(1)}}
@@ -675,7 +675,7 @@ class MainActivity : Activity() {
         if(immersive){icon(powerButton,if(transition!=null || waitingForWake())"pending" else "power",if(wantsOff())accent else 0xffa6afc3.toInt(),26);powerButton.background=bg(if(wantsOff())translucent(accent,0.16f) else 0x20ffffff,24)} else powerButton.text=when(transition){true->"Đang bật…";false->"Đang tắt…";null->if(waitingForWake())"Đang chờ kết nối…" else if(wantsOff())"Tắt loa" else "Bật loa"}
         powerButton.contentDescription=if(wantsOff())"Tắt loa" else "Bật loa"
         powerButton.isEnabled=powerReady()
-        speakerArt.isEnabled=if(immersive)true else powerReady()
+        speakerArt.isEnabled=true
     }
     private var feedbackToast:Toast?=null
     private fun feedback(message:String){
@@ -777,6 +777,64 @@ class MainActivity : Activity() {
             val p=FrameLayout.LayoutParams(width,height);p.leftMargin=(left+(w-width)/2).roundToInt();p.topMargin=(top+h*(if(up)0.235f else 0.435f)-height/2).roundToInt()
             val old=v.layoutParams as FrameLayout.LayoutParams
             if(old.width!=width || old.height!=height || old.topMargin!=p.topMargin || old.leftMargin!=p.leftMargin)v.layoutParams=p
+        }
+    }
+    private fun speakerPowerGesture(on:Boolean){
+        if(!powerReady()){feedback("Loa đang xử lý lệnh nguồn.");return}
+        if(classic==null){if(on)choose() else feedback("Chưa chọn loa.");return}
+        if(on && wantsOff()){feedback("Loa đang bật.");return}
+        if(!on && powerRequestedOff){feedback("Đã gửi lệnh tắt loa.");return}
+        if(!on && !wantsOff() && !routedToSpeaker() && linkedBle()==null){feedback("Chưa xác định loa đang bật.");return}
+        feedback(if(on)"Đang gửi lệnh bật loa…" else "Đang gửi lệnh tắt loa…")
+        requestPower(on)
+    }
+    private fun installSpeakerPowerGesture(view:ImageView){
+        var tracking=false
+        var fired=false
+        var startX=0f
+        var startY=0f
+        var startedAt=0L
+        val slop=ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+        fun restore(){
+            view.isPressed=false
+            view.animate().cancel()
+            view.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+        }
+        val hold=Runnable{
+            if(tracking && !fired && !destroyed && foreground && view.isAttachedToWindow){
+                fired=true;tapHaptic(view);restore();speakerPowerGesture(false)
+            }
+        }
+        fun cancel(){tracking=false;main.removeCallbacks(hold);restore()}
+        holdStops.add{cancel()}
+        view.setOnClickListener{tapHaptic(view);speakerPowerGesture(true)}
+        view.setOnLongClickListener{tapHaptic(view);speakerPowerGesture(false);true}
+        view.setOnTouchListener{_,event->
+            when(event.actionMasked){
+                MotionEvent.ACTION_DOWN->{
+                    main.removeCallbacks(hold);tracking=true;fired=false
+                    startX=event.rawX;startY=event.rawY;startedAt=event.eventTime
+                    view.isPressed=true;view.animate().cancel()
+                    view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(100).start()
+                    main.postDelayed(hold,1000);true
+                }
+                MotionEvent.ACTION_MOVE->{
+                    if(tracking && (kotlin.math.abs(event.rawX-startX)>slop || kotlin.math.abs(event.rawY-startY)>slop))cancel()
+                    true
+                }
+                MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_CANCEL->{cancel();true}
+                MotionEvent.ACTION_UP->{
+                    val valid=tracking && !fired && foreground && !destroyed
+                    val long=event.eventTime-startedAt>=1000L
+                    cancel()
+                    if(valid){
+                        if(long){tapHaptic(view);speakerPowerGesture(false)}
+                        else view.performClick()
+                    }
+                    true
+                }
+                else->true
+            }
         }
     }
     private fun installPressFeedback(v:View){
