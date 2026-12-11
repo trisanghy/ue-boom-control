@@ -203,6 +203,37 @@ class MainActivity : Activity() {
     private lateinit var trackTime:TextView
     private lateinit var playButton:Button
     private var mediaController:MediaController?=null
+    private val mediaComponent get()=ComponentName(this,BoomMediaListener::class.java)
+    private fun mediaAccessGranted():Boolean=runCatching{
+        if(Build.VERSION.SDK_INT>=27)getSystemService(android.app.NotificationManager::class.java).isNotificationListenerAccessGranted(mediaComponent)
+        else Settings.Secure.getString(contentResolver,"enabled_notification_listeners").orEmpty().split(":").any{ComponentName.unflattenFromString(it)==mediaComponent}
+    }.getOrDefault(false)
+    private var mediaSettingsPending=false
+    private fun openMediaAccess(){
+        if(mediaAccessGranted()){updateMedia();return}
+        val direct=Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,mediaComponent.flattenToString())
+        mediaSettingsPending=true
+        if(!runCatching{startActivity(direct);true}.getOrDefault(false)){
+            if(!runCatching{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));true}.getOrDefault(false)){
+                mediaSettingsPending=false
+                Toast.makeText(this,"Không tìm thấy trang cấp quyền trên thiết bị.",Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    private fun openOwnAppInfo(){
+        runCatching{startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.fromParts("package",packageName,null)))}
+            .onFailure{Toast.makeText(this,"Mở Cài đặt > Ứng dụng > BOOM Control.",Toast.LENGTH_LONG).show()}
+    }
+    private fun checkMediaAccessReturn(){
+        if(!mediaSettingsPending)return
+        mediaSettingsPending=false
+        if(mediaAccessGranted() || Build.VERSION.SDK_INT<33)return
+        AlertDialog.Builder(this).setTitle("Quyền đọc bài hát chưa được cấp")
+            .setMessage("Nếu Android báo Restricted Setting, bạn có thể xem thông tin ứng dụng và quyết định có cấp quyền hay không. Quyền truy cập thông báo có thể cho phép đọc nội dung thông báo khác. BOOM Control chỉ sử dụng phiên phát nhạc; bạn có thể bỏ qua và vẫn dùng các nút điều khiển.")
+            .setPositiveButton("Thông tin ứng dụng"){_,_->openOwnAppInfo()}
+            .setNeutralButton("Thử cấp quyền"){_,_->openMediaAccess()}
+            .setNegativeButton("Bỏ qua",null).show()
+    }
     private var mediaDragging=false
     private var mediaDuration=0L
     private val mediaPoll=object:Runnable{override fun run(){if(!foreground || destroyed)return;updateMedia();main.postDelayed(this,1000)}}
@@ -269,7 +300,7 @@ class MainActivity : Activity() {
             try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; sync(); if(classic!=null)direct("Đọc âm lượng"){ readVolume(it) } } catch(_:Exception){}
         }
     }
-    override fun onResume(){super.onResume();foreground=true;main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll)}
+    override fun onResume(){super.onResume();foreground=true;main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn()}
     override fun onPause(){foreground=false;stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private var legacyScroll:ScrollView?=null
     private fun render(){if(immersive)renderExpanded() else renderLegacy()}
@@ -373,7 +404,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"},6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.3.4  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.3.5  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         setContentView(backdropRoot); sync()
     }
 
@@ -431,7 +462,7 @@ class MainActivity : Activity() {
         trackTitle=label("Chưa có bài hát",15f,bold=true).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         trackArtist=label("Mở ứng dụng phát nhạc",11f,0xffb6c7ca.toInt()).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         trackInfo.addBlock(trackTitle,0);trackInfo.addBlock(trackArtist,2);meta.addWeight(trackInfo)
-        meta.setOnClickListener{if(mediaController==null)startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) else runCatching{mediaController?.sessionActivity?.send()}}
+        meta.setOnClickListener{if(!mediaAccessGranted())openMediaAccess() else if(mediaController!=null)runCatching{mediaController?.sessionActivity?.send()} else Toast.makeText(this,"Hãy mở một ứng dụng phát nhạc.",Toast.LENGTH_SHORT).show()}
         media.addBlock(meta,0)
         trackSeek=SeekBar(this).apply{max=1000;progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent);contentDescription="Tua bài hát";isEnabled=false
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
@@ -476,7 +507,7 @@ class MainActivity : Activity() {
         val metadata=controller?.metadata
         val state=controller?.playbackState
         trackTitle.text=metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Chưa có bài hát"
-        trackArtist.text=metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: if(controller==null)"Chạm để cấp quyền nhạc" else ""
+        trackArtist.text=metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: if(!mediaAccessGranted())"Chạm để cấp quyền nhạc" else if(controller==null)"Mở ứng dụng phát nhạc" else ""
         val image=metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
         trackImage.visibility=if(image==null)View.GONE else View.VISIBLE
         trackImage.setImageBitmap(image)
@@ -988,7 +1019,7 @@ class MainActivity : Activity() {
         box.addBlock(button("Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)})
         val sound=row();sound.addWeight(button("Bật âm báo"){speakerCommand("Bật âm báo",Protocol.soundSetting(true),Protocol.testSound,true)});sound.addWeight(button("Tắt âm báo"){speakerCommand("Tắt âm báo",Protocol.soundSetting(false),setting=false)},6);box.addBlock(sound)
         box.addBlock(button("Thử âm báo loa"){speakerCommand("Thử âm báo",Protocol.testSound)})
-        box.addBlock(button("Quyền đọc bài hát"){startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))})
+        box.addBlock(button("Quyền đọc bài hát"){openMediaAccess()});box.addBlock(button("Thông tin ứng dụng BOOM Control"){openOwnAppInfo()})
         box.addBlock(label("Âm lượng điện thoại",14f,bold=true))
         box.addBlock(SeekBar(this).apply{max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);progress=audio.getStreamVolume(AudioManager.STREAM_MUSIC);setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onStartTrackingTouch(s:SeekBar){};override fun onStopTrackingTouch(s:SeekBar){};override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){if(user)runCatching{audio.setStreamVolume(AudioManager.STREAM_MUSIC,p,0)}}})})
         box.addBlock(label(lastDetail,11f,0xffb6c7ca.toInt()))
