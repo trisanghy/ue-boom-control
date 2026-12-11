@@ -392,9 +392,20 @@ class MainActivity : Activity() {
             when(options[i]){"Bật loa"->wake(); "Tắt qua BLE"->sendPower(false);else->direct("Tắt nguồn"){s->Protocol.ack(s.inputStream,s.outputStream,byteArrayOf(2,1,0xb6.toByte()));null}}
         }.show()
     }
+    private fun validHost(value:String?):String? {
+        val v=value?.trim()?.uppercase() ?: return null
+        if(runCatching{Protocol.power(v,true)}.isFailure)return null
+        if(v.replace(":","").replace("-","")==classic?.address?.replace(":","") || v.replace(":","").replace("-","")==bleDevice?.address?.replace(":",""))return null
+        return v
+    }
+    private fun hostAddress():String? {
+        val auto=validHost(runCatching{adapter?.address}.getOrNull())
+        if(auto!=null){prefs.edit().putString("host",auto).apply();return auto}
+        return validHost(prefs.getString("host",null))
+    }
     private fun wake() = withPermission {
-        if(runCatching { Protocol.power(prefs.getString("host","") ?: "",true) }.isFailure) {
-            AlertDialog.Builder(this).setTitle("Thiết lập bật loa").setMessage("Bật từ xa cần Bluetooth Standby của loa và địa chỉ Bluetooth thật của điện thoại đã ghép đôi. Android không cung cấp địa chỉ này cho app thường. Không nhập MAC loa.").setPositiveButton("Cài đặt"){_,_->settings()}.setNegativeButton("Đóng",null).show();return@withPermission
+        if(hostAddress()==null) {
+            AlertDialog.Builder(this).setTitle("Thiết lập bật loa").setMessage("Không thể tự lấy địa chỉ Bluetooth trên điện thoại này. Mở thông tin thiết bị, sao chép địa chỉ Bluetooth một lần rồi dùng nút Dán trong cài đặt app. Loa cần Bluetooth Standby.").setPositiveButton("Cài đặt"){_,_->settings()}.setNegativeButton("Đóng",null).show();return@withPermission
         }
         if(power!=null){sendPower(true);return@withPermission}
         val saved=prefs.getString("bleAddress",null)
@@ -404,7 +415,7 @@ class MainActivity : Activity() {
     private fun sendPower(on:Boolean){
         val g=gatt ?: return; val c=power ?: return
         if(gattBusy || busy)return
-        val payload=try{Protocol.power(prefs.getString("host","") ?: "",on)}catch(_:Exception){note("Cần MAC Bluetooth host đã ghép đôi. Mở Cài đặt.");return}
+        val payload=try{Protocol.power(hostAddress() ?: "",on)}catch(_:Exception){note("Cần MAC Bluetooth host đã ghép đôi. Mở Cài đặt.");return}
         try {c.writeType=if(c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE!=0) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;c.value=payload;gattBusy=g.writeCharacteristic(c);sync();if(gattBusy)gattTimeout(g)else note("Không thể gửi lệnh GATT.")}
         catch(_:Exception){closeGatt();sync();note("Lỗi gửi nguồn BLE.")}
     }
@@ -414,9 +425,14 @@ class MainActivity : Activity() {
         box.addBlock(button("20 mẫu • "+finish.name){appearance()})
         box.addBlock(Switch(this).apply{text="Gửi âm lượng trong lúc kéo";isChecked=prefs.getBoolean("liveSlider",true);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("liveSlider",checked).apply()}})
         box.addBlock(label("MAC Bluetooth thiết bị chủ đã ghép đôi",14f))
-        val host=EditText(this).apply{setSingleLine();hint="AA:BB:CC:DD:EE:FF";setText(prefs.getString("host",""))}
-        box.addBlock(host,4);box.addBlock(label("Không dùng MAC loa. Android không cung cấp MAC host thật cho ứng dụng thông thường.",12f,0xffb6c7ca.toInt()))
-        AlertDialog.Builder(this).setTitle("Cài đặt").setView(box).setPositiveButton("Lưu"){_,_->prefs.edit().putString("host",host.text.toString()).apply()}.setNegativeButton("Đóng",null).show()
+        val host=EditText(this).apply{setSingleLine();hint="AA:BB:CC:DD:EE:FF";setText(hostAddress() ?: "")}
+        box.addBlock(host,4)
+        val hostActions=row();hostActions.addWeight(button("Tự điền"){withPermission{val value=hostAddress();if(value!=null){host.setText(value);Toast.makeText(this,"Đã điền địa chỉ Bluetooth",Toast.LENGTH_SHORT).show()}else Toast.makeText(this,"Android không cho đọc MAC; hãy sao chép từ thông tin thiết bị.",Toast.LENGTH_LONG).show()}})
+        hostActions.addWeight(button("Dán"){val clip=getSystemService(android.content.ClipboardManager::class.java).primaryClip;val value=validHost(clip?.getItemAt(0)?.coerceToText(this)?.toString());if(value!=null)host.setText(value)else Toast.makeText(this,"Clipboard chưa có MAC Bluetooth hợp lệ",Toast.LENGTH_SHORT).show()},6)
+        box.addBlock(hostActions,4)
+        box.addBlock(button("Mở thông tin điện thoại"){startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))},4)
+        box.addBlock(label("Tự lấy khi hệ thống cho phép; nếu bị chặn chỉ cần dán một lần. Không dùng MAC của loa hoặc Wi-Fi.",12f,0xffb6c7ca.toInt()))
+        AlertDialog.Builder(this).setTitle("Cài đặt").setView(box).setPositiveButton("Lưu"){_,_->val value=validHost(host.text.toString());if(value!=null)prefs.edit().putString("host",value).apply() else if(host.text.isBlank())prefs.edit().remove("host").apply() else Toast.makeText(this,"MAC không hợp lệ; chưa lưu",Toast.LENGTH_SHORT).show()}.setNegativeButton("Đóng",null).show()
     }
     override fun onDestroy(){
         destroyed=true;main.removeCallbacks(liveStart);contentResolver.unregisterContentObserver(audioObserver);stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
