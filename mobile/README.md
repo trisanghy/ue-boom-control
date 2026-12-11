@@ -1,6 +1,6 @@
-# BOOM Control Mobile 0.1.0 — preview
+# BOOM Control Mobile 0.2.0 — preview
 
-Native mobile port of the macOS BOOM 3 protocol research, on a separate experimental branch. No changes to the macOS app or main. Original illustrated speaker; five accent colors; Vietnamese interface. No analytics or account.
+Native mobile port of the macOS BOOM 3 protocol research, on a separate experimental branch. No changes to the macOS app or main. Twenty approved macOS artwork variants (same artwork, not official product photography); persistent selection, matching background, Vietnamese interface. Generate local assets before building: python3 -m venv .art-venv && .art-venv/bin/pip install Pillow==11.3.0 && .art-venv/bin/python prepare-artwork.py. The generator fetches the pinned artwork revision and bundles optimized PNGs offline. No analytics or account.
 
 | Feature | Android 8+ | iOS 16+ |
 |---|---|---|
