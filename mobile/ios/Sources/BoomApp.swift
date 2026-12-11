@@ -158,39 +158,28 @@ struct SystemVolume: UIViewRepresentable {
 }
 
 struct SpeakerArt: View {
-    let tint: Color
+    let finish: SpeakerFinish
     var body: some View {
         ZStack {
-            Circle().fill(tint.opacity(0.16)).frame(width: 230).blur(radius: 12)
-            Capsule().fill(LinearGradient(colors: [tint.opacity(0.7), tint, tint.opacity(0.6)], startPoint: .leading, endPoint: .trailing))
-                .frame(width: 106, height: 196).overlay {
-                    Canvas { ctx, size in
-                        for y in stride(from: 3.0, to: size.height, by: 4) {
-                            for x in stride(from: 3.0, to: size.width, by: 4) {
-                                ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.4, height: 1.4)), with: .color(.black.opacity(0.22)))
-                            }
-                        }
-                    }.clipShape(Capsule())
-                }.shadow(color: .black.opacity(0.6), radius: 24, x: 8, y: 16)
-            VStack(spacing: 20) {
-                Image(systemName: "plus").font(.system(size: 39, weight: .black))
-                Image(systemName: "minus").font(.system(size: 39, weight: .black))
-            }.foregroundStyle(.white.opacity(0.9))
-            VStack { Capsule().fill(.black.opacity(0.5)).frame(width: 62, height: 12); Spacer(); Capsule().fill(.black.opacity(0.4)).frame(width: 62, height: 12) }.frame(height: 196)
-        }.frame(height: 238).accessibilityHidden(true)
+            Circle().fill(finish.tint.opacity(0.32)).frame(width: 220).blur(radius: 38)
+            Image("speaker-" + finish.id).resizable().scaledToFit()
+                .frame(maxWidth: 215, maxHeight: 235)
+                .shadow(color: .black.opacity(0.42), radius: 18, x: 0, y: 12)
+        }.frame(maxWidth: .infinity).frame(height: 255).accessibilityHidden(true)
     }
 }
 
 struct Home: View {
     @StateObject private var ble = BoomBLE()
     @AppStorage("hostMAC") private var host = ""
-    @AppStorage("accentIndex") private var accentIndex = 0
+    @AppStorage("speakerFinishID") private var finishID = "tropical"
     @State private var showDevices = false
     @State private var settings = false
+    @State private var appearance = false
     @State private var showPower = false
     @State private var route = ""
-    private let colors: [Color] = [Color(red: 0.12, green: 0.72, blue: 0.66), .blue, .pink, .purple, .gray]
-    private var tint: Color { colors[max(0, min(accentIndex, colors.count - 1))] }
+    private var finish: SpeakerFinish { SpeakerFinish.resolve(finishID) }
+    private var tint: Color { finish.tint }
     private func card<V: View>(@ViewBuilder _ contents: () -> V) -> some View {
         VStack(alignment: .leading, spacing: 12) { contents() }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
             .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 24))
@@ -218,8 +207,9 @@ struct Home: View {
                             Spacer()
                             Button { ble.refreshBattery() } label: { Label(ble.battery.map { "\($0)%" } ?? "—", systemImage: "battery.75").font(.subheadline.monospacedDigit()) }.accessibilityLabel("Đọc lại pin")
                         }
-                        SpeakerArt(tint: tint).frame(maxWidth: .infinity)
+                        Button { appearance = true } label: { SpeakerArt(finish: finish) }.buttonStyle(.plain).accessibilityLabel("Đổi hình loa")
                         Text(ble.name).font(.system(size: 30, weight: .bold, design: .rounded)).frame(maxWidth: .infinity)
+                        Button { appearance = true } label: { Label(finish.name, systemImage: "paintpalette").font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.85)).frame(maxWidth: .infinity) }.buttonStyle(.plain)
                         HStack(spacing: 12) {
                             Button { showPower = true } label: {
                                 Label("Nguồn", systemImage: "power").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 15).background(tint, in: Capsule()).foregroundStyle(.black)
@@ -236,14 +226,16 @@ struct Home: View {
                         Text("Điều khiển âm lượng đầu ra đang phát, không phải lệnh RFCOMM trực tiếp.").font(.caption).foregroundStyle(.secondary)
                     }
                     Text(ble.note).font(.footnote).foregroundStyle(.white.opacity(0.68)).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("0.1.0  •  Bản thử nghiệm độc lập").font(.caption2).foregroundStyle(.white.opacity(0.4))
+                    Text("0.2.0  •  Bản thử nghiệm độc lập").font(.caption2).foregroundStyle(.white.opacity(0.4))
                 }.padding(20).frame(maxWidth: 510).frame(maxWidth: .infinity)
             }
         }.preferredColorScheme(.dark)
+        .tint(.white)
         .onAppear {
             updateRoute()
             #if targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("--capture-settings") { settings = true }
+            if ProcessInfo.processInfo.arguments.contains("--capture-appearance") { appearance = true }
             #endif
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in updateRoute() }
@@ -262,8 +254,8 @@ struct Home: View {
         .sheet(isPresented: $settings) {
             NavigationStack {
                 Form {
-                    Section("Màu giao diện") {
-                        HStack { ForEach(colors.indices, id: \.self) { i in Button { accentIndex = i } label: { Circle().fill(colors[i]).frame(width: 38, height: 38).overlay { if i == accentIndex { Image(systemName: "checkmark").foregroundStyle(.white) } } }.buttonStyle(.plain).accessibilityLabel("Màu \(i+1)") } }
+                    Section("Giao diện loa") {
+                        Button { settings = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { appearance = true } } label: { HStack { Text("Chọn 1 trong 20 mẫu loa"); Spacer(); Text(finish.name).foregroundStyle(.secondary) } }
                     }
                     Section("Nguồn BLE nâng cao") {
                         TextField("MAC Bluetooth thiết bị chủ", text: $host).textInputAutocapitalization(.characters).autocorrectionDisabled()
@@ -272,6 +264,27 @@ struct Home: View {
                     Section("Khả năng tương thích") { Text("Pin và nguồn qua BLE. RFCOMM SPP trực tiếp chưa được hỗ trợ trên iOS. Hãy ghép đôi âm thanh trong Cài đặt Bluetooth.").font(.footnote) }
                 }.navigationTitle("Cài đặt").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Xong") { settings = false } } }
             }
+        }
+        .sheet(isPresented: $appearance) {
+            NavigationStack {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 105), spacing: 12)], spacing: 12) {
+                        ForEach(SpeakerFinish.all) { item in
+                            Button {
+                                finishID = item.id
+                            } label: {
+                                VStack(spacing: 8) {
+                                    Image("speaker-" + item.id + "-thumb").resizable().scaledToFit().frame(height: 102)
+                                    Text(item.name).font(.caption.weight(.medium)).lineLimit(2).multilineTextAlignment(.center).frame(minHeight: 30)
+                                }.frame(maxWidth: .infinity).padding(10)
+                                    .background(item.tint.opacity(0.22), in: RoundedRectangle(cornerRadius: 18))
+                                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(finishID == item.id ? .white : .white.opacity(0.09), lineWidth: finishID == item.id ? 2 : 1))
+                                    .overlay(alignment: .topTrailing) { if finishID == item.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white).padding(7) } }
+                            }.buttonStyle(.plain).accessibilityAddTraits(finishID == item.id ? .isSelected : [])
+                        }
+                    }.padding(16)
+                }.navigationTitle("20 giao diện loa").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Xong") { appearance = false } } }
+            }.preferredColorScheme(.dark)
         }
         .confirmationDialog("Chọn lệnh nguồn", isPresented: $showPower, titleVisibility: .visible) {
             Button("Bật loa") { ble.setPower(true, host: host) }
