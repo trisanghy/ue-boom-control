@@ -1,6 +1,6 @@
 """Build both mobile catalogs from the exact approved macOS artwork revision."""
 import io, json, pathlib, re, subprocess, sys
-from PIL import Image
+from PIL import Image, ImageFilter, ImageOps, ImageEnhance
 root = pathlib.Path(__file__).resolve().parent.parent
 source = (root / "ue-boom-control/Sources/Main.swift").read_text()
 ids = re.findall(r'"([^"]+)"', re.search(r'static let ids = \[(.*?)\]', source).group(1))
@@ -29,6 +29,18 @@ for item in catalog:
         image.thumbnail((768,768), Image.Resampling.LANCZOS)
         assert image.getchannel("A").getextrema()[0] < 255
         image.save(android/(ident+".png"), optimize=True)
+        # macOS pre-migration themedBackground: aspect-fill artwork, 114%
+        # zoom, 42pt blur, 35% opacity. Bake blur once at 1x mobile size;
+        # Android stretches/crops this tiny layer behind the fixed viewport.
+        width, height = 360, 780
+        zoom = ImageOps.fit(image, (round(width*1.14), round(height*1.14)), method=Image.Resampling.LANCZOS)
+        x, y = (zoom.width-width)//2, (zoom.height-height)//2
+        zoom = zoom.crop((x,y,x+width,y+height))
+        if ident in {"love","sunset","berry-pink","ultraviolet"}:
+            zoom = ImageEnhance.Color(zoom).enhance(0.75)
+        zoom = zoom.filter(ImageFilter.GaussianBlur(42))
+        zoom.save(android/(ident+"-backdrop.png"), optimize=True)
+        assert zoom.size == (width,height)
     # Use checked-in macOS thumbnail for gallery instead of decoding large images.
     thumb = root/"ue-boom-control/assets/approved/v1/thumbnails"/(ident+".png")
     with Image.open(thumb) as original:
