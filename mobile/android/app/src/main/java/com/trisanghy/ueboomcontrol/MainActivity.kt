@@ -201,7 +201,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("Điều khiển nhạc",16f,bold=true),0)
         val keys=row();keys.addWeight(button("Trước"){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)});keys.addWeight(button("Phát / Dừng"){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)},6);keys.addWeight(button("Tiếp"){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.2.4  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.2.5  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         setContentView(scroll); sync()
     }
     private fun sync() {
@@ -235,7 +235,7 @@ class MainActivity : Activity() {
     }
     private fun choose() = withPermission {
         AlertDialog.Builder(this).setTitle("Chọn kết nối").setItems(arrayOf("Classic — âm lượng trực tiếp","BLE — nguồn và pin","Mở Cài đặt Bluetooth","Ngắt và xóa lựa chọn")) { _,which ->
-            when(which){0->chooseClassic();1->scan();2->startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS));3->{pendingWake=false;prefs.edit().remove(linkKey()).apply();closeGatt();batteryValue=null;bleDevice=null; classic=null;soundRequest=null;volumeVerified=false; volume=null; lastNonzero=null;prefs.edit().remove("classicAddress").remove("bleAddress").apply(); sync(); note("Đã xóa lựa chọn.")}}
+            when(which){0->chooseClassic();1->scan();2->startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS));3->{pendingWake=false;prefs.edit().remove(linkKey()).remove(batteryLinkKey()).apply();closeGatt();batteryValue=null;bleDevice=null; classic=null;soundRequest=null;volumeVerified=false; volume=null; lastNonzero=null;prefs.edit().remove("classicAddress").remove("bleAddress").apply(); sync(); note("Đã xóa lựa chọn.")}}
         }.show()
     }
     private fun chooseClassic() {
@@ -306,12 +306,15 @@ class MainActivity : Activity() {
     private var bleGeneration=0
     private var bleAttempt=0
     private var bleSubmitted=false
+    private var batteryIdentityConfirmed=false
     private var bleLog=ArrayDeque<String>()
     private fun bleTrace(message:String) {
         if(bleLog.size>=120)bleLog.removeFirst()
         bleLog.addLast(message)
     }
     private fun linkKey()="verifiedBLE."+(classic?.address ?: "")
+    private fun batteryLinkKey()="batteryBLE."+(classic?.address ?: "")
+    private fun batteryLinkedBle():BluetoothDevice? = linkedBle() ?: classic?.let { prefs.getString(batteryLinkKey(),null)?.let { address -> runCatching{adapter.getRemoteDevice(address)}.getOrNull() } }
     private fun linkedBle():BluetoothDevice? {
         val key=linkKey()
         if(classic==null)return null
@@ -331,7 +334,7 @@ class MainActivity : Activity() {
             val hit=rows.getOrNull(i) ?: return@setAdapter
             if(!hit.connectable){note("Thiết bị không quảng bá khả năng kết nối.");return@setAdapter}
             AlertDialog.Builder(this).setTitle("Xác minh loa BLE").setMessage("Chỉ chọn đúng loa của bạn. App kiểm tra GATT nguồn UE trước khi lưu hoặc gửi lệnh.")
-                .setPositiveButton("Kết nối"){ _,_->connectBle(hit.device,task)}.setNegativeButton("Hủy",null).show()
+                .setPositiveButton("Kết nối"){ _,_->connectBle(hit.device,task,identityConfirmed=hit.strong)}.setNegativeButton("Hủy",null).show()
         }.setNegativeButton("Đóng",null).create()
         fun refreshRows(){
             rows.clear();rows.addAll(found.values.sortedWith(compareByDescending<BleCandidate>{it.strong}.thenByDescending{it.hints.isNotEmpty()}.thenByDescending{it.rssi ?: -127}))
@@ -345,7 +348,7 @@ class MainActivity : Activity() {
             val now=SystemClock.elapsedRealtime()
             if(old==null || now-lastRefresh>=700){lastRefresh=now;refreshRows()}
         }
-        linkedBle()?.let {add(BleCandidate(it,it.name ?: "Loa đã xác minh","Đã lưu",null,true,true))}
+        (if(forBattery)batteryLinkedBle() else linkedBle())?.let {add(BleCandidate(it,it.name ?: "Loa đã xác minh","Đã lưu",null,true,true))}
         runCatching {getSystemService(BluetoothManager::class.java).getConnectedDevices(BluetoothProfile.GATT).forEach{d->
             val exact=d.address==selected?.address || (!d.name.isNullOrBlank() && d.name.equals(selected?.name,true))
             add(BleCandidate(d,d.name ?: "","GATT đang kết nối",null,exact,true))
@@ -381,7 +384,7 @@ class MainActivity : Activity() {
             val matches=found.values.filter{it.strong && it.connectable}
             refreshRows();stopScan()
             if((wake || forBattery) && selected!=null && classic==selected && matches.size==1){
-                dialog.dismiss();connectBle(matches.single().device,task)
+                dialog.dismiss();connectBle(matches.single().device,task,identityConfirmed=true)
             }else{
                 dialog.setTitle("Chọn loa BLE · ${found.size} thiết bị")
                 note(if(matches.size>1)"Có nhiều BLE khớp; cần chọn đúng loa." else "Quét xong. Nếu không thấy loa, bật Bluetooth Standby hoặc tắt/bật loa bằng nút vật lý rồi quét lại.")
@@ -397,12 +400,12 @@ class MainActivity : Activity() {
     }
     private fun retryBle(g:BluetoothGatt,message:String) {
         if(gatt!==g)return
-        val d=g.device;val task=bleTask
+        val d=g.device;val task=bleTask;val identity=batteryIdentityConfirmed
         if(bleSubmitted || bleAttempt>=1){finishBle(message);return}
         bleTrace("$message; retry GATT once")
         closeGatt();gattBusy=true;sync()
         val token=bleGeneration
-        main.postDelayed({if(!destroyed && bleGeneration==token)connectBle(d,task,1)},700)
+        main.postDelayed({if(!destroyed && bleGeneration==token)connectBle(d,task,1,identity)},700)
     }
     private val callback=object:BluetoothGattCallback(){
         override fun onConnectionStateChange(g:BluetoothGatt,s:Int,state:Int){main.post {
@@ -420,9 +423,11 @@ class MainActivity : Activity() {
             bleTrace("GATT services: "+g.services.joinToString{it.uuid.toString()})
             power=chars.firstOrNull{it.uuid==powerId && it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0}
             battery=chars.firstOrNull{it.uuid==batteryId && it.properties and BluetoothGattCharacteristic.PROPERTY_READ!=0}
-            if(power==null){finishBle("Không có GATT nguồn UE trên thiết bị này. Hãy chọn BLE khác.");return@post}
-            bleDevice=g.device
-            if(classic!=null)prefs.edit().putString(linkKey(),g.device.address).apply()
+            bleTrace("Characteristics: "+chars.joinToString{it.uuid.toString()+"/"+it.properties})
+            val batteryOnly=bleTask==BleTask.BATTERY && battery!=null && batteryIdentityConfirmed
+            if(power==null && !batteryOnly){finishBle("Không xác minh được GATT nguồn UE; chưa thể xác định đúng loa. Hãy chọn BLE khác.");return@post}
+            if(power!=null){bleDevice=g.device;if(classic!=null)prefs.edit().putString(linkKey(),g.device.address).apply()}
+            else bleTrace("Read battery only: matching selected speaker; no wake binding")
             gattBusy=false
             when(bleTask){
                 BleTask.WAKE->sendPower(true)
@@ -437,7 +442,7 @@ class MainActivity : Activity() {
         private fun receiveBattery(g:BluetoothGatt,c:BluetoothGattCharacteristic,value:ByteArray?,s:Int){main.post{
             if(gatt!==g || c.uuid!=batteryId)return@post
             val v=value?.singleOrNull()?.toInt()?.and(255)
-            if(s==BluetoothGatt.GATT_SUCCESS && v!=null && v<=100){batteryValue=v;finishBle("Pin loa: $v%")}
+            if(s==BluetoothGatt.GATT_SUCCESS && v!=null && v<=100){batteryValue=v;if(classic!=null)prefs.edit().putString(batteryLinkKey(),g.device.address).apply();finishBle("Pin loa: $v% (BLE)")}
             else finishBle("Đọc pin BLE thất bại ($s). Dùng nút Loa đọc pin.")
         }}
         override fun onCharacteristicRead(g:BluetoothGatt,c:BluetoothGattCharacteristic,s:Int){receiveBattery(g,c,c.value?.clone(),s)}
@@ -447,9 +452,9 @@ class MainActivity : Activity() {
             finishBle(if(s==BluetoothGatt.GATT_SUCCESS)"Đã gửi lệnh BLE; kiểm tra loa thực tế." else "Gửi lệnh nguồn thất bại ($s).")
         }}
     }
-    private fun connectBle(d:BluetoothDevice,task:BleTask=BleTask.VERIFY,attempt:Int=0){
+    private fun connectBle(d:BluetoothDevice,task:BleTask=BleTask.VERIFY,attempt:Int=0,identityConfirmed:Boolean=false){
         if(busy)return
-        stopScan();closeGatt();bleTask=task;bleAttempt=attempt;bleSubmitted=false;bleName=d.name ?: "BOOM 3";gattBusy=true
+        stopScan();closeGatt();bleTask=task;bleAttempt=attempt;bleSubmitted=false;batteryIdentityConfirmed=identityConfirmed || d.address==classic?.address || d.address==linkedBle()?.address || (task==BleTask.BATTERY && d.address==batteryLinkedBle()?.address);bleName=d.name ?: "BOOM 3";gattBusy=true
         note("Đang kết nối BLE…");sync();bleTrace("Connect ${d.address.takeLast(5)} task=$task attempt=$attempt")
         try{gatt=d.connectGatt(this,false,callback,BluetoothDevice.TRANSPORT_LE)}catch(e:Exception){finishBle("Không thể kết nối BLE: ${e.message}");return}
         val g=gatt ?: run{finishBle("Android không tạo được kết nối GATT.");return}
@@ -462,8 +467,8 @@ class MainActivity : Activity() {
     }
     private fun readBattery()=withPermission {
         if(busy || gattBusy)return@withPermission
-        val d=linkedBle()
-        if(d!=null)connectBle(d,BleTask.BATTERY)else scan(forBattery=true)
+        val d=batteryLinkedBle()
+        if(d!=null)connectBle(d,BleTask.BATTERY,identityConfirmed=true)else scan(forBattery=true)
     }
     private fun powerDialog(){
         val options=mutableListOf("Bật loa")
