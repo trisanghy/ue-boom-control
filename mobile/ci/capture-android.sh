@@ -28,6 +28,13 @@ if any("Pixel Launcher isn't responding" in t for t in texts):
     else: print("retry")
 elif any("isn't responding" in t or "keeps stopping" in t for t in texts):
     print("app_error")
+elif any(n.get("resource-id")=="android:id/immersive_cling_title" for n in nodes):
+    for n in nodes:
+        if n.get("package")=="android" and n.get("resource-id")=="android:id/ok":
+            a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds")))
+            print("immersive", (a+c)//2, (b+d)//2)
+            break
+    else: print("retry")
 elif any(n.get("package")==sys.argv[2] for n in nodes):
     print("ok")
 else:
@@ -37,12 +44,15 @@ PY
       case "$result" in
         ok) return 0 ;;
         app_error) echo "Unexpected ANR/crash dialog; refusing screenshot" >&2; return 1 ;;
+        immersive\ *) read -r _ x y <<< "$result"; echo "Dismiss Android first-use full-screen hint"; adb shell input tap "$x" "$y" ;;
         launcher\ *) read -r _ x y <<< "$result"; adb shell input tap "$x" "$y"; adb shell am start -W -n "$pkg/.MainActivity" >/dev/null ;;
         *) adb shell am start -W -n "$pkg/.MainActivity" >/dev/null ;;
       esac
     fi
     sleep 2
   done
+  adb exec-out screencap -p > "$out/failure-screen.png" || true
+  adb logcat -d -t 1000 > "$out/failure-logcat.txt" || true
   echo "App UI not visible after retries" >&2
   return 1
 }
@@ -61,11 +71,14 @@ assert w>=320 and h>=640
 PY
 }
 capture 01-home
-# Scroll to the rest of the dashboard; use actual display size for the gesture.
+# Enter full-screen mode; use actual display size for the gesture.
 read -r width height < <(adb shell wm size | tail -1 | tr -d '\r' | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/')
 adb shell input swipe "$((width/2))" "$((height*4/5))" "$((width/2))" "$((height/4))" 450
 sleep 1
 capture 02-fullscreen
+if grep -F 'content-desc="Cài đặt"' "$out/foreground.xml" >/dev/null; then
+  echo "Full-screen gesture did not hide settings" >&2; exit 1
+fi
 adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/.MainActivity"
 sleep 3
