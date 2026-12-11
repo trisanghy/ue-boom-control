@@ -240,7 +240,12 @@ struct Home: View {
                 }.padding(20).frame(maxWidth: 510).frame(maxWidth: .infinity)
             }
         }.preferredColorScheme(.dark)
-        .onAppear { updateRoute() }
+        .onAppear {
+            updateRoute()
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("--capture-settings") { settings = true }
+            #endif
+        }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in updateRoute() }
         .sheet(isPresented: $showDevices) {
             NavigationStack {
