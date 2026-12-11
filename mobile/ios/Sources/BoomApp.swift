@@ -14,6 +14,11 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     @Published var battery: Int?
     @Published var ready = false
     @Published var scanning = false
+    @Published var nearby: [CBPeripheral] = []
+    @Published var bluetoothInfo = "Đang khởi tạo Bluetooth…"
+    @Published var showAllDevices = false
+    private var scanRequested = false
+    private let savedPeripheralKey = "verifiedBoomPeripheralUUID"
     @Published var writing = false
     @Published var note = "Chọn loa để bắt đầu."
     private var central: CBCentralManager!
@@ -29,33 +34,74 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         super.init()
         central = CBCentralManager(delegate: self, queue: .main)
     }
+    private func addCandidate(_ p: CBPeripheral) {
+        if !devices.contains(where: { $0.identifier == p.identifier }) { devices.append(p) }
+    }
+    private func recoverKnownDevices() {
+        for p in central.retrieveConnectedPeripherals(withServices: hints) { addCandidate(p) }
+        if let value = UserDefaults.standard.string(forKey: savedPeripheralKey), let id = UUID(uuidString: value) {
+            for p in central.retrievePeripherals(withIdentifiers: [id]) { addCandidate(p) }
+        }
+    }
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        switch central.state {
+        case .poweredOn: bluetoothInfo = "Bluetooth đã bật"
+        case .poweredOff: bluetoothInfo = "Bluetooth đang tắt"
+        case .unauthorized: bluetoothInfo = "Chưa cấp quyền Bluetooth (kiểm tra cả LiveContainer)"
+        case .unsupported: bluetoothInfo = "Thiết bị không hỗ trợ BLE"
+        case .resetting: bluetoothInfo = "Bluetooth đang khởi động lại"
+        case .unknown: bluetoothInfo = "Đang khởi tạo Bluetooth"
+        @unknown default: bluetoothInfo = "Trạng thái Bluetooth chưa xác định"
+        }
+        switch CBManager.authorization {
+        case .allowedAlways: bluetoothInfo += " • Đã cấp quyền"
+        case .denied: bluetoothInfo += " • Bị từ chối"
+        case .restricted: bluetoothInfo += " • Bị giới hạn"
+        case .notDetermined: bluetoothInfo += " • Chưa xác định quyền"
+        @unknown default: break
+        }
         if central.state != .poweredOn {
             clear()
             target = nil
             scanning = false
             scanToken = UUID()
             status = central.state == .unauthorized ? "Chưa cấp quyền Bluetooth" : "Bluetooth chưa sẵn sàng"
-        } else if target == nil { status = "Chưa kết nối" }
+        } else {
+            if target == nil { status = "Chưa kết nối" }
+            if scanRequested { scan() }
+        }
     }
     func scan() {
-        guard central.state == .poweredOn else { note = "Bật Bluetooth và cấp quyền trong Cài đặt."; return }
+        scanRequested = true
+        guard central.state == .poweredOn else {
+            note = bluetoothInfo + ". Kiểm tra Cài đặt > Quyền riêng tư & Bảo mật > Bluetooth."
+            return
+        }
+        scanRequested = false
         central.stopScan()
-        devices = []
+        devices = []; nearby = []
+        recoverKnownDevices()
         scanning = true
+        note = "Đang tìm loa đã kết nối và thiết bị BLE ở gần…"
         let token = UUID(); scanToken = token
         central.scanForPeripherals(withServices: nil, options: nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
             guard let self = self, self.scanToken == token else { return }
             self.central.stopScan(); self.scanning = false
-            if self.devices.isEmpty { self.note = "Không thấy loa. Hãy bật loa rồi thử lại." }
+            self.recoverKnownDevices()
+            if self.devices.isEmpty {
+                self.note = self.nearby.isEmpty ? "Không nhận được quảng bá BLE. Kiểm tra quyền LiveContainer hoặc thử IPA cài trực tiếp." : "Có thiết bị BLE nhưng chưa nhận diện được BOOM. Bật Hiện tất cả BLE để kiểm tra thủ công."
+            } else { self.note = "Tìm thấy thiết bị ứng viên. Chọn loa để xác minh dịch vụ." }
         }
     }
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let n = (advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? "").lowercased()
-        let uuids = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
-        guard n.contains("boom") || hints.contains(where: { uuids.contains($0) }) else { return }
-        if !devices.contains(where: { $0.identifier == peripheral.identifier }) { devices.append(peripheral) }
+        let advertised = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
+        let overflow = advertisementData[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? []
+        let serviceData = advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data] ?? [:]
+        let uuids = advertised + overflow + Array(serviceData.keys)
+        if !nearby.contains(where: { $0.identifier == peripheral.identifier }) { nearby.append(peripheral) }
+        if n.contains("boom") || n.contains("ultimate ears") || hints.contains(where: { uuids.contains($0) }) { addCandidate(peripheral) }
     }
     private func clear() {
         ready = false; writing = false; battery = nil; power = nil; batteryChar = nil
@@ -66,8 +112,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         target = nil; clear(); status = "Chưa kết nối"
     }
     func connect(_ p: CBPeripheral) {
+        guard central.state == .poweredOn else { note = bluetoothInfo; return }
+        if target === p && ready { return }
         disconnect()
-        central.stopScan(); scanning = false; scanToken = UUID()
+        central.stopScan(); scanning = false; scanRequested = false; scanToken = UUID()
         target = p; name = p.name ?? "BOOM 3"; status = "Đang xác minh…"; note = "Đang tìm đặc tính điều khiển."
         p.delegate = self
         central.connect(p)
@@ -106,6 +154,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         pendingServices.remove(service.uuid)
         if pendingServices.isEmpty {
             guard power != nil else { disconnect(); note = "Thiết bị không có đặc tính nguồn BOOM đã xác minh."; return }
+            UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: savedPeripheralKey)
             ready = true; status = "BLE đã xác minh"; note = "Kết nối BLE không đồng nghĩa đầu ra âm thanh đã ghép đôi."
             refreshBattery()
         }
@@ -226,7 +275,7 @@ struct Home: View {
                         Text("Điều khiển âm lượng đầu ra đang phát, không phải lệnh RFCOMM trực tiếp.").font(.caption).foregroundStyle(.secondary)
                     }
                     Text(ble.note).font(.footnote).foregroundStyle(.white.opacity(0.68)).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("0.2.0  •  Bản thử nghiệm độc lập").font(.caption2).foregroundStyle(.white.opacity(0.4))
+                    Text("0.2.1  •  Bản thử nghiệm độc lập").font(.caption2).foregroundStyle(.white.opacity(0.4))
                 }.padding(20).frame(maxWidth: 510).frame(maxWidth: .infinity)
             }
         }.preferredColorScheme(.dark)
@@ -242,9 +291,23 @@ struct Home: View {
         .sheet(isPresented: $showDevices) {
             NavigationStack {
                 List {
-                    if ble.scanning { HStack { ProgressView(); Text("Đang tìm loa…") } }
+                    Section("Chẩn đoán Bluetooth") {
+                        Text(ble.bluetoothInfo).font(.footnote)
+                        Text("Đầu ra âm thanh: " + (route.isEmpty ? "Chưa xác định" : route)).font(.footnote)
+                        Text("BLE phát hiện: \(ble.nearby.count) • Ứng viên BOOM: \(ble.devices.count)").font(.footnote.monospacedDigit())
+                        Text(ble.note).font(.footnote)
+                        Toggle("Hiện tất cả BLE", isOn: $ble.showAllDevices)
+                        if ble.scanning { HStack { ProgressView(); Text("Đang tìm loa…") } }
+                    }
                     ForEach(ble.devices, id: \.identifier) { p in
                         Button(p.name ?? "Thiết bị BOOM (\(p.identifier.uuidString.suffix(4)))") { ble.connect(p); showDevices = false }
+                    }
+                    if ble.showAllDevices {
+                        Section("BLE khác — chọn đúng loa để xác minh") {
+                            ForEach(ble.nearby.filter { p in !ble.devices.contains(where: { $0.identifier == p.identifier }) }, id: \.identifier) { p in
+                                Button(p.name ?? "Không tên (\(p.identifier.uuidString.suffix(4)))") { ble.connect(p); showDevices = false }
+                            }
+                        }
                     }
                     Button("Quét lại") { ble.scan() }
                     if ble.ready { Button("Ngắt kết nối", role: .destructive) { ble.disconnect(); showDevices = false } }
