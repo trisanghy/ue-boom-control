@@ -6,6 +6,13 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class ProtocolTest {
+    @Test fun wakeLoadingWaitsForConnectionOrDeadline() {
+        assertFalse(PowerPolicy.awaitingWake(0,1000,false))
+        assertTrue(PowerPolicy.awaitingWake(1000,13000,false))
+        assertTrue(PowerPolicy.awaitingWake(1000,45999,false))
+        assertFalse(PowerPolicy.awaitingWake(1000,45999,true))
+        assertFalse(PowerPolicy.awaitingWake(1000,46000,false))
+    }
     @Test fun powerRequestEvidenceExpires() {
         assertTrue(PowerPolicy.wantsOff(false,false,1000,45999))
         assertFalse(PowerPolicy.wantsOff(false,false,1000,46000))

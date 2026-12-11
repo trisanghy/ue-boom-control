@@ -143,11 +143,22 @@ class MainActivity : Activity() {
     }
     private fun freshVolumeEvidence()=volumeVerified && PowerPolicy.fresh(lastVolumeEvidenceAt,SystemClock.elapsedRealtime())
     private fun wantsOff()=PowerPolicy.wantsOff(powerRequestedOff,routedToSpeaker() || freshVolumeEvidence() || liveVolume,wakeRequestedAt,SystemClock.elapsedRealtime())
-    private fun waitingForWake()=PowerPolicy.waiting(wakeRequestedAt,SystemClock.elapsedRealtime()) && !routedToSpeaker() && !freshVolumeEvidence()
+    private fun waitingForWake()=PowerPolicy.awaitingWake(wakeRequestedAt,SystemClock.elapsedRealtime(),routedToSpeaker() || freshVolumeEvidence())
+    private fun wakeLoading()=activePower==true || queuedPower==true || waitingForWake()
+    private val wakeUiPoll=object:Runnable{
+        override fun run(){if(!destroyed && foreground && ::powerButton.isInitialized)sync()}
+    }
+    private fun scheduleWakeUi(){
+        main.removeCallbacks(wakeUiPoll)
+        if(foreground && wakeLoading())main.postDelayed(wakeUiPoll,350)
+    }
     private fun powerReady()=activePower==null && queuedPower==null && scanDialog==null && !hostDialogOpen && !waitingForWake() && SystemClock.elapsedRealtime()>=powerCooldownUntil
     private fun expirePowerEvidence(){
         val now=SystemClock.elapsedRealtime()
-        if(wakeRequestedAt!=0L && !PowerPolicy.fresh(wakeRequestedAt,now))wakeRequestedAt=0
+        if(wakeRequestedAt!=0L){
+            if(routedToSpeaker() || freshVolumeEvidence()){wakeRequestedAt=0;feedback("Loa đã kết nối.")}
+            else if(!PowerPolicy.fresh(wakeRequestedAt,now)){wakeRequestedAt=0;feedback("Chưa xác nhận loa đã bật. Hãy kiểm tra kết nối Bluetooth.")}
+        }
         if(powerRequestedOff && !PowerPolicy.fresh(offRequestedAt,now)){powerRequestedOff=false;offRequestedAt=0}
     }
     private fun recordPowerSent(on:Boolean){
@@ -305,8 +316,30 @@ class MainActivity : Activity() {
         var artwork:android.graphics.drawable.Drawable?=null
         var artworkSize=24
         var artworkKey=""
+        private val loadingPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND}
+        private var loadingSince=0L
+        private var loadingColor=Color.WHITE
+        fun setLoading(value:Boolean,color:Int){
+            val wasLoading=loadingSince!=0L
+            if(value && !wasLoading)loadingSince=SystemClock.uptimeMillis().coerceAtLeast(1)
+            if(!value)loadingSince=0
+            if(wasLoading!=value || loadingColor!=color){loadingColor=color;invalidate()}
+        }
         override fun onDraw(canvas:Canvas){
             super.onDraw(canvas)
+            if(loadingSince!=0L){
+                val radius=dp(13).toFloat().coerceAtMost(minOf(width,height)/2f-dp(3))
+                if(radius>0){
+                    val cx=width/2f;val cy=height/2f
+                    val rect=RectF(cx-radius,cy-radius,cx+radius,cy+radius)
+                    loadingPaint.strokeWidth=dp(2).toFloat().coerceAtLeast(1f)
+                    loadingPaint.color=translucent(loadingColor,0.2f);canvas.drawOval(rect,loadingPaint)
+                    val elapsed=(SystemClock.uptimeMillis()-loadingSince).coerceAtLeast(0L)
+                    loadingPaint.color=loadingColor;canvas.drawArc(rect,(elapsed%900L)/900f*360f-90f,105f,false,loadingPaint)
+                }
+                if(foreground && isShown && isAttachedToWindow)postInvalidateOnAnimation()
+                return
+            }
             val d=artwork ?: return
             val size=dp(artworkSize).coerceAtMost(minOf(width,height))
             val left=(width-size)/2;val top=(height-size)/2
@@ -389,8 +422,8 @@ class MainActivity : Activity() {
             try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; sync(); if(classic!=null)direct("Đọc âm lượng"){ readVolume(it) } } catch(_:Exception){}
         }
     }
-    override fun onResume(){super.onResume();foreground=true;requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn()}
-    override fun onPause(){foreground=false;stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
+    override fun onResume(){super.onResume();foreground=true;if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn()}
+    override fun onPause(){foreground=false;main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private var legacyScroll:ScrollView?=null
     private fun render(){if(immersive)renderExpanded() else renderLegacy();requestOriginalArtwork()}
     private fun renderLegacy() {
@@ -488,7 +521,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"},6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.3.9  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.3.10  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         setContentView(backdropRoot); sync()
     }
 
@@ -672,9 +705,18 @@ class MainActivity : Activity() {
         if(immersive)icon(muteButton,if(muted)"mute" else "volume",Color.WHITE,23) else muteButton.text=if(muted)"Bật tiếng" else "Tắt tiếng"
         selectButton.isEnabled=!busy && !gattBusy
         val transition=activePower ?: queuedPower
-        if(immersive){icon(powerButton,if(transition!=null || waitingForWake())"pending" else "power",if(wantsOff())accent else 0xffa6afc3.toInt(),26);powerButton.background=bg(if(wantsOff())translucent(accent,0.16f) else 0x20ffffff,24)} else powerButton.text=when(transition){true->"Đang bật…";false->"Đang tắt…";null->if(waitingForWake())"Đang chờ kết nối…" else if(wantsOff())"Tắt loa" else "Bật loa"}
-        powerButton.contentDescription=if(wantsOff())"Tắt loa" else "Bật loa"
+        val loading=wakeLoading()
+        if(immersive){
+            icon(powerButton,if(transition==false)"pending" else "power",if(wantsOff())accent else 0xffa6afc3.toInt(),26)
+            (powerButton as? VectorButton)?.setLoading(loading,accent)
+            val backgroundKey="power/$loading/${wantsOff()}/$accent"
+            if(powerButton.tag!=backgroundKey){powerButton.tag=backgroundKey;powerButton.background=bg(if(loading || wantsOff())translucent(accent,0.16f) else 0x20ffffff,24)}
+        }else{
+            powerButton.text=when(transition){true->"Đang bật…";false->"Đang tắt…";null->if(loading)"Đang chờ kết nối…" else if(wantsOff())"Tắt loa" else "Bật loa"}
+        }
+        powerButton.contentDescription=if(loading)"Đang bật loa, chờ xác nhận kết nối" else if(transition==false)"Đang tắt loa" else if(wantsOff())"Tắt loa" else "Bật loa"
         powerButton.isEnabled=powerReady()
+        scheduleWakeUi()
         speakerArt.isEnabled=true
     }
     private var feedbackToast:Toast?=null
