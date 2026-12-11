@@ -192,7 +192,7 @@ struct Home: View {
     private let colors: [Color] = [Color(red: 0.12, green: 0.72, blue: 0.66), .blue, .pink, .purple, .gray]
     private var tint: Color { colors[max(0, min(accentIndex, colors.count - 1))] }
     private func card<V: View>(@ViewBuilder _ contents: () -> V) -> some View {
-        contents().padding(18).frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 12) { contents() }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
             .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 24))
             .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.09)))
     }
