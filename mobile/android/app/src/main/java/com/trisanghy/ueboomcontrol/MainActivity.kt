@@ -145,12 +145,12 @@ class MainActivity : Activity() {
     private fun sync() {
         if(destroyed) return
         title.text=try { classic?.name ?: bleName.ifEmpty { "BOOM 3" } } catch(_:SecurityException) { "BOOM 3" }
-        status.text=when { power!=null && classic!=null -> "BLE + Classic đã chọn"; power!=null -> "BLE đã xác minh"; classic!=null -> "Classic đã chọn"; else -> "Chưa kết nối" }
+        status.text=when { power!=null && classic!=null -> "BLE: $bleName · Classic"; power!=null -> "BLE đã xác minh"; classic!=null -> "Classic đã chọn"; else -> "Chưa kết nối" }
         pin.text="PIN "+(batteryValue?.let { "$it%" } ?: "—")
         volumeLabel.text=volume?.let { "$it / 31" } ?: "— / 31"
         volumeSlider.progress=volume ?: 0
-        volumeSlider.isEnabled=classic!=null && volume!=null && !busy
-        for(b in listOf(refreshButton,minusButton,plusButton,muteButton)) b.isEnabled=classic!=null && !busy
+        volumeSlider.isEnabled=classic!=null && volume!=null && !busy && !gattBusy
+        for(b in listOf(refreshButton,minusButton,plusButton,muteButton)) b.isEnabled=classic!=null && !busy && !gattBusy
         muteButton.text=if(volume==0) "Bật tiếng" else "Tắt tiếng"
         selectButton.isEnabled=!busy && !gattBusy
         powerButton.isEnabled=(power!=null || classic!=null) && !busy && !gattBusy
@@ -193,8 +193,7 @@ class MainActivity : Activity() {
                 var result:Int?=null
                 var message="Đã gửi lệnh; chưa xác minh trạng thái vật lý."
                 try {
-                    s=device.createRfcommSocketToServiceRecord(spp); socket=s
-                    val active=s
+                    val active=device.createRfcommSocketToServiceRecord(spp); s=active; socket=active
                     deadline=timer.schedule({ try { active.close() } catch(_:Exception){} },15,TimeUnit.SECONDS)
                     adapter.cancelDiscovery(); active.connect()
                     result=task(active)
