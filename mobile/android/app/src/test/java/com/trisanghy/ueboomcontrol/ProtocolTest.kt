@@ -49,4 +49,21 @@ class ProtocolTest {
         org.junit.Assert.assertEquals(19,result)
         org.junit.Assert.assertEquals(listOf(0xbb,0x8d),opcodes)
     }
+
+    @Test fun liveRetargetChangesDirectionAfterVerifiedStep() {
+        var level=16
+        var target=20
+        val directions=mutableListOf<Int>()
+        val result=Protocol.trackVolume(16,{target},{level},{p->
+            val d=p[4].toInt();directions.add(d);level+=if(d==0)1 else -1
+        },{},{v->if(v==17 && directions.size==1)target=15})
+        assertEquals(15,result)
+        assertEquals(listOf(0,1,1),directions)
+    }
+    @Test fun macSoundPackets() {
+        assertArrayEquals(byteArrayOf(2,1,0x6b),Protocol.announceBattery)
+        assertArrayEquals(byteArrayOf(3,1,0x65,1),Protocol.soundSetting(true))
+        assertArrayEquals(byteArrayOf(3,1,0x65,0),Protocol.soundSetting(false))
+        assertArrayEquals(byteArrayOf(4,1,0x6c,0x60,0xc0.toByte()),Protocol.testSound)
+    }
 }
