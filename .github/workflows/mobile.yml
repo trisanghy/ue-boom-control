@@ -90,15 +90,19 @@ jobs:
         run: |
           set -eu
           mkdir -p ../../dist/android
-          cp app/build/outputs/apk/debug/app-debug.apk ../../dist/android/BOOM-Control-0.2.6.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs ../../dist/android/BOOM-Control-0.2.6.apk > ../../dist/android/SIGNING.txt
-          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' ../../dist/android/SIGNING.txt)
-          test "$actual" = "$(cat "$RUNNER_TEMP/boom-cert.sha256")"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out ../../dist/android/BOOM-Control-0.2.7.apk app/build/outputs/apk/debug/app-debug.apk
+          "$signer" verify --verbose --print-certs ../../dist/android/BOOM-Control-0.2.7.apk | tee ../../dist/android/SIGNING.txt
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' ../../dist/android/SIGNING.txt | head -n 1 | tr -d '\r: ' | tr 'A-F' 'a-f')
+          expected=$(tr -d '\r: \n' < "$RUNNER_TEMP/boom-cert.sha256" | tr 'A-F' 'a-f')
+          echo "APK signer digest: $actual; expected: $expected"
+          test -n "$actual" && test "$actual" = "$expected"
+          cp ../../dist/android/BOOM-Control-0.2.7.apk app/build/outputs/apk/debug/app-debug.apk
           cd ../../dist/android
           sha256sum *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: BOOM-Control-Android-0.2.6
+          name: BOOM-Control-Android-0.2.7
           path: dist/android/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -128,7 +132,7 @@ jobs:
           path: dist/screenshots/android/
           if-no-files-found: error
   ios:
-    if: github.event_name == 'push' || inputs.platform != 'android'
+    if: github.event_name == 'workflow_dispatch' && inputs.platform != 'android'
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
