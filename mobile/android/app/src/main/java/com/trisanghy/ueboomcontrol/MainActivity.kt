@@ -64,9 +64,11 @@ class MainActivity : Activity() {
     private var draggingVolume=false
     private var liveVolume=false
     private var soundRequest:Boolean?=null
+    private lateinit var soundStatus:TextView
     private var soundButtons=mutableListOf<Button>()
     private var pendingBattery=false
-    private val liveStart=Runnable { startLiveVolume() }
+    private var liveScheduled=false
+    private val liveStart=Runnable { liveScheduled=false;startLiveVolume() }
     private var systemVolumeSlider: SeekBar? = null
     private val audioObserver = object: android.database.ContentObserver(main) {
         override fun onChange(selfChange:Boolean) { systemVolumeSlider?.progress=audio.getStreamVolume(AudioManager.STREAM_MUSIC) }
@@ -161,8 +163,8 @@ class MainActivity : Activity() {
             contentDescription="Âm lượng loa, 0 đến 31"
             setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
                 override fun onStartTrackingTouch(s: SeekBar) { draggingVolume=true }
-                override fun onProgressChanged(s: SeekBar,p: Int,user: Boolean) { if(user) { volumeLabel.text="${(p*100f/31).roundToInt()}%";desiredVolume.set(p);if(prefs.getBoolean("liveSlider",true)) {main.removeCallbacks(liveStart);main.postDelayed(liveStart,40)} } }
-                override fun onStopTrackingTouch(s: SeekBar) { draggingVolume=false;desiredVolume.set(s.progress);main.removeCallbacks(liveStart);startLiveVolume() }
+                override fun onProgressChanged(s: SeekBar,p: Int,user: Boolean) { if(user) { volumeLabel.text="${(p*100f/31).roundToInt()}%";desiredVolume.set(p);if(prefs.getBoolean("liveSlider",true) && !liveScheduled && !liveVolume) {liveScheduled=true;main.postDelayed(liveStart,40)} } }
+                override fun onStopTrackingTouch(s: SeekBar) { draggingVolume=false;desiredVolume.set(s.progress);main.removeCallbacks(liveStart);liveScheduled=false;startLiveVolume() }
             })
         }; controls.addBlock(volumeSlider,8)
         val volButtons=row()
@@ -194,7 +196,7 @@ class MainActivity : Activity() {
         val off=button("Tắt âm báo"){speakerCommand("Tắt âm báo",Protocol.soundSetting(false),setting=false)};soundRow.addWeight(off,8);soundButtons.add(off)
         extras.addBlock(soundRow,6)
         val test=button("Thử âm báo loa"){speakerCommand("Thử âm báo",Protocol.testSound)};extras.addBlock(test,6);soundButtons.add(test)
-        extras.addBlock(label("Âm báo: chỉ xác nhận lệnh đã gửi, không đọc được trạng thái từ firmware.",11f,0xffa6afc3.toInt()),6)
+        soundStatus=label("",11f,0xffa6afc3.toInt());extras.addBlock(soundStatus,6)
         body.addBlock(extras)
         val media=card();media.addBlock(label("Điều khiển nhạc",16f,bold=true),0)
         val keys=row();keys.addWeight(button("Trước"){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)});keys.addWeight(button("Phát / Dừng"){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)},6);keys.addWeight(button("Tiếp"){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)},6);media.addBlock(keys,8);body.addBlock(media)
@@ -210,6 +212,7 @@ class MainActivity : Activity() {
         if(!draggingVolume && !liveVolume) {volumeLabel.text=volume?.let { (if(volumeVerified) "" else "~")+"${(it*100f/31).roundToInt()}%" } ?: "—";volumeSlider.progress=volume ?: 0}
         volumeSlider.isEnabled=classic!=null && (!busy || liveVolume) && !gattBusy
         soundButtons.forEach { it.isEnabled=classic!=null && !busy && !gattBusy }
+        soundStatus.text=when(soundRequest){true->"Âm báo: đã gửi bật";false->"Âm báo: đã gửi tắt";null->"Âm báo: chưa xác định trạng thái"}
         for(b in listOf(refreshButton,minusButton,plusButton,muteButton)) b.isEnabled=classic!=null && !busy && !gattBusy
         muteButton.text=if(volume==0) "Bật tiếng" else "Tắt tiếng"
         selectButton.isEnabled=!busy && !gattBusy
@@ -232,14 +235,14 @@ class MainActivity : Activity() {
     }
     private fun choose() = withPermission {
         AlertDialog.Builder(this).setTitle("Chọn kết nối").setItems(arrayOf("Classic — âm lượng trực tiếp","BLE — nguồn và pin","Mở Cài đặt Bluetooth","Ngắt và xóa lựa chọn")) { _,which ->
-            when(which){0->chooseClassic();1->scan();2->startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS));3->{pendingWake=false;closeGatt();bleDevice=null; classic=null;volumeVerified=false; volume=null; lastNonzero=null;prefs.edit().remove("classicAddress").remove("bleAddress").apply(); sync(); note("Đã xóa lựa chọn.")}}
+            when(which){0->chooseClassic();1->scan();2->startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS));3->{pendingWake=false;closeGatt();bleDevice=null; classic=null;soundRequest=null;volumeVerified=false; volume=null; lastNonzero=null;prefs.edit().remove("classicAddress").remove("bleAddress").apply(); sync(); note("Đã xóa lựa chọn.")}}
         }.show()
     }
     private fun chooseClassic() {
         val list=adapter.bondedDevices.filter { it.name?.contains("boom",true)==true }.sortedBy { it.name }
         if(list.isEmpty()){ note("Chưa có loa BOOM đã ghép đôi."); startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); return }
         AlertDialog.Builder(this).setTitle("Loa đã ghép đôi").setItems(list.map { (it.name ?: "BOOM")+" · "+it.address.takeLast(5) }.toTypedArray()) { _,i ->
-            pendingWake=false;closeGatt(); bleDevice=null;volumeVerified=false; classic=list[i]; prefs.edit().putString("classicAddress",list[i].address).remove("bleAddress").apply(); volume=null; lastNonzero=null; sync(); direct("Đọc âm lượng"){ s->readVolume(s) }
+            pendingWake=false;closeGatt(); bleDevice=null;volumeVerified=false;soundRequest=null; classic=list[i]; prefs.edit().putString("classicAddress",list[i].address).remove("bleAddress").apply(); volume=null; lastNonzero=null; sync(); direct("Đọc âm lượng"){ s->readVolume(s) }
         }.show()
     }
     private fun direct(action:String, completion:((Int?)->Unit)?=null, task:(BluetoothSocket)->Int?) {
@@ -276,7 +279,7 @@ class MainActivity : Activity() {
         liveVolume=true
         direct("Đặt âm lượng",completion={result ->
             liveVolume=false
-            if(result!=null && desiredVolume.get()!=result && desiredVolume.get()>=0)main.post(liveStart)
+            if(result!=null && desiredVolume.get()!=result && desiredVolume.get()>=0){liveScheduled=true;main.post(liveStart)}
             else {desiredVolume.set(-1);if(!draggingVolume)sync()}
         }) { s ->
             val initial=readVolume(s)
@@ -320,9 +323,14 @@ class MainActivity : Activity() {
                 if(scanCallback!==this || destroyed)return@post
                 val d=result.device
                 val n=result.scanRecord?.deviceName ?: d.name ?: ""
-                val uuids=result.scanRecord?.serviceUuids?.map { it.uuid.toString().take(8) } ?: emptyList()
+                val uuids=(result.scanRecord?.serviceUuids.orEmpty()+result.scanRecord?.serviceData.orEmpty().keys).map { it.uuid.toString().take(8) }
                 val logitech=result.scanRecord?.getManufacturerSpecificData(0x00e0)!=null
-                if(n.contains("boom",true) || n.contains("ultimate ears",true) || logitech || uuids.any { it=="000061fe" || it=="0000fe9f" }) add(d,n)
+                val chosen=classic
+                val exactName=chosen?.name?.equals(n,true)==true
+                val mac=chosen?.address?.replace(":","")?.chunked(2)?.map{it.toInt(16).toByte()}?.toByteArray()
+                val data=result.scanRecord?.bytes ?: byteArrayOf()
+                val macMatch=mac!=null && (data.asList().windowed(6).any{it==mac.asList() || it==mac.reversed()})
+                if(n.contains("boom",true) || n.contains("ultimate ears",true) || exactName || macMatch || logitech || uuids.any { it=="000061fe" || it=="0000fe9f" }) add(d,n)
                 else if(n.isEmpty()) add(d,"BLE không tên")
             }}
             override fun onScanFailed(code:Int){main.post{if(scanCallback===this){stopScan();dialog.setTitle("Quét thất bại ($code)")}}}
@@ -390,7 +398,7 @@ class MainActivity : Activity() {
         }
         if(power!=null){sendPower(true);return@withPermission}
         val saved=prefs.getString("bleAddress",null)
-        val d=bleDevice ?: saved?.let { runCatching { adapter.getRemoteDevice(it) }.getOrNull() }
+        val d=bleDevice?.takeIf {power!=null} ?: saved?.let { runCatching { adapter.getRemoteDevice(it) }.getOrNull() }
         if(d!=null){pendingWake=true;connectBle(d)}else scan(true)
     }
     private fun sendPower(on:Boolean){
