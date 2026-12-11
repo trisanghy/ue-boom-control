@@ -322,6 +322,7 @@ class MainActivity : Activity() {
         if(busy || gattBusy)return
         stopScan()
         val selected=classic
+        if(selected==null){note("Chọn loa Classic đã ghép đôi trước khi liên kết BLE.");chooseClassic();return}
         val task=if(wake)BleTask.WAKE else if(forBattery)BleTask.BATTERY else BleTask.VERIFY
         val found=linkedMapOf<String,BleCandidate>()
         val rows=mutableListOf<BleCandidate>()
@@ -337,10 +338,12 @@ class MainActivity : Activity() {
             items.clear()
             items.addAll(rows.map{c-> (c.name.ifEmpty{"BLE không tên"})+" · "+c.device.address.takeLast(5)+(if(c.strong)" · Khớp loa" else "")+(if(c.hints.isNotEmpty())" · "+c.hints else "")+(c.rssi?.let{" · ${it} dBm"} ?: "")+(if(!c.connectable)" · Không kết nối" else "")})
         }
+        var lastRefresh=0L
         fun add(c:BleCandidate){
             val old=found[c.device.address]
             found[c.device.address]=if(old==null)c else c.copy(name=c.name.ifEmpty{old.name},hints=c.hints.ifEmpty{old.hints},strong=c.strong || old.strong,rssi=c.rssi ?: old.rssi)
-            refreshRows()
+            val now=SystemClock.elapsedRealtime()
+            if(old==null || now-lastRefresh>=700){lastRefresh=now;refreshRows()}
         }
         linkedBle()?.let {add(BleCandidate(it,it.name ?: "Loa đã xác minh","Đã lưu",null,true,true))}
         runCatching {getSystemService(BluetoothManager::class.java).getConnectedDevices(BluetoothProfile.GATT).forEach{d->
@@ -376,7 +379,7 @@ class MainActivity : Activity() {
         main.postDelayed({
             if(scanCallback!==cb)return@postDelayed
             val matches=found.values.filter{it.strong && it.connectable}
-            stopScan()
+            refreshRows();stopScan()
             if((wake || forBattery) && selected!=null && classic==selected && matches.size==1){
                 dialog.dismiss();connectBle(matches.single().device,task)
             }else{
@@ -482,6 +485,7 @@ class MainActivity : Activity() {
         return validHost(prefs.getString("host",null))
     }
     private fun wake() = withPermission {
+        if(classic==null){chooseClassic();return@withPermission}
         if(hostAddress()==null) {
             AlertDialog.Builder(this).setTitle("Thiết lập bật loa").setMessage("Không thể tự lấy địa chỉ Bluetooth trên điện thoại này. Mở thông tin thiết bị, sao chép địa chỉ Bluetooth một lần rồi dùng nút Dán trong cài đặt app. Loa cần Bluetooth Standby.").setPositiveButton("Cài đặt"){_,_->settings()}.setNegativeButton("Đóng",null).show();return@withPermission
         }
@@ -491,7 +495,7 @@ class MainActivity : Activity() {
     private fun sendPower(on:Boolean){
         val g=gatt ?: return; val c=power ?: return
         if(gattBusy || busy)return
-        val payload=try{Protocol.power(hostAddress() ?: "",on)}catch(_:Exception){note("Cần MAC Bluetooth host đã ghép đôi. Mở Cài đặt.");return}
+        val payload=try{Protocol.power(hostAddress() ?: "",on)}catch(_:Exception){finishBle("Cần MAC Bluetooth host đã ghép đôi. Mở Cài đặt.");return}
         try {
             c.writeType=if(c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE!=0) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             c.value=payload;gattBusy=g.writeCharacteristic(c);bleSubmitted=gattBusy;sync()
