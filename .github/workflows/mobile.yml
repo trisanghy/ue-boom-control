@@ -50,6 +50,8 @@ jobs:
           python3 -m venv /tmp/boom-art-venv
           /tmp/boom-art-venv/bin/pip install Pillow==11.3.0
           /tmp/boom-art-venv/bin/python mobile/prepare-artwork.py
+      - name: Compile and test Android before signing
+        run: gradle --no-daemon :app:testDebugUnitTest :app:compileDebugKotlin
       - name: Restore permanent Android test signing key
         env:
           BOOM_ANDROID_KEYSTORE_BASE64: ${{ secrets.BOOM_ANDROID_KEYSTORE_BASE64 }}
@@ -64,21 +66,21 @@ jobs:
           printf '%s' "$BOOM_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
           keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
           keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/boom-cert.sha256"
-      - name: Protocol tests and Android APK
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Build signed Android APK
+        run: gradle --no-daemon :app:assembleDebug
       - name: Verify and package APK
         run: |
           set -eu
           mkdir -p ../../dist/android
-          cp app/build/outputs/apk/debug/app-debug.apk ../../dist/android/BOOM-Control-0.2.5.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs ../../dist/android/BOOM-Control-0.2.5.apk > ../../dist/android/SIGNING.txt
+          cp app/build/outputs/apk/debug/app-debug.apk ../../dist/android/BOOM-Control-0.2.6.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs ../../dist/android/BOOM-Control-0.2.6.apk > ../../dist/android/SIGNING.txt
           actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' ../../dist/android/SIGNING.txt)
           test "$actual" = "$(cat "$RUNNER_TEMP/boom-cert.sha256")"
           cd ../../dist/android
           sha256sum *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: BOOM-Control-Android-0.2.5
+          name: BOOM-Control-Android-0.2.6
           path: dist/android/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
