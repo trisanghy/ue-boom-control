@@ -177,7 +177,7 @@ class MainActivity : Activity() {
             })
         }; systemVolumeSlider=mediaSlider;phone.addBlock(mediaSlider,6); body.addBlock(phone)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.2.1  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.2.2  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         setContentView(scroll); sync()
     }
     private fun sync() {
@@ -232,7 +232,7 @@ class MainActivity : Activity() {
                 var message="Đã gửi lệnh; chưa xác minh trạng thái vật lý."
                 try {
                     val active=device.createRfcommSocketToServiceRecord(spp); s=active; socket=active
-                    deadline=timer.schedule({ try { active.close() } catch(_:Exception){} },15,TimeUnit.SECONDS)
+                    deadline=timer.schedule({ try { active.close() } catch(_:Exception){} },if(action=="Tắt nguồn") 15 else 45,TimeUnit.SECONDS)
                     adapter.cancelDiscovery(); active.connect()
                     result=task(active)
                     if(result!=null) message="Đã đọc lại mức âm lượng từ loa."
@@ -242,20 +242,18 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun readVolume(s:BluetoothSocket)=Protocol.volume(s.inputStream,s.outputStream)
-    private fun setVolume(s:BluetoothSocket,target:Int):Int {
-        Protocol.ack(s.inputStream,s.outputStream,Protocol.writeVolume(target))
-        Thread.sleep(500)
-        val actual=readVolume(s)
-        if(actual!=target) throw java.io.IOException("Loa trả $actual/31, khác mục tiêu $target/31")
-        return actual
+    private fun readVolume(s:BluetoothSocket)=Protocol.timedVolume(s.inputStream,s.outputStream)
+    private fun setVolume(s:BluetoothSocket,target:Int,initial:Int=readVolume(s)):Int =
+        Protocol.moveVolume(initial,target,{readVolume(s)},{packet->Protocol.volumeWrite(s.inputStream,s.outputStream,packet)},{ms->Thread.sleep(ms)})
+    private fun adjust(delta:Int) = direct("Chỉnh âm lượng") { s ->
+        val current=readVolume(s);setVolume(s,(current+delta).coerceIn(0,31),current)
     }
-    private fun adjust(delta:Int) = direct("Chỉnh âm lượng") { s -> setVolume(s,(readVolume(s)+delta).coerceIn(0,31)) }
     private fun mute() {
         val previous=lastNonzero
         direct("Đổi trạng thái tắt tiếng") { s ->
             val current=readVolume(s)
-            if(current>0) { main.post { lastNonzero=current };setVolume(s,0) } else setVolume(s,previous ?: throw java.io.IOException("Chưa có mức âm lượng để khôi phục"))
+            if(current>0) { main.post { lastNonzero=current };setVolume(s,0,current) }
+            else setVolume(s,previous ?: throw java.io.IOException("Chưa có mức âm lượng để khôi phục"),current)
         }
     }
     private fun stopScan() { val cb=scanCallback; scanCallback=null; if(cb!=null) try { scanner?.stopScan(cb) } catch(_:Exception){};scanner=null }
@@ -282,7 +280,8 @@ class MainActivity : Activity() {
                 val d=result.device
                 val n=result.scanRecord?.deviceName ?: d.name ?: ""
                 val uuids=result.scanRecord?.serviceUuids?.map { it.uuid.toString().take(8) } ?: emptyList()
-                if(n.contains("boom",true) || n.contains("ultimate ears",true) || uuids.any { it=="000061fe" || it=="0000fe9f" }) add(d,n)
+                val logitech=result.scanRecord?.getManufacturerSpecificData(0x00e0)!=null
+                if(n.contains("boom",true) || n.contains("ultimate ears",true) || logitech || uuids.any { it=="000061fe" || it=="0000fe9f" }) add(d,n)
                 else if(n.isEmpty()) add(d,"BLE không tên")
             }}
             override fun onScanFailed(code:Int){main.post{if(scanCallback===this){stopScan();dialog.setTitle("Quét thất bại ($code)")}}}
