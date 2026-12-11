@@ -34,7 +34,9 @@ internal object Protocol {
         var current=initial
         var relativeSteps=0
         while(true) {
-            val target=desired().coerceIn(0,31)
+            val requested=desired()
+            if(requested<0)return current
+            val target=requested.coerceIn(0,31)
             if(current==target)return current
             if(relativeSteps>=62)throw IOException("Vượt giới hạn điều chỉnh âm lượng")
             val expected=current+if(target>current)1 else -1
@@ -46,7 +48,9 @@ internal object Protocol {
             if(actual==expected || actual==target){current=actual;confirmed(current);continue}
             if(actual!=current)throw IOException("Âm lượng thay đổi ngoài bước dự kiến: $actual")
             if(relativeSteps!=1)throw IOException("Loa không đổi âm lượng; không gửi lặp")
-            val fallback=desired().coerceIn(0,31)
+            val requestedFallback=desired()
+            if(requestedFallback<0)return current
+            val fallback=requestedFallback.coerceIn(0,31)
             if(fallback==current)return current
             write(writeVolume(fallback));pause(200);actual=read()
             if(actual==current){write(legacyVolume(fallback));pause(200);actual=read()}

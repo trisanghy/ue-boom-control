@@ -74,6 +74,26 @@ class ProtocolTest {
         assertEquals(15,result)
         assertEquals(listOf(0,1,1),directions)
     }
+    @Test fun cancelledVolumeDoesNotWriteZero() {
+        var writes=0
+        assertEquals(18,Protocol.trackVolume(18,{-1},{18},{writes++},{}))
+        assertEquals(0,writes)
+    }
+    @Test fun cancellationAfterVerifiedStepStopsAtCurrentLevel() {
+        var target=25
+        var level=18
+        var writes=0
+        val result=Protocol.trackVolume(level,{target},{level},{writes++;level++},{},{target=-1})
+        assertEquals(19,result)
+        assertEquals(1,writes)
+    }
+    @Test fun cancellationBeforeFallbackDoesNotWriteZero() {
+        var target=25
+        var writes=0
+        val result=Protocol.trackVolume(18,{target},{target=-1;18},{writes++},{})
+        assertEquals(18,result)
+        assertEquals(1,writes)
+    }
     @Test fun macSoundPackets() {
         assertArrayEquals(byteArrayOf(2,1,0x6b),Protocol.announceBattery)
         assertArrayEquals(byteArrayOf(3,1,0x65,1),Protocol.soundSetting(true))

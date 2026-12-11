@@ -1,5 +1,5 @@
 """Build both mobile catalogs from the exact approved macOS artwork revision."""
-import io, json, pathlib, re, subprocess, sys
+import io, json, pathlib, re, subprocess, sys, hashlib
 from PIL import Image, ImageFilter, ImageOps, ImageEnhance
 root = pathlib.Path(__file__).resolve().parent.parent
 source = (root / "ue-boom-control/Sources/Main.swift").read_text()
@@ -25,6 +25,9 @@ for item in catalog:
     data = subprocess.check_output(["git","show","FETCH_HEAD:ue-boom-control/assets/approved/v1/full/"+ident+".png"],cwd=root)
     with Image.open(io.BytesIO(data)) as original:
         assert original.format == "PNG"
+        item["originalWidth"], item["originalHeight"] = original.size
+        item["originalSha256"] = hashlib.sha256(data).hexdigest()
+        item["originalBytes"] = len(data)
         image = original.convert("RGBA")
         image.thumbnail((768,768), Image.Resampling.LANCZOS)
         assert image.getchannel("A").getextrema()[0] < 255
@@ -53,6 +56,7 @@ for item in catalog:
         (dest/"image.png").write_bytes((android/(ident+suffix+".png")).read_bytes())
         (dest/"Contents.json").write_text(json.dumps({"images":[{"filename":"image.png","idiom":"universal"}],"info":{"author":"xcode","version":1}}))
 (android/"catalog.json").write_text(json.dumps(catalog,ensure_ascii=False))
+(android/"artwork-revision.txt").write_text(revision)
 swift = 'import SwiftUI\nstruct SpeakerFinish: Identifiable {\n    let id: String\n    let name: String\n    let fabric: UInt32\n    let cap: UInt32\n    var tint: Color { Color(red: Double((fabric >> 16) & 255)/255, green: Double((fabric >> 8) & 255)/255, blue: Double(fabric & 255)/255) }\n    static let all: [Self] = [\n'
 for item in catalog:
     swift += '        .init(id: '+json.dumps(item["id"])+', name: '+json.dumps(item["name"])+', fabric: 0x'+item["fabric"]+', cap: 0x'+item["cap"]+'),\n'
