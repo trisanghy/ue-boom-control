@@ -25,4 +25,28 @@ class ProtocolTest {
     @Test(expected=IllegalArgumentException::class) fun rejectsPlaceholder() { Protocol.power("02:00:00:00:00:00",true) }
     @Test(expected=java.io.IOException::class) fun rejectsTruncated() { Protocol.frame(ByteArrayInputStream(byteArrayOf(3,1))) }
     @Test(expected=IllegalArgumentException::class) fun rejectsOverVolume() { Protocol.writeVolume(32) }
+
+    @org.junit.Test fun relativeMacPacketsAndReadback() {
+        org.junit.Assert.assertArrayEquals(byteArrayOf(4,1,0xbb.toByte(),0,0),Protocol.relativeVolume(true))
+        org.junit.Assert.assertArrayEquals(byteArrayOf(4,1,0xbb.toByte(),0,1),Protocol.relativeVolume(false))
+        var level=16
+        val writes=mutableListOf<ByteArray>()
+        val result=Protocol.moveVolume(level,19,{level},{p->writes.add(p);level+=if(p[4]==0.toByte())1 else -1},{})
+        org.junit.Assert.assertEquals(19,result)
+        org.junit.Assert.assertEquals(3,writes.size)
+    }
+    @org.junit.Test fun staleReadDoesNotRepeatRelativeWrite() {
+        val readings=java.util.ArrayDeque(listOf(16,17))
+        var writes=0
+        val result=Protocol.moveVolume(16,17,{readings.removeFirst()},{writes++},{})
+        org.junit.Assert.assertEquals(17,result)
+        org.junit.Assert.assertEquals(1,writes)
+    }
+    @org.junit.Test fun absoluteFallbackOnlyAfterUnchangedReadbacks() {
+        val readings=java.util.ArrayDeque(listOf(16,16,16,19))
+        val opcodes=mutableListOf<Int>()
+        val result=Protocol.moveVolume(16,19,{readings.removeFirst()},{opcodes.add(it[2].toInt() and 255)},{})
+        org.junit.Assert.assertEquals(19,result)
+        org.junit.Assert.assertEquals(listOf(0xbb,0x8d),opcodes)
+    }
 }
