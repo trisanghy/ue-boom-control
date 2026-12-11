@@ -52,20 +52,38 @@ jobs:
           /tmp/boom-art-venv/bin/python mobile/prepare-artwork.py
       - name: Compile and test Android before signing
         run: gradle --no-daemon :app:testDebugUnitTest :app:compileDebugKotlin
-      - name: Restore permanent Android test signing key
+      - name: Restore disposable test signing key
+        id: test-key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/boom-ci-test.keystore
+          key: boom-android-test-signing-v1
+      - name: Configure Android signing
         env:
           BOOM_ANDROID_KEYSTORE_BASE64: ${{ secrets.BOOM_ANDROID_KEYSTORE_BASE64 }}
         run: |
           set -eu
-          if [ -z "$BOOM_ANDROID_KEYSTORE_BASE64" ]; then
-            echo "::error::Missing BOOM_ANDROID_KEYSTORE_BASE64 repository secret. Refusing to create an incompatible random APK signing key."
-            exit 1
-          fi
           umask 077
           mkdir -p "$HOME/.android"
-          printf '%s' "$BOOM_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+          if [ -n "$BOOM_ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$BOOM_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+            echo "Signing mode: repository secret"
+          else
+            echo "::warning::Using disposable CI test key, not a production signing key. Cache eviction may require uninstall."
+            if [ ! -s "$HOME/.android/boom-ci-test.keystore" ]; then
+              keytool -genkeypair -keystore "$HOME/.android/boom-ci-test.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" -storetype JKS
+            fi
+            cp "$HOME/.android/boom-ci-test.keystore" "$HOME/.android/debug.keystore"
+          fi
           keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
           keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/boom-cert.sha256"
+      - name: Save disposable test signing key
+        if: steps.test-key.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ~/.android/boom-ci-test.keystore
+          key: boom-android-test-signing-v1
       - name: Build signed Android APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify and package APK
@@ -110,7 +128,7 @@ jobs:
           path: dist/screenshots/android/
           if-no-files-found: error
   ios:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform != 'android'
+    if: github.event_name == 'push' || inputs.platform != 'android'
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
@@ -144,13 +162,13 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' package/Payload/UEBoom.app/Info.plist
           test -s package/Payload/UEBoom.app/UEBoom
           lipo package/Payload/UEBoom.app/UEBoom -verify_arch arm64
-          (cd package && zip -qry ../../../dist/ios/BOOM-Control-0.2.1-unsigned.ipa Payload)
+          (cd package && zip -qry ../../../dist/ios/BOOM-Control-0.2.2-unsigned.ipa Payload)
           cd ../../dist/ios
-          unzip -t BOOM-Control-0.2.1-unsigned.ipa
+          unzip -t BOOM-Control-0.2.2-unsigned.ipa
           shasum -a 256 *.ipa > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: BOOM-Control-iOS-0.2.1-unsigned
+          name: BOOM-Control-iOS-0.2.2-unsigned
           path: dist/ios/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
