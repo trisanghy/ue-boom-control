@@ -49,9 +49,9 @@ class MainActivity : Activity() {
         (Color.green(a)*(1-f)+Color.green(b)*f).roundToInt(),
         (Color.blue(a)*(1-f)+Color.blue(b)*f).roundToInt())
     private val accent get()=mix(finish.fabric,Color.WHITE,0.56f)
-    private val base get()=mix(finish.fabric,0xff080b12.toInt(),0.88f)
-    private val surface get()=mix(finish.fabric,0xff171923.toInt(),0.94f)
-    private val controlColor get()=mix(finish.fabric,0xff272a35.toInt(),0.90f)
+    private val base get()=0xff101116.toInt()
+    private val surface get()=0xff1b1d25.toInt()
+    private val controlColor get()=0xff292c36.toInt()
     private fun speakerBitmap(id:String,thumb:Boolean=false):Bitmap? {
         val suffix=if(thumb) "-thumb" else ""
         return assets.open("speakers/"+id+suffix+".png").use { BitmapFactory.decodeStream(it) }
@@ -144,24 +144,24 @@ class MainActivity : Activity() {
     private fun render() {
         window.statusBarColor=base
         soundButtons.clear()
-        val scroll=ScrollView(this).apply { isFillViewport=true; background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(base,mix(base,0xff101e24.toInt(),0.65f),0xff080e12.toInt())) }
-        val body=column().apply { setPadding(dp(16),dp(8),dp(16),dp(24)) }
+        val scroll=ScrollView(this).apply { isFillViewport=true; isVerticalScrollBarEnabled=false;setBackgroundColor(base) }
+        val body=column().apply { setPadding(dp(20),dp(10),dp(20),dp(24)) }
         scroll.addView(body)
         val header=row(); val heading=column()
-        heading.addView(label("BOOM",27f,bold=true).apply {letterSpacing=-0.04f})
-        heading.addView(label("CONTROL",9f,accent,true).apply { letterSpacing=0.23f })
+        heading.addView(label("BOOM.",29f,bold=true).apply {letterSpacing=-0.05f})
+        heading.addView(label("ULTIMATE EARS",9f,0xffa5a9b7.toInt(),true).apply { letterSpacing=0.17f })
         header.addWeight(heading)
         header.addView(button("⚙",false){ settings() }.apply { contentDescription="Cài đặt" },LinearLayout.LayoutParams(dp(44),dp(44)))
         body.addBlock(header,0)
-        val hero=card()
+        val hero=column().apply { background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(mix(finish.fabric,base,0.72f),surface,base)).apply{cornerRadius=dp(28).toFloat();setStroke(dp(1),0xff353945.toInt())};setPadding(dp(16),dp(16),dp(16),dp(15)) }
         val info=row()
-        status=label("",13f,accent,true); info.addWeight(status)
-        pin=label("PIN —",13f,0xffc9dfdf.toInt(),true).apply { setOnClickListener { readBattery() }; contentDescription="Đọc lại pin" }
+        status=label("",11f,accent,true); info.addWeight(status)
+        pin=label("PIN —",12f,0xffc9dfdf.toInt(),true).apply {setPadding(dp(10),dp(6),dp(10),dp(6));background=bg(0xff2b303b.toInt(),12);setOnClickListener { readBattery() }; contentDescription="Đọc lại pin" }
         info.addView(pin); hero.addBlock(info,0)
-        title=label("BOOM 3",22f,bold=true).apply { gravity=Gravity.CENTER }
+        title=label("BOOM 3",24f,bold=true).apply { gravity=Gravity.CENTER;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END }
         hero.addBlock(title,7)
         val art=FrameLayout(this).apply {
-            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(mix(finish.fabric,surface,0.60f),surface)).apply{cornerRadius=dp(18).toFloat()}
+            background=GradientDrawable().apply {shape=GradientDrawable.RECTANGLE;cornerRadius=dp(24).toFloat();gradientType=GradientDrawable.RADIAL_GRADIENT;gradientRadius=dp(170).toFloat();setColors(intArrayOf(mix(finish.fabric,surface,0.48f),Color.TRANSPARENT))}
         }
         speakerArt=ImageView(this).apply {
             setImageBitmap(speakerBitmap(finish.id));scaleType=ImageView.ScaleType.FIT_CENTER
@@ -173,19 +173,19 @@ class MainActivity : Activity() {
         artMinus=View(this).apply{contentDescription="Giảm âm lượng trên loa";isClickable=true;setOnClickListener{pulseSpeaker();adjust(-1)}}
         art.addView(artPlus,FrameLayout.LayoutParams(1,1));art.addView(artMinus,FrameLayout.LayoutParams(1,1))
         art.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->layoutHotspots(art)}
-        val artHeight=if(prefs.getBoolean("largeSpeaker",true)) 280 else 190
+        val artHeight=if(prefs.getBoolean("largeSpeaker",true)) 275 else 205
         hero.addView(art,LinearLayout.LayoutParams(-1,dp(artHeight)).apply{topMargin=dp(9)})
-        hero.addBlock(label("Chạm loa để điều khiển",10f,0xffa6afc3.toInt()).apply{gravity=Gravity.CENTER},3)
-        hero.addBlock(label(finish.name+"  ·  Đổi màu",12f,accent,true).apply { gravity=Gravity.CENTER;minHeight=dp(32);setOnClickListener{appearance()};contentDescription="Đổi giao diện loa" },0)
+        hero.addBlock(label(finish.name.uppercase()+"  ·  ĐỔI MÀU",10f,accent,true).apply { gravity=Gravity.CENTER;letterSpacing=0.11f;minHeight=dp(36);setOnClickListener{appearance()};contentDescription="Đổi giao diện loa" },0)
         val actions=row()
-        powerButton=button("Bật loa",true){requestPower(true)};actions.addWeight(powerButton)
-        val offButton=button("Tắt loa"){requestPower(false)};actions.addWeight(offButton,6)
-        selectButton=button("Chọn loa"){choose()};actions.addWeight(selectButton,6)
-        hero.addBlock(actions,5);body.addBlock(hero,10)
+        powerButton=button("⏻  Bật loa",true){requestPower(true)};actions.addWeight(powerButton)
+        val offButton=button("Tắt loa"){requestPower(false)};actions.addWeight(offButton,8)
+        selectButton=button("Đổi loa"){choose()};actions.addWeight(selectButton,8)
+        hero.addBlock(actions,4)
         installHold(artPlus,1);installHold(artMinus,-1)
-        val controls=card()
-        val volHead=row(); volHead.addWeight(label("Âm lượng loa",16f,bold=true))
-        volumeLabel=label("—",26f,accent,true); volHead.addView(volumeLabel)
+        val controls=column().apply{setPadding(0,dp(15),0,0)}
+        val line=View(this).apply{setBackgroundColor(0xff353945.toInt())};hero.addView(line,LinearLayout.LayoutParams(-1,dp(1)).apply{topMargin=dp(15)})
+        val volHead=row(); volHead.addWeight(label("ÂM LƯỢNG LOA",10f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f})
+        volumeLabel=label("—",29f,Color.WHITE,true); volHead.addView(volumeLabel)
         controls.addBlock(volHead,0)
         volumeSlider=SeekBar(this).apply {
             max=31; progressTintList=ColorStateList.valueOf(accent); thumbTintList=ColorStateList.valueOf(accent)
@@ -197,13 +197,13 @@ class MainActivity : Activity() {
             })
         }; controls.addBlock(volumeSlider,8)
         val volButtons=row()
-        minusButton=button("−"){ adjust(-1) }; volButtons.addWeight(minusButton)
-        muteButton=button("Tắt tiếng"){ mute() }; volButtons.addWeight(muteButton,8)
-        plusButton=button("+"){ adjust(1) }; volButtons.addWeight(plusButton,8)
+        minusButton=button("−"){ adjust(-1) }.apply{textSize=24f};volButtons.addView(minusButton,LinearLayout.LayoutParams(dp(54),dp(46)))
+        muteButton=button("Tắt tiếng"){ mute() };volButtons.addWeight(muteButton,8)
+        plusButton=button("+"){ adjust(1) }.apply{textSize=23f};volButtons.addView(plusButton,LinearLayout.LayoutParams(dp(54),dp(46)).apply{leftMargin=dp(8)})
         installHold(minusButton,-1);installHold(plusButton,1)
         controls.addBlock(volButtons,4)
         refreshButton=button("↻  Đồng bộ"){ direct("Đọc âm lượng"){ s -> readVolume(s) } }
-        controls.addBlock(refreshButton,4); body.addBlock(controls,8)
+        refreshButton.setTextColor(accent);refreshButton.background=bg(Color.TRANSPARENT,12);controls.addBlock(refreshButton,2);hero.addBlock(controls,0);body.addBlock(hero,12)
         val phone=card(); phone.addBlock(label("Âm lượng điện thoại",15f,bold=true),0)
         phone.addBlock(label("Đầu ra phát nhạc",11f,0xffa6afc3.toInt()),2)
         val mediaSlider=SeekBar(this).apply {
@@ -215,8 +215,8 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(s: SeekBar) {}
                 override fun onProgressChanged(s: SeekBar,p: Int,user: Boolean) { if(user) try { audio.setStreamVolume(AudioManager.STREAM_MUSIC,p,0); note("Âm lượng hệ thống: $p/${s.max}") } catch(e: Exception) { note("Android không cho đổi âm lượng: ${e.message ?: "lỗi hệ thống"}") } }
             })
-        }; systemVolumeSlider=mediaSlider;phone.addBlock(mediaSlider,6); body.addBlock(phone)
-        val extras=card();extras.addBlock(label("Chức năng loa",16f,bold=true),0)
+        }; systemVolumeSlider=mediaSlider;phone.addBlock(mediaSlider,6); body.addBlock(phone,10)
+        val extras=card();extras.addBlock(label("TIỆN ÍCH LOA",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val batteryRow=row()
         val readPin=button("Đọc % pin"){readBattery()};batteryRow.addWeight(readPin)
         val speak=button("Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)};batteryRow.addWeight(speak,8);soundButtons.add(speak)
@@ -228,7 +228,7 @@ class MainActivity : Activity() {
         val test=button("Thử âm báo loa"){speakerCommand("Thử âm báo",Protocol.testSound)};extras.addBlock(test,6);soundButtons.add(test)
         soundStatus=label("",11f,0xffa6afc3.toInt());extras.addBlock(soundStatus,6)
         body.addBlock(extras)
-        val media=card();media.addBlock(label("Điều khiển nhạc",16f,bold=true),0)
+        val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button("Trước"){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)});keys.addWeight(button("Phát / Dừng"){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)},6);keys.addWeight(button("Tiếp"){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
         body.addBlock(label("0.2.8  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
