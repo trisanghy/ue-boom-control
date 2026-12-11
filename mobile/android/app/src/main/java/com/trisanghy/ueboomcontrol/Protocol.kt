@@ -18,37 +18,41 @@ internal object Protocol {
     }
     // The current macOS implementation uses 0xBB first. Each write is
     // followed by readback; a stale read is never a reason to repeat a step.
+    val announceBattery get() = byteArrayOf(2,1,0x6b)
+    val testSound get() = byteArrayOf(4,1,0x6c,0x60,0xc0.toByte())
+    fun soundSetting(enabled:Boolean) = byteArrayOf(3,1,0x65,if(enabled) 1 else 0)
     fun moveVolume(initial: Int, target: Int, read: () -> Int,
-                   write: (ByteArray) -> Unit, pause: (Long) -> Unit): Int {
-        require(initial in 0..31 && target in 0..31)
+                   write: (ByteArray) -> Unit, pause: (Long) -> Unit): Int =
+        trackVolume(initial,{target},read,write,pause)
+
+    // Retarget a live session after each verified step. Never replay an
+    // unconfirmed write just because a new slider position arrived.
+    fun trackVolume(initial:Int, desired:()->Int, read:()->Int,
+                    write:(ByteArray)->Unit,pause:(Long)->Unit,
+                    confirmed:(Int)->Unit = {}):Int {
+        require(initial in 0..31)
         var current=initial
         var relativeSteps=0
-        var absoluteTried=false
-        var legacyTried=false
-        while(current!=target) {
-            if(relativeSteps>=62) throw IOException("Vượt giới hạn điều chỉnh âm lượng")
-            val expected=current+if(target>current) 1 else -1
-            write(relativeVolume(target>current))
-            relativeSteps++
+        while(true) {
+            val target=desired().coerceIn(0,31)
+            if(current==target)return current
+            if(relativeSteps>=62)throw IOException("Vượt giới hạn điều chỉnh âm lượng")
+            val expected=current+if(target>current)1 else -1
+            write(relativeVolume(target>current));relativeSteps++
             pause(15)
             var actual=read()
-            if(actual==current) { pause(150);actual=read() }
-            if(actual==current) { pause(350);actual=read() }
-            if(actual==target) return actual
-            if(actual==expected) { current=actual;continue }
-            if(actual!=current) throw IOException("Âm lượng thay đổi ngoài bước dự kiến: $actual")
-            if(relativeSteps!=1 || absoluteTried) throw IOException("Loa không đổi âm lượng; không gửi lặp")
-            absoluteTried=true
-            write(writeVolume(target));pause(200);actual=read()
-            if(actual==target) return actual
-            if(actual==current && !legacyTried) {
-                legacyTried=true
-                write(legacyVolume(target));pause(200);actual=read()
-            }
-            if(actual==target) return actual
-            throw IOException("Chưa xác nhận mức âm lượng: $actual/$target")
+            if(actual==current){pause(150);actual=read()}
+            if(actual==current){pause(350);actual=read()}
+            if(actual==expected || actual==target){current=actual;confirmed(current);continue}
+            if(actual!=current)throw IOException("Âm lượng thay đổi ngoài bước dự kiến: $actual")
+            if(relativeSteps!=1)throw IOException("Loa không đổi âm lượng; không gửi lặp")
+            val fallback=desired().coerceIn(0,31)
+            if(fallback==current)return current
+            write(writeVolume(fallback));pause(200);actual=read()
+            if(actual==current){write(legacyVolume(fallback));pause(200);actual=read()}
+            if(actual!=fallback)throw IOException("Chưa xác nhận mức âm lượng: $actual/$fallback")
+            current=actual;confirmed(current)
         }
-        return current
     }
     // Socket streams are polled with a bounded per-response deadline so
     // a missing ACK can be followed by a read, rather than a duplicate write.
