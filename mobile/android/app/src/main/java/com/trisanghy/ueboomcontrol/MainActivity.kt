@@ -196,7 +196,7 @@ class MainActivity : Activity() {
         main.removeCallbacks(wakeUiPoll)
         if(foreground && wakeLoading())main.postDelayed(wakeUiPoll,350)
     }
-    private fun powerReady()=activePower==null && queuedPower==null && scanDialog==null && !hostDialogOpen && !waitingForWake() && SystemClock.elapsedRealtime()>=powerCooldownUntil
+    private fun powerReady()=activePower==null && queuedPower==null && scanDialog==null && !waitingForWake() && SystemClock.elapsedRealtime()>=powerCooldownUntil
     private fun expirePowerEvidence(){
         val now=SystemClock.elapsedRealtime()
         if(wakeRequestedAt!=0L){
@@ -453,6 +453,7 @@ class MainActivity : Activity() {
     private fun card() = column().apply { background=GradientDrawable().apply { setColor(0x14ffffff); cornerRadius=dp(12).toFloat();setStroke(dp(1),0x15ffffff) }; setPadding(dp(15),dp(13),dp(15),dp(13)) }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        prefs.edit().remove("manualPowerHost").remove("host").apply()
         finishId=prefs.getString("speakerFinishID","tropical") ?: "tropical"
         window.statusBarColor=base; window.navigationBarColor=0xff0a1418.toInt()
         volumeControlStream=AudioManager.STREAM_MUSIC
@@ -561,7 +562,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"},6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.3.13  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.3.14  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         setContentView(backdropRoot); sync()
     }
 
@@ -1049,7 +1050,7 @@ class MainActivity : Activity() {
         if(desiredVolume.get()>=0)startLiveVolume()
     }
     private fun autoBattery(){
-        if(activePower!=null || waitingForWake() || hostDialogOpen || !foreground || !prefs.getBoolean("autoBattery",true) || classic==null || powerRequestedOff || busy || gattBusy || queuedPower!=null || scanCallback!=null || scanDialog!=null || desiredVolume.get()>=0)return
+        if(activePower!=null || waitingForWake() || !foreground || !prefs.getBoolean("autoBattery",true) || classic==null || powerRequestedOff || busy || gattBusy || queuedPower!=null || scanCallback!=null || scanDialog!=null || desiredVolume.get()>=0)return
         val now=SystemClock.elapsedRealtime()
         if((lastBatteryAttempt!=0L && now-lastBatteryAttempt<60000) || (pinUpdated!=0L && now-pinUpdated<60000))return
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return
@@ -1070,7 +1071,7 @@ class MainActivity : Activity() {
         if(micState!=0)stopMic()
         withPermission {
             val verified=linkedBle()
-            if(verified!=null && (!prefs.getBoolean("manualPowerHost",false) || hostAddress()!=null)){
+            if(verified!=null){
                 connectBle(verified,BleTask.OFF,identityConfirmed=true)
             }else if(routedToSpeaker() || freshVolumeEvidence()){
                 activePower=false;sync()
@@ -1290,54 +1291,16 @@ class MainActivity : Activity() {
         if(classic==null){choose();return}
         showChoices("Nguồn loa",choices=listOf(Choice("Bật loa"){requestPower(true)},Choice("Tắt loa"){requestPower(false)}))
     }
-    private fun validHost(value:String?):String? {
-        val v=value?.trim()?.uppercase() ?: return null
-        if(runCatching{Protocol.power(v,true)}.isFailure)return null
-        val normalized=v.replace(":","").replace("-","")
-        if(listOfNotNull(classic?.address,bleDevice?.address,linkedBle()?.address,batteryLinkedBle()?.address).any{normalized.equals(it.replace(":",""),true)})return null
-        return v
-    }
-    private fun hostAddress():String? {
-        val auto=validHost(runCatching{adapter?.address}.getOrNull())
-        if(auto!=null){prefs.edit().putString("host",auto).apply();return auto}
-        return validHost(prefs.getString("host",null))
-    }
-    private var hostDialogOpen=false
-    private fun promptWakeHost(){
-        if(hostDialogOpen)return
-        hostDialogOpen=true
-        val box=column().apply{setPadding(dp(20),dp(10),dp(20),dp(8))}
-        box.addBlock(label("Đã xác minh BLE. Bật nguồn cần MAC Bluetooth của thiết bị đã ghép đôi với loa.",14f),0)
-        val input=EditText(this).apply{setSingleLine();hint="AA:BB:CC:DD:EE:FF";setText(hostAddress() ?: "")}
-        box.addBlock(input,8)
-        val actions=row()
-        actions.addWeight(button("Dán MAC"){val clip=getSystemService(android.content.ClipboardManager::class.java).primaryClip;clip?.getItemAt(0)?.coerceToText(this)?.let{input.setText(it)}})
-        actions.addWeight(button("Thông tin máy"){startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))},6)
-        box.addBlock(actions,4)
-        box.addBlock(label("Không dùng MAC của loa hoặc Wi-Fi. Nếu dùng MAC máy tính đã ghép đôi, loa có thể kết nối lại máy đó.",12f,0xffb6c7ca.toInt()))
-        val dialog=AlertDialog.Builder(this).setTitle("Thiết lập bật loa một lần").setView(box).setNegativeButton("Hủy",null).setPositiveButton("Lưu và bật",null).create()
-        showThemedDialog(dialog){hostDialogOpen=false}
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
-            val value=validHost(input.text.toString())
-            if(value==null){input.error="Cần MAC Bluetooth host hợp lệ";return@setOnClickListener}
-            prefs.edit().putString("host",value).apply();dialog.dismiss();requestPower(true)
-        }
-    }
     private fun wake() = withPermission {
         if(classic==null){chooseClassic();return@withPermission}
-        if(prefs.getBoolean("manualPowerHost",false) && hostAddress()==null) {
-            bleTrace("WAKE manual host missing")
-            promptWakeHost();return@withPermission
-        }
         val d=linkedBle() ?: batteryLinkedBle() ?: classic
-        bleTrace("WAKE: using saved/paired BLE; mode="+(if(prefs.getBoolean("manualPowerHost",false))"manual host" else "automatic host"))
+        bleTrace("WAKE: automatic host; saved/paired BLE")
         if(d!=null)connectBle(d,BleTask.WAKE)else scan(true)
     }
     private fun sendPower(on:Boolean){
         val g=gatt ?: return; val c=power ?: return
         if(gattBusy || busy)return
-        val manual=prefs.getBoolean("manualPowerHost",false)
-        val payload=try{if(manual)Protocol.power(hostAddress() ?: "",on)else Protocol.automaticPower(on)}catch(_:Exception){finishBle("Chế độ MAC thủ công cần địa chỉ host hợp lệ.");return}
+        val payload=Protocol.automaticPower(on)
         try {
             c.writeType=if(c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE!=0) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             bleTrace("GATT power write: "+(if(on)"WAKE" else "OFF")+" / 7 bytes / type="+c.writeType)
@@ -1346,48 +1309,85 @@ class MainActivity : Activity() {
             if(c.writeType==BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)main.postDelayed({if(gatt===g && gattBusy){recordPowerSent(on);finishBle("Đã gửi BLE không phản hồi; nguồn chưa xác nhận.")}},1500) else gattTimeout(g)
         }catch(e:Exception){finishBle("Lỗi gửi nguồn BLE: ${e.message}")}
     }
+    private fun settingsSection(box:LinearLayout,heading:String):LinearLayout{
+        box.addBlock(label(heading.uppercase(),11f,accent,true).apply{letterSpacing=0.09f},14)
+        return column().apply{
+            setPadding(dp(10),dp(5),dp(10),dp(5))
+            background=GradientDrawable().apply{cornerRadius=dp(18).toFloat();setColor(0x10ffffff);setStroke(dp(1),0x18ffffff)}
+            box.addBlock(this,6)
+        }
+    }
+    private fun settingAction(section:LinearLayout,title:String,subtitle:String="",description:String=title,action:()->Unit):View{
+        val v=choiceRow(Choice(title,subtitle){action()}).apply{contentDescription=description}
+        section.addBlock(v,5);return v
+    }
+    private fun settingToggle(section:LinearLayout,title:String,key:String,default:Boolean,subtitle:String="",changed:(Boolean)->Unit={}){
+        val line=row().apply{setPadding(dp(12),dp(7),dp(10),dp(7));minimumHeight=dp(52);background=bg(0x15ffffff,14)}
+        val words=column()
+        words.addBlock(label(title,14f,Color.WHITE,true),0)
+        if(subtitle.isNotEmpty())words.addBlock(label(subtitle,11f,0xffb6c7ca.toInt()),3)
+        line.addWeight(words)
+        val sw=Switch(this).apply{
+            isChecked=prefs.getBoolean(key,default);contentDescription=title
+            thumbTintList=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(accent,0xffb8c1c4.toInt()))
+            trackTintList=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(translucent(accent,0.55f),0x44ffffff))
+            setOnCheckedChangeListener{v,checked->prefs.edit().putBoolean(key,checked).apply();tapHaptic(v);changed(checked)}
+        }
+        line.addView(sw);line.setOnClickListener{sw.isChecked=!sw.isChecked}
+        section.addBlock(line,5)
+    }
+    private fun openProjectLink(url:String){
+        runCatching{startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)))}.onFailure{feedback("Không mở được liên kết.")}
+    }
     private fun settings(){
-        val box=column().apply{setPadding(dp(20),dp(10),dp(20),0)}
+        val box=column().apply{setPadding(dp(14),0,dp(14),dp(14))}
         val scroll=ScrollView(this).apply{addView(box);isVerticalScrollBarEnabled=false}
-        box.addBlock(button("Chọn loa"){choose()},0)
-        box.addBlock(label("Loa: "+(classic?.name ?: "Chưa chọn"),12f,0xffb6c7ca.toInt()),4)
-        box.addBlock(label("Giao diện loa",16f,bold=true),0)
-        box.addBlock(button("20 mẫu • "+finish.name){appearance()}.apply{contentDescription="Đổi giao diện loa"})
-        box.addBlock(label("Ảnh gốc: "+originalArtwork.description(finish.id),12f,0xffb6c7ca.toInt()),2)
-        box.addBlock(button("Tải lại ảnh gốc"){originalArtwork.retry(finish.id);requestOriginalArtwork();feedback("Đang tải ảnh gốc…")},4)
-        box.addBlock(label("Kích thước ảnh loa",14f,bold=true),4)
-        val sizeRow=row();val sizeButtons=mutableListOf<Button>()
-        for(percent in sizeOptions){val b=button("$percent%"){prefs.edit().putInt("speakerImagePercent",percent).apply();sizeButtons.forEachIndexed{i,item->item.setTextColor(if(sizeOptions[i]==percent)accent else Color.WHITE)};render()}.apply{textSize=11f;setPadding(0,0,0,0);setTextColor(if(speakerPercent==percent)accent else Color.WHITE)};sizeButtons.add(b);sizeRow.addWeight(b,if(sizeButtons.size==1)0 else 4)}
-        box.addBlock(sizeRow,4)
-        box.addBlock(label("100–170% • Giữ tỷ lệ ảnh, áp dụng ngay.",11f,0xffb6c7ca.toInt()),2)
-        box.addBlock(Switch(this).apply{text="Full màn hoàn toàn (ẩn thanh trạng thái và điều hướng)";isChecked=prefs.getBoolean("hideSystemBars",false);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("hideSystemBars",checked).apply();applyFullscreen()}})
-        box.addBlock(Switch(this).apply{text="Hiện % bên trong biểu tượng pin";isChecked=prefs.getBoolean("batteryPercentInside",true);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("batteryPercentInside",checked).apply();sync()}})
-        box.addBlock(Switch(this).apply{text="Rung khi ấn";isChecked=prefs.getBoolean("tapHaptic",true);setOnCheckedChangeListener{v,checked->prefs.edit().putBoolean("tapHaptic",checked).apply();if(checked)tapHaptic(v)}})
-        box.addBlock(Switch(this).apply{text="Tự cập nhật pin BLE";isChecked=prefs.getBoolean("autoBattery",true);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("autoBattery",checked).apply()}})
-        box.addBlock(Switch(this).apply{text="Gửi âm lượng trong lúc kéo";isChecked=prefs.getBoolean("liveSlider",true);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("liveSlider",checked).apply()}})
-        box.addBlock(button("Chẩn đoán BLE"){showThemedDialog(AlertDialog.Builder(this).setTitle("Nhật ký BLE").setMessage(bleLog.joinToString("\n").ifEmpty{"Chưa có dữ liệu"}).setPositiveButton("Sao chép"){_,_->getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("BLE",bleLog.joinToString("\n")))}.setNegativeButton("Đóng",null).create())})
-        val advanced=column()
-        val manual=prefs.getBoolean("manualPowerHost",false)
-        box.addBlock(Switch(this).apply{text="Thiết lập MAC thủ công (nâng cao)";isChecked=manual;setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("manualPowerHost",checked).apply();advanced.visibility=if(checked)View.VISIBLE else View.GONE}})
-        advanced.visibility=if(manual)View.VISIBLE else View.GONE
-        advanced.addBlock(label("MAC Bluetooth thiết bị chủ",14f))
-        val host=EditText(this).apply{setSingleLine();hint="AA:BB:CC:DD:EE:FF";setText(hostAddress() ?: "")}
-        advanced.addBlock(host,4)
-        val hostActions=row();hostActions.addWeight(button("Tự điền"){withPermission{val value=hostAddress();if(value!=null){host.setText(value);feedback("Đã điền địa chỉ Bluetooth")}else feedback("Android không cho đọc MAC; hãy sao chép từ thông tin thiết bị.")}})
-        hostActions.addWeight(button("Dán"){val clip=getSystemService(android.content.ClipboardManager::class.java).primaryClip;val value=validHost(clip?.getItemAt(0)?.coerceToText(this)?.toString());if(value!=null)host.setText(value)else feedback("Clipboard chưa có MAC Bluetooth hợp lệ")},6)
-        advanced.addBlock(hostActions,4)
-        advanced.addBlock(button("Mở thông tin điện thoại"){startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))},4)
-        advanced.addBlock(label("Không dùng MAC của loa hoặc Wi-Fi.",12f,0xffb6c7ca.toInt()))
-        box.addBlock(advanced,0)
-        box.addBlock(button("Đồng bộ âm lượng"){direct("Đọc âm lượng"){readVolume(it)}})
-        box.addBlock(button("Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)})
-        val sound=row();sound.addWeight(button("Bật âm báo"){speakerCommand("Bật âm báo",Protocol.soundSetting(true),Protocol.testSound,true)});sound.addWeight(button("Tắt âm báo"){speakerCommand("Tắt âm báo",Protocol.soundSetting(false),setting=false)},6);box.addBlock(sound)
-        box.addBlock(button("Thử âm báo loa"){speakerCommand("Thử âm báo",Protocol.testSound)})
-        box.addBlock(button("Quyền đọc bài hát"){openMediaAccess()});box.addBlock(button("Thông tin ứng dụng BOOM Control"){openOwnAppInfo()})
-        box.addBlock(label("Âm lượng điện thoại",14f,bold=true))
-        box.addBlock(SeekBar(this).apply{max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);progress=audio.getStreamVolume(AudioManager.STREAM_MUSIC);setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onStartTrackingTouch(s:SeekBar){};override fun onStopTrackingTouch(s:SeekBar){};override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){if(user)runCatching{audio.setStreamVolume(AudioManager.STREAM_MUSIC,p,0)}}})})
-        box.addBlock(label(lastDetail,11f,0xffb6c7ca.toInt()))
-        val dialog=AlertDialog.Builder(this).setTitle("Cài đặt").setView(scroll).setPositiveButton("Lưu"){_,_->val value=validHost(host.text.toString());if(value!=null)prefs.edit().putString("host",value).apply() else if(host.text.isBlank())prefs.edit().remove("host").apply() else feedback("MAC không hợp lệ; chưa lưu")}.setNegativeButton("Đóng",null).create()
+        val connection=settingsSection(box,"Kết nối")
+        settingAction(connection,"Chọn loa",classic?.name ?: "Chưa chọn loa"){choose()}
+        connection.addBlock(label("Tự nhận diện nguồn, pin và loa đã lưu.",11f,0xffb6c7ca.toInt()),6)
+        val display=settingsSection(box,"Giao diện loa")
+        settingAction(display,"Mẫu loa",finish.name,"Đổi giao diện loa"){appearance()}
+        settingAction(display,"Kích thước hình loa","$speakerPercent%"){
+            showChoices("Kích thước hình loa","Giữ nguyên tỷ lệ ảnh, tự lưu lựa chọn.",sizeOptions.map{percent->Choice("$percent%",selected=percent==speakerPercent){prefs.edit().putInt("speakerImagePercent",percent).apply();render()}})
+        }
+        settingAction(display,"Ảnh gốc",originalArtwork.description(finish.id)){originalArtwork.retry(finish.id);requestOriginalArtwork();feedback("Đang tải ảnh gốc…")}
+        settingToggle(display,"Full màn hoàn toàn","hideSystemBars",false,"Ẩn thanh trạng thái và điều hướng"){applyFullscreen()}
+        settingToggle(display,"% pin trong biểu tượng","batteryPercentInside",true){sync()}
+        settingToggle(display,"Rung khi ấn","tapHaptic",true)
+        val speaker=settingsSection(box,"Điều khiển loa")
+        settingToggle(speaker,"Tự cập nhật pin","autoBattery",true)
+        settingToggle(speaker,"Chỉnh âm lượng trực tiếp","liveSlider",true,"Cập nhật ngay trong lúc kéo")
+        settingAction(speaker,"Đồng bộ âm lượng","Đọc lại mức âm lượng thực tế"){direct("Đọc âm lượng"){readVolume(it)}}
+        settingAction(speaker,"Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)}
+        settingAction(speaker,"Âm báo loa",when(soundRequest){true->"Đã gửi bật";false->"Đã gửi tắt";null->"Chưa xác định"}){
+            showChoices("Âm báo loa",choices=listOf(Choice("Bật âm báo",selected=soundRequest==true){speakerCommand("Bật âm báo",Protocol.soundSetting(true),Protocol.testSound,true)},Choice("Tắt âm báo",selected=soundRequest==false){speakerCommand("Tắt âm báo",Protocol.soundSetting(false),setting=false)},Choice("Thử âm báo"){speakerCommand("Thử âm báo loa",Protocol.testSound)}))
+        }
+        val media=settingsSection(box,"Âm thanh và nhạc")
+        settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
+        settingAction(media,"Thông tin ứng dụng","Quản lý quyền Android"){openOwnAppInfo()}
+        media.addBlock(label("Âm lượng điện thoại",13f,Color.WHITE,true),10)
+        val slider=SeekBar(this).apply{
+            max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);progress=audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                override fun onStartTrackingTouch(s:SeekBar){tapHaptic(s)}
+                override fun onStopTrackingTouch(s:SeekBar){}
+                override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){if(user)runCatching{audio.setStreamVolume(AudioManager.STREAM_MUSIC,p,0)}}
+            })
+        }
+        thickenSeek(slider);media.addBlock(slider,0)
+        val credits=settingsSection(box,"Giới thiệu")
+        credits.addBlock(label("BOOM Control  •  0.3.14",16f,Color.WHITE,true),6)
+        credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
+        credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
+        settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
+        settingAction(credits,"GitHub","Mã nguồn dự án"){openProjectLink("https://github.com/trisanghy/ue-boom-control")}
+        settingAction(credits,"Đóng góp / Pull request","Góp ý và phát triển dự án"){openProjectLink("https://github.com/trisanghy/ue-boom-control/pulls")}
+        settingAction(credits,"Chia sẻ ứng dụng","Giới thiệu BOOM Control"){
+            val intent=Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,"BOOM Control — https://github.com/trisanghy/ue-boom-control")}
+            startActivity(Intent.createChooser(intent,"Chia sẻ BOOM Control"))
+        }
+        credits.addBlock(label(lastDetail,11f,0xffb6c7ca.toInt()),8)
+        val dialog=AlertDialog.Builder(this).setTitle("Cài đặt").setView(scroll).setPositiveButton("Xong",null).create()
         showThemedDialog(dialog)
     }
     private val themedDialogs=mutableSetOf<AlertDialog>()
