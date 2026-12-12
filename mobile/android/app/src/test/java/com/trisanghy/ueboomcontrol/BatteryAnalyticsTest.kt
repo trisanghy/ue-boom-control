@@ -52,6 +52,19 @@ class BatteryAnalyticsTest{
         assertTrue(BatteryAnalytics.charges(samples,now).isEmpty())
         assertNull(forecast.remainingHours)
     }
+    @Test fun historyAndForecastShareOneTimeScale(){
+        val now=start+24*3600000L
+        val axis=BatteryAnalytics.graphAxis(start,now,now-2*3600000L,1.0)
+        assertEquals(now+3600000L,axis.end)
+        assertTrue(axis.start<=now-2*3600000L)
+        assertEquals(axis.fraction(now)-axis.fraction(now-3600000L),axis.fraction(now+3600000L)-axis.fraction(now),1e-9)
+    }
+    @Test fun graphAxisDoesNotDropMeasuredHistory(){
+        val now=start+24*3600000L
+        assertEquals(start,BatteryAnalytics.graphAxis(start,now,start,0.0).start)
+        assertEquals(now,BatteryAnalytics.graphAxis(start,now,null,0.0).end)
+        assertEquals(start,BatteryAnalytics.graphAxis(start,now,null,0.0).start)
+    }
     @Test fun noInventedEstimateFromOneReading(){
         val samples=points(listOf(55))
         assertNull(BatteryAnalytics.estimate(samples,1,12,samples.last().at).remainingHours)

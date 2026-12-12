@@ -6,7 +6,19 @@ internal data class BatteryEstimate(val remainingHours:Double?,val chargeHours:D
 
 internal data class BatteryForecast(val remainingHours:Double?,val chargeHours:Double?,val provisional:Boolean)
 
+internal data class BatteryGraphAxis(val start:Long,val end:Long){
+    fun fraction(time:Long):Double=((time-start).toDouble()/(end-start).coerceAtLeast(1L)).coerceIn(0.0,1.0)
+}
+
 internal object BatteryAnalytics{
+    // Keep one real time scale on both sides of now. Auto-fit only unused history
+    // within the selected range, never discard recorded samples.
+    fun graphAxis(from:Long,now:Long,firstSampleAt:Long?,futureHours:Double):BatteryGraphAxis{
+        val start=if(firstSampleAt!=null && firstSampleAt in from..now)
+            maxOf(from,minOf(firstSampleAt-5*60000L,now-60*60000L)) else from
+        val future=futureHours.takeIf{it.isFinite() && it in 0.0..240.0} ?: 0.0
+        return BatteryGraphAxis(start,now+(future*3600000.0).toLong())
+    }
     // Forecast is deliberately separate from measured history and charge detection.
     fun forecast(samples:List<BatterySample>,mode:Int,volume:Int,now:Long):BatteryForecast{
         val latest=samples.lastOrNull() ?: return BatteryForecast(null,null,false)

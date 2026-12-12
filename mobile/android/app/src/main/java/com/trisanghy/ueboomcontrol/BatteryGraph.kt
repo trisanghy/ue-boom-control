@@ -2,9 +2,9 @@ package com.trisanghy.ueboomcontrol
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.DashPathEffect
 import android.view.View
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -15,67 +15,67 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
     private fun dp(n:Float)=n*resources.displayMetrics.density
     override fun onDraw(canvas:Canvas){
         super.onDraw(canvas)
-        val left=dp(35f);val right=width-dp(12f);val top=dp(10f);val bottom=height-dp(28f)
+        val left=dp(35f);val right=width-dp(12f);val top=dp(12f);val bottom=height-dp(35f)
         if(right<=left || bottom<=top)return
-        paint.textSize=dp(10f)
-        for(p in listOf(100,75,50,25,0)){
-            val y=bottom-(bottom-top)*p/100f
-            paint.color=0x25ffffff;paint.strokeWidth=dp(1f);canvas.drawLine(left,y,right,y,paint)
-            paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.RIGHT;canvas.drawText("$p%",left-dp(4f),y+dp(3f),paint)
-        }
-        val span=(to-from).coerceAtLeast(1)
-        paint.style=Paint.Style.FILL;paint.pathEffect=null
-        val latest=samples.maxByOrNull{it.at}
-        val forecasts=listOfNotNull(forecast.remainingHours?.takeIf{it>0},forecast.chargeHours?.takeIf{it>0})
-        val futureHours=forecasts.maxOrNull() ?: 0.0
-        val historyRight=if(futureHours>0 && latest!=null)left+(right-left)*0.67f else right
-        fun x(t:Long)=left+(historyRight-left)*((t-from).toDouble()/span).toFloat().coerceIn(0f,1f)
+        paint.style=Paint.Style.FILL;paint.pathEffect=null;paint.textSize=dp(10f)
+        val ordered=samples.filter{it.at in from..to && it.percent in 0..100}.sortedBy{it.at}.distinctBy{it.at}
+        val latest=ordered.lastOrNull()
+        val projections=if(latest!=null)listOfNotNull(
+            forecast.remainingHours?.takeIf{it.isFinite() && it>0 && latest.percent>0}?.let{it to 0},
+            forecast.chargeHours?.takeIf{it.isFinite() && it>0 && latest.percent<100}?.let{it to 100}
+        ) else emptyList()
+        val axis=BatteryAnalytics.graphAxis(from,to,ordered.firstOrNull()?.at,projections.maxOfOrNull{it.first} ?: 0.0)
+        fun x(t:Long)=left+(right-left)*axis.fraction(t).toFloat()
         fun y(p:Int)=bottom-(bottom-top)*p/100f
-        val format=SimpleDateFormat(if(span>48*3600000L)"dd/MM" else "HH:mm",Locale.getDefault())
-        paint.textAlign=Paint.Align.CENTER
-        for(i in 0..2){
-            val t=from+span*i/2
-            canvas.drawText(if(i==2 && futureHours>0)"Hiện tại" else format.format(Date(t)),x(t).coerceIn(left,right-dp(12f)),height-dp(6f),paint)
+        val nowX=x(to)
+        if(projections.isNotEmpty()){
+            paint.color=0x0cffffff;canvas.drawRect(nowX,top,right,bottom,paint)
         }
-        if(futureHours>0 && latest!=null){
-            paint.color=0x16ffffff;canvas.drawRect(historyRight,top,right,bottom,paint)
-            paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.RIGHT
-            canvas.drawText("Dự báo",right,height-dp(6f),paint)
-            val hoursLabel=if(futureHours<1)"+"+(futureHours*60).toInt()+"p" else "+"+String.format(Locale.ROOT,"%.1fh",futureHours)
-            canvas.drawText(hoursLabel,right,top+dp(10f),paint)
-            paint.textAlign=Paint.Align.CENTER
+        for(p in listOf(100,75,50,25,0)){
+            val yy=y(p)
+            paint.color=0x25ffffff;paint.strokeWidth=dp(1f);canvas.drawLine(left,yy,right,yy,paint)
+            paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.RIGHT;canvas.drawText("$p%",left-dp(4f),yy+dp(3f),paint)
         }
-        if(samples.isEmpty()){
-            paint.color=0xffb6c7ca.toInt();canvas.drawText("Chưa có mẫu pin trong khoảng này",(left+right)/2,(top+bottom)/2,paint);return
+        val format=SimpleDateFormat(if(axis.end-axis.start>48*3600000L)"dd/MM" else "HH:mm",Locale.getDefault())
+        paint.color=0xffb6c7ca.toInt()
+        paint.textAlign=Paint.Align.LEFT;canvas.drawText(format.format(Date(axis.start)),left,height-dp(17f),paint)
+        paint.textAlign=Paint.Align.RIGHT;canvas.drawText(format.format(Date(axis.end)),right,height-dp(17f),paint)
+        if(projections.isNotEmpty()){
+            paint.color=0x55ffffff;paint.strokeWidth=dp(1f);canvas.drawLine(nowX,top,nowX,bottom,paint)
+            paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.CENTER
+            val labelX=nowX.coerceIn(left+dp(28f),right-dp(28f))
+            canvas.drawText("Hiện tại",labelX,height-dp(3f),paint)
+        }else{
+            paint.textAlign=Paint.Align.CENTER;canvas.drawText(format.format(Date(axis.start+(axis.end-axis.start)/2)),(left+right)/2,height-dp(17f),paint)
         }
-        paint.color=accent;paint.strokeWidth=dp(2.2f);paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND
-        val ordered=samples.sortedBy{it.at}
+        if(ordered.isEmpty()){
+            paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.CENTER;canvas.drawText("Chưa có mẫu pin trong khoảng này",(left+right)/2,(top+bottom)/2,paint);return
+        }
+        canvas.save();canvas.clipRect(left-dp(2f),top-dp(3f),right+dp(2f),bottom+dp(3f))
+        // A single continuous polyline per connected interval. No cubic easing, overshoot or invented readings.
+        val history=Path()
+        history.moveTo(x(ordered.first().at),y(ordered.first().percent))
         for((old,sample) in ordered.zipWithNext()){
-            val kind=BatteryAnalytics.graphLink(old,sample)
-            if(kind==0)continue
-            val x0=x(old.at);val x1=x(sample.at);val y0=y(old.percent);val y1=y(sample.percent)
-            val mid=(x0+x1)/2f
-            val path=Path().apply{moveTo(x0,y0);cubicTo(mid,y0,mid,y1,x1,y1)}
-            paint.style=Paint.Style.STROKE
-            // Historical samples always use a solid line; only future projections are faint.
-            paint.pathEffect=null
-            paint.alpha=255
-            canvas.drawPath(path,paint)
+            if(BatteryAnalytics.graphLink(old,sample)==0)history.moveTo(x(sample.at),y(sample.percent))
+            else history.lineTo(x(sample.at),y(sample.percent))
         }
-        paint.pathEffect=null;paint.style=Paint.Style.FILL;paint.alpha=255
-        for(sample in ordered)canvas.drawCircle(x(sample.at),y(sample.percent),dp(2f),paint)
-        if(latest!=null && futureHours>0){
-            paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.8f);paint.alpha=90
-            paint.pathEffect=android.graphics.DashPathEffect(floatArrayOf(dp(4f),dp(3f)),0f)
-            fun project(hours:Double?,target:Int){
-                if(hours==null || hours<=0)return
-                val end=historyRight+(right-historyRight)*(hours/futureHours).toFloat()
-                val startX=historyRight;val startY=y(latest.percent)
-                val endY=y(target);val mid=(startX+end)/2f
-                canvas.drawPath(Path().apply{moveTo(startX,startY);cubicTo(mid,startY,mid,endY,end,endY)},paint)
+        paint.color=accent;paint.alpha=255;paint.strokeWidth=dp(2.2f);paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND;paint.style=Paint.Style.STROKE;paint.pathEffect=null
+        canvas.drawPath(history,paint)
+        paint.style=Paint.Style.FILL
+        // Only mark the last reading and isolated points; dense samples must not look like a chain of bumps.
+        for(i in ordered.indices){
+            val isolated=(i==0 || BatteryAnalytics.graphLink(ordered[i-1],ordered[i])==0) &&
+                (i==ordered.lastIndex || BatteryAnalytics.graphLink(ordered[i],ordered[i+1])==0)
+            if(isolated || i==ordered.lastIndex)canvas.drawCircle(x(ordered[i].at),y(ordered[i].percent),dp(2.2f),paint)
+        }
+        if(latest!=null){
+            paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.8f);paint.alpha=110
+            paint.pathEffect=DashPathEffect(floatArrayOf(dp(4f),dp(3f)),0f)
+            for((hours,target) in projections){
+                // Constant estimated rate means a straight line on the same real-time axis.
+                canvas.drawLine(nowX,y(latest.percent),x(to+(hours*3600000.0).toLong()),y(target),paint)
             }
-            project(forecast.remainingHours,0);project(forecast.chargeHours,100)
-            paint.pathEffect=null;paint.alpha=255;paint.style=Paint.Style.FILL
         }
+        canvas.restore();paint.pathEffect=null;paint.alpha=255;paint.style=Paint.Style.FILL
     }
 }
