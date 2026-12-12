@@ -1,0 +1,31 @@
+package com.trisanghy.ueboomcontrol
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class BatteryAnalyticsTest{
+    private val start=1797000000000L
+    private fun points(values:List<Int>,mode:Int=1,volume:Int=12,step:Int=5)=values.mapIndexed{i,p->BatterySample(start+i*step*60000L,p,mode,volume)}
+    @Test fun estimatesOnlyObservedComparableUse(){
+        val samples=points(listOf(80,80,79,79,78,78,77,77,76))
+        val now=samples.last().at
+        assertNotNull(BatteryAnalytics.estimate(samples,1,12,now).remainingHours)
+        assertNull(BatteryAnalytics.estimate(samples,1,31,now).remainingHours)
+        assertNull(BatteryAnalytics.estimate(samples,1,12,now+BatteryAnalytics.MAX_GAP+1).remainingHours)
+    }
+    @Test fun chargingAndTimeToFull(){
+        val samples=points(listOf(30,33,37,40))
+        val now=samples.last().at
+        val result=BatteryAnalytics.estimate(samples,1,12,now)
+        assertTrue(result.charging);assertNull(result.remainingHours);assertNotNull(result.chargeHours)
+        assertEquals(1,BatteryAnalytics.charges(samples,now).size)
+    }
+    @Test fun disconnectedJumpIsNotCharging(){
+        val samples=points(listOf(20,80),step=60)
+        assertTrue(BatteryAnalytics.charges(samples,samples.last().at).isEmpty())
+    }
+    @Test fun noInventedEstimateFromOneReading(){
+        val samples=points(listOf(55))
+        assertNull(BatteryAnalytics.estimate(samples,1,12,samples.last().at).remainingHours)
+    }
+}

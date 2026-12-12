@@ -342,6 +342,99 @@ class MainActivity : Activity() {
     private var battery: BluetoothGattCharacteristic? = null
     private var gattBusy = false
     private var batteryValue: Int? = null
+    private val batteryWorker=Executors.newSingleThreadExecutor()
+    private val batteryHistory by lazy{BatteryHistory(this)}
+    private var batteryDialog:AlertDialog?=null
+    private var batteryBody:LinearLayout?=null
+    private var batteryViewToken=0L
+    private var batteryRangeHours=24
+    private fun batteryMode():Int{
+        if(!routedToSpeaker())return -1
+        if(micState==2)return 2
+        val state=mediaSnapshot.state?.state
+        return if(state==PlaybackState.STATE_PLAYING || audio.isMusicActive)1
+            else if(mediaSnapshot.granted && state in listOf(PlaybackState.STATE_PAUSED,PlaybackState.STATE_STOPPED))0 else -1
+    }
+    private fun recordBatterySample(percent:Int){
+        val address=classic?.address ?: return
+        val sample=BatterySample(System.currentTimeMillis(),percent,batteryMode(),if(volumeVerified)volume ?: -1 else -1)
+        batteryWorker.execute{
+            runCatching{batteryHistory.add(address,sample)}.onFailure{android.util.Log.e("BOOM","Battery history write",it)}
+            main.post{if(!destroyed && batteryDialog?.isShowing==true && classic?.address==address)refreshBatteryDashboard()}
+        }
+    }
+    private fun batteryDashboard(){
+        if(batteryDialog?.isShowing==true)return
+        if(classic==null){showThemedDialog(AlertDialog.Builder(this).setTitle("Quản lý pin").setMessage("Chọn loa để bắt đầu ghi lịch sử pin.").setPositiveButton("Chọn loa"){_,_->choose()}.setNegativeButton("Đóng",null).create());return}
+        val body=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
+        val scroll=ScrollView(this).apply{addView(body);isVerticalScrollBarEnabled=false}
+        val dialog=AlertDialog.Builder(this).setTitle("Quản lý pin").setView(scroll).setNegativeButton("Đóng",null).setPositiveButton("Đọc pin",null).create()
+        batteryBody=body;batteryDialog=dialog
+        showThemedDialog(dialog){batteryViewToken++;batteryBody=null;batteryDialog=null}
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{readBattery()}
+        refreshBatteryDashboard()
+    }
+    private fun batteryDuration(hours:Double?):String{
+        if(hours==null || !hours.isFinite() || hours<0 || hours>240)return "Chưa đủ dữ liệu"
+        val minutes=(hours*60/5).roundToInt()*5
+        return if(minutes>=60)"${minutes/60} giờ ${minutes%60} phút" else "$minutes phút"
+    }
+    private fun refreshBatteryDashboard(){
+        val body=batteryBody ?: return
+        val address=classic?.address ?: return
+        val token=++batteryViewToken
+        val mode=batteryMode()
+        val level=if(volumeVerified)volume ?: -1 else -1
+        val now=System.currentTimeMillis()
+        val range=batteryRangeHours
+        val name=displayName()
+        batteryWorker.execute{
+            val data=runCatching{batteryHistory.read(address,now)}.getOrElse{emptyList()}
+            val estimate=BatteryAnalytics.estimate(data,mode,level,now)
+            val sessions=BatteryAnalytics.charges(data,now)
+            main.post{
+                if(destroyed || token!=batteryViewToken || batteryDialog?.isShowing!=true || classic?.address!=address)return@post
+                body.removeAllViews()
+                val latest=data.lastOrNull()
+                val percent=batteryValue ?: latest?.percent
+                val hero=card()
+                hero.addBlock(label(name,13f,accent,true),0)
+                hero.addBlock(label(percent?.let{"$it%"} ?: "—",38f,Color.WHITE,true),2)
+                val updated=latest?.let{java.text.SimpleDateFormat("HH:mm · dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date(it.at))}
+                hero.addBlock(label(if(updated==null)"Chưa có dữ liệu BLE" else "Lần đọc gần nhất: $updated",11f,0xffb6c7ca.toInt()),4)
+                if(latest!=null && now-latest.at>BatteryAnalytics.MAX_GAP)hero.addBlock(label("Dữ liệu đã cũ, nhấn Đọc pin để cập nhật.",11f,accent),4)
+                body.addBlock(hero,0)
+                val metrics=row()
+                val left=card();left.addBlock(label("Còn lại",12f,accent,true),0);left.addBlock(label(batteryDuration(estimate.remainingHours),16f,Color.WHITE,true),6)
+                left.addBlock(label(if(estimate.remainingHours==null)"Cần mẫu pin ở mức sử dụng tương tự" else "Ước tính theo cách sử dụng hiện tại",10f,0xffb6c7ca.toInt()),4)
+                val right=card();right.addBlock(label("Đến 100%",12f,accent,true),0);right.addBlock(label(if(estimate.charging && percent==100)"Đã đầy" else batteryDuration(estimate.chargeHours),16f,Color.WHITE,true),6)
+                right.addBlock(label(if(estimate.charging)"Đang tăng pin · suy luận" else "Nếu bắt đầu sạc với tốc độ đã quan sát",10f,0xffb6c7ca.toInt()),4)
+                metrics.addWeight(left);metrics.addWeight(right,8);body.addBlock(metrics,8)
+                body.addBlock(label("Lịch sử pin",15f,Color.WHITE,true),14)
+                val ranges=row()
+                for((hours,title) in listOf(6 to "6 giờ",24 to "24 giờ",168 to "7 ngày")){
+                    ranges.addWeight(button(title,hours==range){batteryRangeHours=hours;refreshBatteryDashboard()},if(hours==6)0 else 6)
+                }
+                body.addBlock(ranges,6)
+                val from=now-range*3600000L
+                val graph=BatteryGraph(this,data.filter{it.at>=from},from,now,accent)
+                graph.contentDescription="Biểu đồ phần trăm pin theo thời gian"
+                body.addView(graph,LinearLayout.LayoutParams(-1,dp(188)).apply{topMargin=dp(8)})
+                body.addBlock(label("Các khoảng mất kết nối không được nội suy. Chỉ lưu mẫu pin đọc thành công.",10f,0xffb6c7ca.toInt()),4)
+                body.addBlock(label("5 lần sạc gần nhất",15f,Color.WHITE,true),14)
+                if(sessions.isEmpty())body.addBlock(label("Chưa quan sát được phiên sạc đủ dữ liệu.",12f,0xffb6c7ca.toInt()),6)
+                for(session in sessions.take(5)){
+                    val tile=card()
+                    tile.addBlock(label("${session.startPercent}% → ${session.endPercent}%",16f,Color.WHITE,true),0)
+                    val date=java.text.SimpleDateFormat("dd/MM/yyyy · HH:mm",java.util.Locale.getDefault()).format(java.util.Date(session.start))
+                    tile.addBlock(label("$date · "+batteryDuration((session.end-session.start)/3600000.0),12f,accent),4)
+                    tile.addBlock(label(if(session.endPercent==100)"Đã quan sát pin đạt 100%" else if(session.active)"Đang tăng pin" else "Phiên sạc quan sát được (có thể chưa đầy)",10f,0xffb6c7ca.toInt()),4)
+                    body.addBlock(tile,6)
+                }
+                body.addBlock(label("Ước tính học từ lịch sử của riêng loa. BLE chỉ báo phần trăm; phiên sạc được suy luận từ mức pin tăng. Không phải số đo dòng sạc hay sức khỏe pin.",11f,0xffb6c7ca.toInt()),12)
+            }
+        }
+    }
     private var bleName = ""
     private var scanCallback: ScanCallback? = null
     private var scanner: BluetoothLeScanner? = null
@@ -1003,7 +1096,7 @@ class MainActivity : Activity() {
         if(view.tag==key)return
         view.tag=key
         view.text=if(inside)"" else batteryValue?.let{"$it%"} ?: "—"
-        view.contentDescription="Đọc lại pin, "+(batteryValue?.let{"$it phần trăm"} ?: "chưa rõ")
+        view.contentDescription="Quản lý pin, "+(batteryValue?.let{"$it phần trăm"} ?: "chưa rõ")
         val d=BatteryArtwork(batteryValue,color,inside)
         d.setBounds(0,0,dp(if(inside)36 else 22),dp(18))
         view.setCompoundDrawables(d,null,null,null);view.compoundDrawablePadding=if(inside)0 else dp(4)
@@ -1015,7 +1108,7 @@ class MainActivity : Activity() {
     }
     private fun batteryLabel():TextView=label("",11f,0xffc9dfdf.toInt(),true).apply{
         gravity=Gravity.CENTER;setPadding(dp(5),0,dp(5),0);minHeight=dp(40)
-        setOnClickListener{tapHaptic(this);readBattery()};installPressFeedback(this)
+        setOnClickListener{tapHaptic(this);batteryDashboard()};installPressFeedback(this)
     }
     private fun button(text: String, primary: Boolean=false, click: () -> Unit):Button = VectorButton().apply {
         this.text=text; isAllCaps=false; textSize=13f; minHeight=dp(44); minimumHeight=dp(44); setPadding(dp(8),0,dp(8),0);stateListAnimator=null
@@ -1110,7 +1203,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.11  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.12  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1864,7 +1957,7 @@ class MainActivity : Activity() {
             if(gatt!==g)return@post
             if(c.uuid!=batteryId)return@post
             val v=value?.singleOrNull()?.toInt()?.and(255)
-            if(s==BluetoothGatt.GATT_SUCCESS && v!=null && v<=100){batteryValue=v;pinUpdated=SystemClock.elapsedRealtime();if(classic!=null)prefs.edit().putString(batteryLinkKey(),g.device.address).apply();finishBle("Pin loa: $v% (BLE)")}
+            if(s==BluetoothGatt.GATT_SUCCESS && v!=null && v<=100){batteryValue=v;pinUpdated=SystemClock.elapsedRealtime();if(classic!=null){prefs.edit().putString(batteryLinkKey(),g.device.address).apply();recordBatterySample(v)};finishBle("Pin loa: $v% (BLE)")}
             else finishBle("Đọc pin BLE thất bại ($s). Dùng nút Loa đọc pin.")
         }}
         override fun onCharacteristicRead(g:BluetoothGatt,c:BluetoothGattCharacteristic,s:Int){receiveBattery(g,c,c.value?.clone(),s)}
@@ -1984,7 +2077,7 @@ class MainActivity : Activity() {
                 Choice("Cho phép báo thức chính xác"){if(Build.VERSION.SDK_INT>=31)runCatching{startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,android.net.Uri.parse("package:"+packageName)))} else feedback("Android đã hỗ trợ báo thức chính xác.")}
             ))
         }
-        settingAction(speaker,"Đọc % pin","Đọc lại pin từ loa"){readBattery()}
+        settingAction(speaker,"Quản lý pin","Lịch sử và ước tính thời lượng"){batteryDashboard()}
         settingAction(speaker,"Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)}
         settingAction(speaker,"Âm báo loa",when(soundRequest){true->"Đã gửi bật";false->"Đã gửi tắt";null->"Chưa xác định"}){
             showChoices("Âm báo loa",choices=listOf(Choice("Bật âm báo",selected=soundRequest==true){speakerCommand("Bật âm báo",Protocol.soundSetting(true),Protocol.testSound,true)},Choice("Tắt âm báo",selected=soundRequest==false){speakerCommand("Tắt âm báo",Protocol.soundSetting(false),setting=false)},Choice("Thử âm báo"){speakerCommand("Thử âm báo loa",Protocol.testSound)}))
@@ -1992,7 +2085,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.11",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.12",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
@@ -2039,7 +2132,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
     }
     override fun onDestroy(){
-        destroyed=true;ScheduleService.uiForeground=false;ScheduleService.uiBusy=false;stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);runCatching{audio.unregisterAudioDeviceCallback(routeCallback)};artworkWorker.shutdownNow();mediaWorker.shutdownNow();maintenanceWorker.shutdownNow();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
+        destroyed=true;ScheduleService.uiForeground=false;ScheduleService.uiBusy=false;stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);runCatching{audio.unregisterAudioDeviceCallback(routeCallback)};artworkWorker.shutdownNow();mediaWorker.shutdownNow();maintenanceWorker.shutdownNow();batteryWorker.execute{batteryHistory.close()};batteryWorker.shutdown();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
     }
     private fun appearance(){
         val scroll=ScrollView(this)
