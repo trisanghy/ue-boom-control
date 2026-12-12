@@ -72,6 +72,7 @@ assert w>=320 and h>=640
 PY
 }
 capture 01-home
+grep -F 'Hẹn giờ' "$out/foreground.xml" >/dev/null
 if grep -F 'Mở giao diện mở rộng' "$out/foreground.xml"; then exit 1; fi
 # Use actual artwork bounds instead of fixed screen coordinates.
 swipe_art() {
@@ -112,7 +113,7 @@ PY
 adb shell input swipe "$sx" "$sy1" "$sx" "$sy2" 450
 sleep 1
 capture 03-return
-grep -F 'Đổi giao diện loa' "$out/foreground.xml" >/dev/null
+grep -F 'Hẹn giờ' "$out/foreground.xml" >/dev/null
 adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/.MainActivity"
 sleep 3
