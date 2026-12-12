@@ -337,7 +337,7 @@ class MainActivity : Activity() {
                     val elapsed=(SystemClock.uptimeMillis()-loadingSince).coerceAtLeast(0L)
                     loadingPaint.color=loadingColor;canvas.drawArc(rect,(elapsed%900L)/900f*360f-90f,105f,false,loadingPaint)
                 }
-                if(foreground && isShown && isAttachedToWindow)postInvalidateOnAnimation()
+                if(this@MainActivity.foreground && isShown && isAttachedToWindow)postInvalidateOnAnimation()
                 return
             }
             val d=artwork ?: return
@@ -521,7 +521,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"},6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.3.10  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.3.11  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         setContentView(backdropRoot); sync()
     }
 
