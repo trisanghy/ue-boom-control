@@ -300,10 +300,10 @@ struct SpeakerArt: View {
         ZStack {
             Circle().fill(finish.tint.opacity(0.32)).frame(width: 220).blur(radius: 38)
             Image("speaker-" + finish.id).resizable().scaledToFit()
-                .frame(maxWidth: large ? 275 : 215, maxHeight: large ? 285 : 205)
+                .frame(maxWidth: large ? 260 : 200, maxHeight: large ? 260 : 180)
                 .opacity(dimmed ? 0.42 : 1)
                 .shadow(color: .black.opacity(0.42), radius: 18, x: 0, y: 12)
-        }.frame(maxWidth: .infinity).frame(height: large ? 300 : 216).accessibilityHidden(true)
+        }.frame(maxWidth: .infinity).frame(height: large ? 280 : 190).background(LinearGradient(colors: [finish.tint.opacity(0.18), .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 18)).accessibilityHidden(true)
     }
 }
 
@@ -324,11 +324,21 @@ struct Home: View {
     @Environment(\.scenePhase) private var scenePhase
     private let poll = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
     private var finish: SpeakerFinish { SpeakerFinish.resolve(finishID) }
-    private var tint: Color { finish.tint }
+    private var tint: Color {
+        let f = finish.fabric
+        let mix: (UInt32) -> Double = { 0.56 + 0.44 * Double($0 & 255) / 255 }
+        return Color(red: mix(f >> 16), green: mix(f >> 8), blue: mix(f))
+    }
+    private var surface: Color {
+        let f = finish.fabric
+        return Color(red: 0.94 * 23 / 255 + 0.06 * Double((f >> 16) & 255) / 255,
+                     green: 0.94 * 25 / 255 + 0.06 * Double((f >> 8) & 255) / 255,
+                     blue: 0.94 * 35 / 255 + 0.06 * Double(f & 255) / 255)
+    }
     private func card<V: View>(@ViewBuilder _ contents: () -> V) -> some View {
-        VStack(alignment: .leading, spacing: 12) { contents() }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 24))
-            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.09)))
+        VStack(alignment: .leading, spacing: 9) { contents() }.padding(15).frame(maxWidth: .infinity, alignment: .leading)
+            .background(surface, in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(tint.opacity(0.12)))
     }
     private func updateRoute() {
         route = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portName }.joined(separator: ", ")
@@ -343,14 +353,14 @@ struct Home: View {
         ZStack {
             LinearGradient(colors: [tint.opacity(0.36), Color(red: 0.04, green: 0.07, blue: 0.09), .black], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
             ScrollView {
-                VStack(spacing: 15) {
+                VStack(spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("BOOM Control").font(.system(size: 24, weight: .bold))
-                            Text("ULTIMATE EARS / BLUETOOTH").font(.system(size: 10, weight: .bold)).tracking(2).foregroundStyle(.white.opacity(0.55))
+                            Text("BOOM").font(.system(size: 27, weight: .bold)).tracking(-1)
+                            Text("CONTROL").font(.system(size: 9, weight: .bold)).tracking(2.1).foregroundStyle(tint)
                         }
                         Spacer()
-                        Button { settings = true } label: { Image(systemName: "gearshape").font(.title2).frame(width: 48, height: 48).background(.white.opacity(0.09), in: Circle()) }.accessibilityLabel("Cài đặt")
+                        Button { settings = true } label: { Image(systemName: "gearshape").font(.system(size: 20)).frame(width: 44, height: 44).background(.white.opacity(0.09), in: Circle()) }.accessibilityLabel("Cài đặt")
                     }
                     card {
                         HStack {
@@ -358,14 +368,14 @@ struct Home: View {
                             Spacer()
                             Button { ble.refreshBattery() } label: { Label(ble.battery.map { "\($0)%" } ?? "—", systemImage: "battery.75").font(.subheadline.monospacedDigit()) }.accessibilityLabel("Đọc lại pin")
                         }
-                        Text(ble.name).font(.system(size: 24, weight: .bold)).frame(maxWidth: .infinity)
+                        Text(ble.name).font(.system(size: 22, weight: .bold)).frame(maxWidth: .infinity)
                         Button {
                             withAnimation(.spring(response: 0.22, dampingFraction: 0.55)) { pulsing = true }
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { withAnimation(.spring()) { pulsing = false } }
                             showPower = true
                         } label: { SpeakerArt(finish: finish, large: largeSpeaker, dimmed: ble.powerOffRequested).scaleEffect(pulsing ? 0.96 : 1) }.buttonStyle(.plain).accessibilityLabel("Chạm thân loa để điều khiển nguồn").disabled(ble.writing)
-                        Text("Chạm thân loa để bật / tắt").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-                        Button { appearance = true } label: { Label(finish.name, systemImage: "paintpalette").font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.85)).frame(maxWidth: .infinity) }.buttonStyle(.plain)
+                        Text("Chạm loa để điều khiển").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                        Button { appearance = true } label: { Text(finish.name + " · Đổi màu").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.85)).frame(maxWidth: .infinity) }.buttonStyle(.plain)
                         HStack(spacing: 8) {
                             Button { powerAction(true) } label: { Text("Bật loa").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 14).background(tint, in: RoundedRectangle(cornerRadius: 17)).foregroundStyle(.black) }.disabled(ble.writing)
                             Button { powerAction(false) } label: { Text("Tắt loa").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 14).background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 17)) }.disabled(ble.writing)
@@ -373,7 +383,7 @@ struct Home: View {
                         }.buttonStyle(.plain)
                     }
                     card {
-                        HStack { Text("Âm lượng phát nhạc").font(.headline); Spacer(); Text("\(Int((outputVolume * 100).rounded()))%").font(.title2.monospacedDigit()).foregroundStyle(tint) }
+                        HStack { Text("Âm lượng điện thoại").font(.system(size: 15, weight: .semibold)); Spacer(); Text("\(Int((outputVolume * 100).rounded()))%").font(.title2.monospacedDigit()).foregroundStyle(tint) }
                         HStack { Text(route.isEmpty ? "Đầu ra hệ thống" : route).font(.caption).foregroundStyle(.secondary); Spacer(); RoutePicker().frame(width: 34, height: 34) }
                         SystemVolume().frame(height: 42)
                         Text("Âm lượng đầu ra iOS, không phải âm lượng firmware trực tiếp.").font(.caption).foregroundStyle(.secondary)
@@ -387,8 +397,8 @@ struct Home: View {
                         Text("Loa đọc pin, âm báo và âm lượng trực tiếp cần Classic RFCOMM; iOS chưa hỗ trợ qua API công khai.").font(.caption).foregroundStyle(.secondary)
                     }
                     Text(ble.note).font(.footnote).foregroundStyle(.white.opacity(0.68)).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("0.2.2  •  BOOM Control").font(.caption2).foregroundStyle(.white.opacity(0.4))
-                }.padding(20).frame(maxWidth: 510).frame(maxWidth: .infinity)
+                    Text("0.2.3  •  BOOM Control").font(.caption2).foregroundStyle(.white.opacity(0.4))
+                }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24).frame(maxWidth: 510).frame(maxWidth: .infinity)
             }
         }.preferredColorScheme(.dark)
         .tint(.white)

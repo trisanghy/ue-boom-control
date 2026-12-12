@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   android:
-    if: github.event_name == 'push' || inputs.platform != 'ios'
+    if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[ios-port]')) || (github.event_name == 'workflow_dispatch' && inputs.platform != 'ios')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -132,7 +132,7 @@ jobs:
           path: dist/screenshots/android/
           if-no-files-found: error
   ios:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform != 'android'
+    if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[ios-port]')) || (github.event_name == 'workflow_dispatch' && inputs.platform != 'android')
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
@@ -166,13 +166,13 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' package/Payload/UEBoom.app/Info.plist
           test -s package/Payload/UEBoom.app/UEBoom
           lipo package/Payload/UEBoom.app/UEBoom -verify_arch arm64
-          (cd package && zip -qry ../../../dist/ios/BOOM-Control-0.2.2-unsigned.ipa Payload)
+          (cd package && zip -qry ../../../dist/ios/BOOM-Control-0.2.3-unsigned.ipa Payload)
           cd ../../dist/ios
-          unzip -t BOOM-Control-0.2.2-unsigned.ipa
+          unzip -t BOOM-Control-0.2.3-unsigned.ipa
           shasum -a 256 *.ipa > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: BOOM-Control-iOS-0.2.2-unsigned
+          name: BOOM-Control-iOS-0.2.3-unsigned
           path: dist/ios/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
