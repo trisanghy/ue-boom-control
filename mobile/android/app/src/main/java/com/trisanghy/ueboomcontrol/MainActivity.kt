@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val timer = Executors.newSingleThreadScheduledExecutor()
     private val artworkWorker = Executors.newSingleThreadExecutor()
+    private val mediaWorker = Executors.newSingleThreadExecutor()
     private val artworkCache = object:android.util.LruCache<String,Bitmap>(12*1024*1024){override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount}
     private var dashboardHost:FrameLayout?=null
     private val spp = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
@@ -123,15 +124,18 @@ class MainActivity : Activity() {
     }
     private fun loadDashboardArtwork(){
         val id=finish.id
-        if(artworkPendingId==id || (cachedPreviewId==id && backdropKey==id))return
+        if(backdropKey!=id)backdropArt.setImageBitmap(artworkCache.get(id+"-backdrop"))
+        if(artworkPendingId==id)return
+        if(cachedPreviewId==id && backdropKey==id){artworkGeneration++;artworkPendingId=null;backdropArt.setImageBitmap(backdropBitmap);return}
         artworkPendingId=id
         val token=++artworkGeneration
         artworkWorker.execute{
             val preview=loadAsset(id,"");val backdrop=loadAsset(id,"-backdrop")
             preview?.prepareToDraw();backdrop?.prepareToDraw()
             main.post{
-                if(destroyed || token!=artworkGeneration || id!=finish.id)return@post
-                artworkPendingId=null;cachedPreviewId=id;cachedPreview=preview;backdropKey=id;backdropBitmap=backdrop
+                if(destroyed || token!=artworkGeneration)return@post
+                artworkPendingId=null;if(id!=finish.id)return@post
+                cachedPreviewId=id;cachedPreview=preview;backdropKey=id;backdropBitmap=backdrop
                 backdropArt.setImageBitmap(backdrop)
                 if(originalArtwork.current(id)==null){speakerArt.setImageBitmap(preview);artFrame.post{if(!destroyed && id==finish.id)layoutHotspots(artFrame)}}
             }
@@ -360,6 +364,39 @@ class MainActivity : Activity() {
     private lateinit var trackTotal:TextView
     private lateinit var playButton:Button
     private var mediaController:MediaController?=null
+    private data class MediaSnapshot(val controller:MediaController?,val metadata:MediaMetadata?,val state:PlaybackState?,val granted:Boolean)
+    private var mediaSnapshot=MediaSnapshot(null,null,null,false)
+    private var mediaReadInFlight=false
+    private var mediaLastRead=0L
+    private var mediaEpoch=0
+    private var mediaCommandEpoch=0
+    private fun mediaIdentity(metadata:MediaMetadata?):String?=metadata?.let{
+        listOf(it.getString(MediaMetadata.METADATA_KEY_MEDIA_ID),it.getString(MediaMetadata.METADATA_KEY_TITLE),it.getString(MediaMetadata.METADATA_KEY_ARTIST),it.getLong(MediaMetadata.METADATA_KEY_DURATION).toString()).joinToString("\u001f")
+    }
+    private fun refreshMedia(force:Boolean=false){
+        if(destroyed || !foreground || mediaReadInFlight)return
+        val now=SystemClock.elapsedRealtime()
+        if(!force && mediaLastRead!=0L && now-mediaLastRead<900)return
+        mediaReadInFlight=true;mediaLastRead=now
+        val epoch=mediaEpoch
+        mediaWorker.execute{
+            val snapshot=runCatching{
+                val granted=mediaAccessGranted()
+                val sessions=if(granted)getSystemService(MediaSessionManager::class.java).getActiveSessions(mediaComponent) else emptyList()
+                val states=sessions.map{it to it.playbackState}
+                val selected=states.firstOrNull{it.second?.state==PlaybackState.STATE_PLAYING} ?: states.firstOrNull()
+                MediaSnapshot(selected?.first,selected?.first?.metadata,selected?.second,granted)
+            }.getOrElse{MediaSnapshot(null,null,null,false)}
+            main.post{
+                mediaReadInFlight=false
+                if(destroyed || !foreground)return@post
+                if(epoch!=mediaEpoch){refreshMedia(true);return@post}
+                if(mediaController?.sessionToken!=snapshot.controller?.sessionToken){mediaExpectedPlaying=null;seekToken=null;mediaDragging=false}
+                mediaSnapshot=snapshot;mediaController=snapshot.controller
+                paintMedia()
+            }
+        }
+    }
     private val mediaComponent get()=ComponentName(this,BoomMediaListener::class.java)
     private fun mediaAccessGranted():Boolean=runCatching{
         if(Build.VERSION.SDK_INT>=27)getSystemService(android.app.NotificationManager::class.java).isNotificationListenerAccessGranted(mediaComponent)
@@ -522,8 +559,8 @@ class MainActivity : Activity() {
             try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; sync(); if(classic!=null)direct("Đọc âm lượng"){ readVolume(it) } } catch(_:Exception){}
         }
     }
-    override fun onResume(){super.onResume();foreground=true;routeCheckedAt=0;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn()}
-    override fun onPause(){foreground=false;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
+    override fun onResume(){super.onResume();foreground=true;mediaLastRead=0;routeCheckedAt=0;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn()}
+    override fun onPause(){foreground=false;mediaEpoch++;mediaExpectedPlaying=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private var legacyScroll:ScrollView?=null
     private fun render(){draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;if(immersive)renderExpanded() else {if(micState!=0)stopMic();renderLegacy()};applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderLegacy() {
@@ -673,9 +710,9 @@ class MainActivity : Activity() {
         media.addBlock(meta,0)
         trackSeek=SeekBar(this).apply{max=1000;progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent);contentDescription="Tua bài hát";isEnabled=false
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                override fun onStartTrackingTouch(s:SeekBar){tapHaptic(s);mediaDragging=true;seekToken=mediaController?.sessionToken;seekDuration=mediaDuration;seekMediaId=mediaController?.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)}
+                override fun onStartTrackingTouch(s:SeekBar){tapHaptic(s);mediaDragging=true;seekToken=mediaController?.sessionToken;seekDuration=mediaDuration;seekMediaId=mediaIdentity(mediaSnapshot.metadata)}
                 override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){if(user && mediaDragging)showTrackTimes(seekDuration*p/1000,seekDuration)}
-                override fun onStopTrackingTouch(s:SeekBar){val c=mediaController;if(mediaDragging && seekToken!=null && c!=null && c.sessionToken==seekToken && c.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)==seekMediaId && seekDuration==mediaDuration && s.isEnabled)runCatching{c.transportControls.seekTo(seekDuration*s.progress/1000)};mediaDragging=false;seekToken=null}
+                override fun onStopTrackingTouch(s:SeekBar){val c=mediaController;if(mediaDragging && seekToken!=null && c!=null && c.sessionToken==seekToken && mediaIdentity(mediaSnapshot.metadata)==seekMediaId && seekDuration==mediaDuration && s.isEnabled)sendSeek(c,seekDuration*s.progress/1000,seekMediaId);mediaDragging=false;seekToken=null}
             })
         }
         thickenSeek(trackSeek)
@@ -712,22 +749,19 @@ class MainActivity : Activity() {
     }
     private fun showTrackTimes(position:Long,total:Long){setTextIfChanged(trackTime,if(total>0)mediaClock(position) else "—");setTextIfChanged(trackTotal,if(total>0)mediaClock(total) else "—")}
     private fun mediaClock(ms:Long):String {val seconds=ms.coerceAtLeast(0)/1000;return "%d:%02d".format(seconds/60,seconds%60)}
-    private fun updateMedia(){
+    private fun updateMedia(){refreshMedia();paintMedia()}
+    private fun paintMedia(){
         if(!::playButton.isInitialized || destroyed)return
-        val component=ComponentName(this,BoomMediaListener::class.java)
-        val sessions=runCatching{getSystemService(MediaSessionManager::class.java).getActiveSessions(component)}.getOrDefault(emptyList())
-        val controller=sessions.firstOrNull{it.playbackState?.state==PlaybackState.STATE_PLAYING} ?: sessions.firstOrNull()
-        if(mediaController?.sessionToken!=controller?.sessionToken){mediaExpectedPlaying=null;seekToken=null;mediaDragging=false}
-        mediaController=controller
-        val metadata=controller?.metadata
-        val state=controller?.playbackState
+        val controller=mediaSnapshot.controller
+        val metadata=mediaSnapshot.metadata
+        val state=mediaSnapshot.state
         val playing=state?.state==PlaybackState.STATE_PLAYING
         val pending=mediaExpectedPlaying
         if(pending!=null && (playing==pending || SystemClock.elapsedRealtime()>=mediaOptimisticUntil))mediaExpectedPlaying=null
         icon(playButton,if(mediaExpectedPlaying ?: playing)"pause" else "play",Color.WHITE,if(immersive)26 else 22)
         if(!immersive)return
         setTextIfChanged(trackTitle,metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Chưa có bài hát")
-        setTextIfChanged(trackArtist,metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: if(controller==null && !mediaAccessGranted())"Chạm để cấp quyền nhạc" else if(controller==null)"Mở ứng dụng phát nhạc" else "")
+        setTextIfChanged(trackArtist,metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: if(controller==null && !mediaSnapshot.granted)"Chạm để cấp quyền nhạc" else if(controller==null)"Mở ứng dụng phát nhạc" else "")
         val image=metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
         trackImage.visibility=if(image==null)View.GONE else View.VISIBLE
         if(trackImage.tag!==image){trackImage.tag=image;trackImage.setImageBitmap(image)}
@@ -926,27 +960,44 @@ class MainActivity : Activity() {
     }
     private var mediaExpectedPlaying:Boolean?=null
     private var mediaOptimisticUntil=0L
+    private fun sendSeek(controller:MediaController,position:Long,identity:String?){
+        if(destroyed || !foreground)return
+        mediaWorker.execute{
+            val ok=runCatching{
+                if(mediaIdentity(controller.metadata)!=identity)return@runCatching false
+                controller.transportControls.seekTo(position);true
+            }.getOrDefault(false)
+            main.post{if(!destroyed && foreground){if(!ok)feedback("Bài hát đã đổi hoặc không thể tua.");refreshMedia(true)}}
+        }
+    }
     private fun mediaKey(code:Int) {
-        try{
-            val controller=mediaController
-            val state=controller?.playbackState
-            val actions=state?.actions ?: 0L
-            var sent=false
-            if(code==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE){
-                val want=!(mediaExpectedPlaying ?: (state?.state==PlaybackState.STATE_PLAYING))
-                if(::playButton.isInitialized){
-                    mediaExpectedPlaying=want;mediaOptimisticUntil=SystemClock.elapsedRealtime()+1600
-                    icon(playButton,if(want)"pause" else "play",Color.WHITE,if(immersive)26 else 22)
+        if(destroyed || !foreground)return
+        val controller=mediaSnapshot.controller
+        val actions=mediaSnapshot.state?.actions ?: 0L
+        val want=if(code==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)!(mediaExpectedPlaying ?: (mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING)) else null
+        val command=++mediaCommandEpoch
+        if(want!=null && ::playButton.isInitialized){
+            mediaExpectedPlaying=want;mediaOptimisticUntil=SystemClock.elapsedRealtime()+1600
+            icon(playButton,if(want)"pause" else "play",Color.WHITE,if(immersive)26 else 22)
+        }
+        mediaWorker.execute{
+            val error=runCatching{
+                var sent=false
+                if(controller!=null){
+                    if(want!=null){
+                        val required=if(want)PlaybackState.ACTION_PLAY else PlaybackState.ACTION_PAUSE
+                        if(actions and required!=0L){if(want)controller.transportControls.play() else controller.transportControls.pause();sent=true}
+                    }else if(code==KeyEvent.KEYCODE_MEDIA_PREVIOUS && actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS!=0L){controller.transportControls.skipToPrevious();sent=true}
+                    else if(code==KeyEvent.KEYCODE_MEDIA_NEXT && actions and PlaybackState.ACTION_SKIP_TO_NEXT!=0L){controller.transportControls.skipToNext();sent=true}
                 }
-                val required=if(want)PlaybackState.ACTION_PLAY else PlaybackState.ACTION_PAUSE
-                if(controller!=null && actions and required!=0L){if(want)controller.transportControls.play() else controller.transportControls.pause();sent=true}
-            }else if(controller!=null){
-                if(code==KeyEvent.KEYCODE_MEDIA_PREVIOUS && actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS!=0L){controller.transportControls.skipToPrevious();sent=true}
-                if(code==KeyEvent.KEYCODE_MEDIA_NEXT && actions and PlaybackState.ACTION_SKIP_TO_NEXT!=0L){controller.transportControls.skipToNext();sent=true}
+                if(!sent){audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,code));audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP,code))}
+            }.exceptionOrNull()
+            main.post{
+                if(destroyed || !foreground)return@post
+                if(error!=null && command==mediaCommandEpoch){mediaExpectedPlaying=null;feedback("Không điều khiển được phiên nhạc: "+error.message);paintMedia()}
+                main.postDelayed({if(!destroyed && foreground)refreshMedia(true)},180)
             }
-            if(!sent){audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,code));audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP,code))}
-            main.postDelayed({if(!destroyed && foreground)updateMedia()},200)
-        }catch(e:Exception){mediaExpectedPlaying=null;note("Không điều khiển được phiên nhạc: "+e.message)}
+        }
     }
     private fun speakerCommand(name:String,packet:ByteArray,follow:ByteArray?=null,setting:Boolean?=null) {
         direct(name) { s -> Protocol.ack(s.inputStream,s.outputStream,packet);if(follow!=null){Thread.sleep(2000);Protocol.ack(s.inputStream,s.outputStream,follow)};if(setting!=null)main.post{soundRequest=setting};null }
@@ -1482,7 +1533,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
     }
     override fun onDestroy(){
-        destroyed=true;themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);contentResolver.unregisterContentObserver(audioObserver);audio.unregisterAudioDeviceCallback(routeCallback);artworkWorker.shutdownNow();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
+        destroyed=true;themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);contentResolver.unregisterContentObserver(audioObserver);audio.unregisterAudioDeviceCallback(routeCallback);artworkWorker.shutdownNow();mediaWorker.shutdownNow();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
     }
     private fun appearance(){
         val scroll=ScrollView(this)
