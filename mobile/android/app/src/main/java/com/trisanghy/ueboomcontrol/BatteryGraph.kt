@@ -27,7 +27,8 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         val futureEnd=projections.maxOfOrNull{(latest?.at ?: to)+(it.first*3600000.0).toLong()} ?: to
         val axis=BatteryAnalytics.graphAxis(from,to,ordered.firstOrNull()?.at,((futureEnd-to)/3600000.0).coerceAtLeast(0.0))
         fun x(t:Long)=left+(right-left)*axis.fraction(t).toFloat()
-        fun y(p:Int)=bottom-(bottom-top)*p/100f
+        fun yValue(p:Double)=bottom-(bottom-top)*(p/100.0).toFloat()
+        fun y(p:Int)=yValue(p.toDouble())
         val nowX=x(to)
         if(projections.isNotEmpty()){
             paint.color=0x0cffffff;canvas.drawRect(nowX,top,right,bottom,paint)
@@ -53,27 +54,40 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.CENTER;canvas.drawText("Chưa có mẫu pin trong khoảng này",(left+right)/2,(top+bottom)/2,paint);return
         }
         canvas.save();canvas.clipRect(left-dp(2f),top-dp(3f),right+dp(2f),bottom+dp(3f))
-        // A single continuous polyline per connected interval. No cubic easing, overshoot or invented readings.
+        // One C1-continuous, monotone cubic path per measured interval.
+        // Do not connect missing data with a solid line or smooth forecasts.
         val history=Path()
-        history.moveTo(x(ordered.first().at),y(ordered.first().percent))
         val gaps=Path()
+        val group=mutableListOf(ordered.first())
+        fun finishGroup(){
+            if(group.size>=2){
+                val first=group.first()
+                history.moveTo(x(first.at),y(first.percent))
+                for(segment in BatteryCurve.smooth(group)){
+                    val x0=x(segment.start);val x1=x(segment.end);val dx=(x1-x0)/3f
+                    history.cubicTo(x0+dx,yValue(segment.c1),x1-dx,yValue(segment.c2),x1,yValue(segment.p1))
+                }
+            }
+            group.clear()
+        }
         for((old,sample) in ordered.zipWithNext()){
             when(BatteryAnalytics.graphLink(old,sample)){
-                1->history.lineTo(x(sample.at),y(sample.percent))
-                2->{gaps.moveTo(x(old.at),y(old.percent));gaps.lineTo(x(sample.at),y(sample.percent));history.moveTo(x(sample.at),y(sample.percent))}
-                else->history.moveTo(x(sample.at),y(sample.percent))
+                1->group.add(sample)
+                2->{finishGroup();gaps.moveTo(x(old.at),y(old.percent));gaps.lineTo(x(sample.at),y(sample.percent));group.add(sample)}
+                else->{finishGroup();group.add(sample)}
             }
         }
-        paint.color=accent;paint.alpha=255;paint.strokeWidth=dp(2.2f);paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND;paint.style=Paint.Style.STROKE;paint.pathEffect=null
+        finishGroup()
+        paint.color=accent;paint.alpha=255;paint.strokeWidth=dp(2f);paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND;paint.style=Paint.Style.STROKE;paint.pathEffect=null
         canvas.drawPath(history,paint)
         paint.alpha=100;paint.pathEffect=DashPathEffect(floatArrayOf(dp(3f),dp(3f)),0f);canvas.drawPath(gaps,paint)
         paint.alpha=255;paint.pathEffect=null
         paint.style=Paint.Style.FILL
-        // Only mark the last reading and isolated points; dense samples must not look like a chain of bumps.
+        // Mark only isolated readings; no dots along the smooth stroke.
         for(i in ordered.indices){
             val isolated=(i==0 || BatteryAnalytics.graphLink(ordered[i-1],ordered[i])==0) &&
                 (i==ordered.lastIndex || BatteryAnalytics.graphLink(ordered[i],ordered[i+1])==0)
-            if(isolated || i==ordered.lastIndex)canvas.drawCircle(x(ordered[i].at),y(ordered[i].percent),dp(2.2f),paint)
+            if(isolated)canvas.drawCircle(x(ordered[i].at),y(ordered[i].percent),dp(1.5f),paint)
         }
         if(latest!=null){
             paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.8f);paint.alpha=110
