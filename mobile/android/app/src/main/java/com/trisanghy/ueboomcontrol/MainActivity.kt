@@ -907,24 +907,13 @@ class MainActivity : Activity() {
         if(color!=lastTrackTint){lastTrackTint=color;backdropDimmed=null;if(::heroPanel.isInitialized)updateBackdrop(!wantsOff() || activePower==false)}
     }
     private var spectrumView:SpectrumView?=null
-    private var perimeterSpectrum:SpectrumView?=null
     private fun spectrumEffect()=prefs.getInt("spectrumEffect",0).coerceIn(0,SpectrumView.styles.lastIndex)
-    private fun perimeterEnabled()=prefs.getBoolean("audioSpectrum",false) && SpectrumView.isPerimeter(spectrumEffect())
-    private fun activeSpectrum()=if(SpectrumView.isPerimeter(spectrumEffect()))perimeterSpectrum else spectrumView
+    private fun activeSpectrum()=spectrumView
     private var musicVisualizer:android.media.audiofx.Visualizer?=null
     private var visualizerAttempted=false
     private var lastSpectrumAt=0L
-    private fun speakerSpectrumFrame(art:FrameLayout,width:Int):FrameLayout{
-        val frame=FrameLayout(this)
-        val overlay=SpectrumView(this).apply{visibility=View.GONE;effect=spectrumEffect();speakerImage=speakerArt;isClickable=false;isFocusable=false;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
-        perimeterSpectrum=overlay
-        frame.addView(overlay,FrameLayout.LayoutParams(-1,-1))
-        val margin=if(perimeterEnabled())dp(16) else 0
-        frame.addView(art,FrameLayout.LayoutParams(width,-1,Gravity.CENTER).apply{topMargin=margin;bottomMargin=margin})
-        return frame
-    }
     private fun attachSpectrum(panel:LinearLayout){
-        spectrumView=SpectrumView(this).apply{visibility=View.GONE;effect=prefs.getInt("spectrumEffect",0);contentDescription="Phổ tần âm thanh thực nghiệm"}
+        spectrumView=SpectrumView(this).apply{visibility=View.GONE;effect=spectrumEffect();contentDescription="Phổ tần âm thanh thực nghiệm"}
         panel.addView(spectrumView,LinearLayout.LayoutParams(-1,dp(48)).apply{topMargin=dp(5)})
     }
     private fun updateMusicMotion(playing:Boolean){
@@ -963,7 +952,7 @@ class MainActivity : Activity() {
     }
     private fun stopMusicMotion(){
         runCatching{musicVisualizer?.release()};musicVisualizer=null;visualizerAttempted=false
-        for(view in listOfNotNull(spectrumView,perimeterSpectrum)){if(view.visibility!=View.GONE)view.visibility=View.GONE;view.clear()}
+        spectrumView?.let{if(it.visibility!=View.GONE)it.visibility=View.GONE;it.clear()}
     }
 
     private var switchingDashboard=false
@@ -1318,6 +1307,9 @@ class MainActivity : Activity() {
     private fun card() = column().apply { background=GradientDrawable().apply { setColor(0x14ffffff); cornerRadius=dp(12).toFloat();setStroke(dp(1),0x15ffffff) }; setPadding(dp(15),dp(13),dp(15),dp(13)) }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if(prefs.getInt("spectrumCatalogVersion",0)<2){
+            prefs.edit().putInt("spectrumEffect",SpectrumView.migrateEffect(prefs.getInt("spectrumEffect",0))).putInt("spectrumCatalogVersion",2).apply()
+        }
         prefs.edit().remove("musicMotion").remove("manualPowerHost").remove("host").remove("speakerVolumeSwipe").apply()
         finishId=prefs.getString("speakerFinishID","tropical") ?: "tropical"
         immersive=runCatching{prefs.getBoolean("lastDashboardExpanded",false)}.getOrDefault(false)
@@ -1367,7 +1359,7 @@ class MainActivity : Activity() {
         val scale=speakerPercent/100f
         val canvasWidth=minOf(dp((180*scale).roundToInt()),(resources.displayMetrics.widthPixels-dp(76)).coerceAtLeast(dp(120)))
         val canvasHeight=(canvasWidth*248.4f/180f).roundToInt()
-        hero.addView(speakerSpectrumFrame(art,canvasWidth),LinearLayout.LayoutParams(-1,canvasHeight+if(perimeterEnabled())dp(32) else 0).apply{topMargin=dp(8);gravity=Gravity.CENTER_HORIZONTAL})
+        hero.addView(art,LinearLayout.LayoutParams(canvasWidth,canvasHeight).apply{topMargin=dp(8);gravity=Gravity.CENTER_HORIZONTAL})
         hero.addBlock(title,4);bindName();addTimerLabel(hero)
         powerButton=button("Bật loa"){toggleSpeakerPower()}.apply{setOnLongClickListener{powerDialog();true};textSize=15f;setTextColor(Color.WHITE);background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33ffffff),GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(mix(themeFabric,base,0.38f),mix(finish.cap,base,0.66f))).apply{cornerRadius=dp(10).toFloat()},null)}
         hero.addView(powerButton,LinearLayout.LayoutParams(-1,dp(46)).apply{topMargin=dp(4)})
@@ -1403,7 +1395,7 @@ class MainActivity : Activity() {
         media.addBlock(mediaHeading,0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);attachSpectrum(media);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.25  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.26  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1436,7 +1428,7 @@ class MainActivity : Activity() {
         art.addView(artPlus,FrameLayout.LayoutParams(1,1));art.addView(artMinus,FrameLayout.LayoutParams(1,1))
         art.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->if(art===artFrame)layoutHotspots(art)}
         val canvasWidth=minOf(dp((220*speakerPercent/125f).roundToInt()),(resources.displayMetrics.widthPixels-dp(32)).coerceAtLeast(dp(120)))
-        hero.addView(speakerSpectrumFrame(art,canvasWidth),LinearLayout.LayoutParams(-1,0,1f).apply{gravity=Gravity.CENTER_HORIZONTAL;topMargin=dp(4)})
+        hero.addView(art,LinearLayout.LayoutParams(canvasWidth,0,1f).apply{gravity=Gravity.CENTER_HORIZONTAL;topMargin=dp(4)})
         title=label("BOOM 3",21f,bold=true).apply{gravity=Gravity.CENTER;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         val nameRow=row()
         micButton=button(""){toggleMic()}.apply{minWidth=0;minimumWidth=0;setPadding(0,0,0,0)}
@@ -2349,7 +2341,6 @@ class MainActivity : Activity() {
         box.addBlock(summary,8)
         val cards=mutableListOf<LinearLayout>()
         val titles=mutableListOf<TextView>()
-        val speakerPreview=(speakerArt.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.takeUnless{it.isRecycled} ?: speakerBitmap(finish.id,true)
         fun refreshSelection(){
             summary.text="Đang chọn: "+SpectrumView.styles[current]
             for(i in cards.indices){
@@ -2371,13 +2362,6 @@ class MainActivity : Activity() {
                 val demo=FrameLayout(this).apply{background=bg(0x44000000,10);clipToOutline=true}
                 val preview=SpectrumView(this).apply{effect=index;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
                 demo.addView(preview,FrameLayout.LayoutParams(-1,-1))
-                if(SpectrumView.isPerimeter(index) && speakerPreview!=null){
-                    val art=FrameLayout(this)
-                    val image=ImageView(this).apply{setImageBitmap(speakerPreview);scaleType=ImageView.ScaleType.FIT_CENTER;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
-                    art.addView(image,FrameLayout.LayoutParams(-1,-1))
-                    demo.addView(art,FrameLayout.LayoutParams(dp(55),-1,Gravity.CENTER).apply{topMargin=dp(11);bottomMargin=dp(11)})
-                    preview.speakerImage=image
-                }
                 preview.showPreview(accent)
                 tile.addView(demo,LinearLayout.LayoutParams(-1,dp(84)))
                 val title=label(SpectrumView.styles[index],12f,Color.WHITE,true).apply{gravity=Gravity.CENTER;minLines=2;maxLines=2}
@@ -2414,7 +2398,7 @@ class MainActivity : Activity() {
         settingToggle(display,"Full màn hoàn toàn","hideSystemBars",false,"Ẩn thanh trạng thái và điều hướng"){applyFullscreen()}
         settingToggle(display,"% pin trong biểu tượng","batteryPercentInside",true){sync()}
         settingToggle(display,"Rung khi ấn","tapHaptic",true)
-        settingToggle(display,"Spectrum (thử nghiệm)","audioSpectrum",false,"48 dải tần · 30 hiệu ứng · RGB và viền loa"){enabled->
+        settingToggle(display,"Spectrum (thử nghiệm)","audioSpectrum",false,"48 dải tần · 22 hiệu ứng mượt · RGB"){enabled->
             if(enabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
             else{render()}
         }
@@ -2459,7 +2443,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.25",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.26",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
