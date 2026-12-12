@@ -128,9 +128,9 @@ class MainActivity : Activity() {
     }
     private fun loadDashboardArtwork(){
         val id=finish.id
-        if(backdropKey!=id)backdropArt.setImageBitmap(artworkCache.get(id+"-backdrop"))
+        if(backdropKey!=id)artworkCache.get(id+"-backdrop")?.let{crossfadeImage(backdropArt,it)}
         if(artworkPendingId==id)return
-        if(cachedPreviewId==id && backdropKey==id){artworkGeneration++;artworkPendingId=null;backdropArt.setImageBitmap(backdropBitmap);return}
+        if(cachedPreviewId==id && backdropKey==id){artworkGeneration++;artworkPendingId=null;crossfadeImage(backdropArt,backdropBitmap);return}
         artworkPendingId=id
         val token=++artworkGeneration
         artworkWorker.execute{
@@ -140,7 +140,7 @@ class MainActivity : Activity() {
                 if(destroyed || token!=artworkGeneration)return@post
                 artworkPendingId=null;if(id!=finish.id)return@post
                 cachedPreviewId=id;cachedPreview=preview;backdropKey=id;backdropBitmap=backdrop
-                backdropArt.setImageBitmap(backdrop);refreshDialogTheme()
+                crossfadeImage(backdropArt,backdrop);refreshDialogTheme()
                 if(originalArtwork.current(id)==null){speakerArt.setImageBitmap(preview);artFrame.post{if(!destroyed && id==finish.id)layoutHotspots(artFrame)}}
             }
         }
@@ -449,7 +449,7 @@ class MainActivity : Activity() {
         "mute"->"Tắt tiếng";"unmute"->"Bật tiếng";"play"->"Phát nhạc";"pause"->"Dừng nhạc"
         "next"->"Bài tiếp";"previous"->"Bài trước";else->"Phát / dừng"
     }
-    private fun repeatTitle(repeat:String)=when(repeat){"daily"->"Hằng ngày";"weekdays"->"Thứ 2 – thứ 6";"weekly"->"Hằng tuần";"monthly"->"Hằng tháng";else->"Một lần"}
+    private fun repeatTitle(repeat:String)=if(repeat.startsWith("days:"))SchedulePolicy.days(repeat).sorted().joinToString(" · "){if(it==7)"CN" else "T"+(it+1)} else when(repeat){"daily"->"Hằng ngày";"weekdays"->"Thứ 2 – thứ 6";"weekly"->"Hằng tuần";"monthly"->"Hằng tháng";else->"Một lần"}
     private fun formatSchedule(at:Long)=java.text.SimpleDateFormat("HH:mm · dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date(at))
     private fun paintSleep(){
         val next=schedules.filter{it.enabled && it.address==classic?.address}.minByOrNull{it.at}
@@ -580,7 +580,20 @@ class MainActivity : Activity() {
         val dateRow=row();dateRow.addWeight(dateButton);dateRow.addWeight(timeButton,8);body.addBlock(dateRow,4)
         val repeatButton=button(repeatTitle(repeat)){}
         repeatButton.setOnClickListener{
-            showChoices("Lặp lại",choices=SchedulePolicy.repeats.map{key->Choice(repeatTitle(key),selected=key==repeat){repeat=key;repeatButton.text=repeatTitle(key)}})
+            showChoices("Lặp lại",choices=SchedulePolicy.repeats.map{key->Choice(repeatTitle(key),selected=key==repeat){repeat=key;repeatButton.text=repeatTitle(key)}}+Choice("Chọn ngày trong tuần",selected=repeat.startsWith("days:")){
+                val chosen=SchedulePolicy.days(repeat).toMutableSet()
+                val panel=column().apply{setPadding(dp(16),dp(6),dp(16),dp(10))}
+                for(day in 1..7){
+                    val check=CheckBox(this).apply{text=if(day==7)"Chủ nhật" else "Thứ "+(day+1);setTextColor(Color.WHITE);buttonTintList=ColorStateList.valueOf(accent);isChecked=day in chosen;setOnCheckedChangeListener{_,on->if(on)chosen.add(day) else chosen.remove(day)}}
+                    panel.addBlock(check,0)
+                }
+                val dialog=AlertDialog.Builder(this).setTitle("Ngày lặp lại").setView(panel).setNegativeButton("Hủy",null).setPositiveButton("Lưu",null).create()
+                showThemedDialog(dialog)
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+                    if(chosen.isEmpty())return@setOnClickListener
+                    repeat="days:"+chosen.sorted().joinToString(",");repeatButton.text=repeatTitle(repeat);dialog.dismiss()
+                }
+            })
         }
         body.addBlock(label("Lặp lại",12f,accent,true),12);body.addBlock(repeatButton,4)
         body.addBlock(label("Chỉ thực hiện trên loa đã chọn khi tạo lịch. Tác vụ nhạc cần phiên phát đang có.",11f,0xffb6c7ca.toInt()),12)
@@ -588,7 +601,8 @@ class MainActivity : Activity() {
         val dialog=AlertDialog.Builder(this).setTitle(if(existing==null)"Thêm hẹn giờ" else "Sửa hẹn giờ").setView(scroll).setNegativeButton("Hủy",null).setPositiveButton("Lưu",null).create()
         showThemedDialog(dialog)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
-            val at=cal.timeInMillis
+            val requested=cal.timeInMillis
+            val at=if(repeat.startsWith("days:"))SchedulePolicy.firstMatching(requested,repeat) else requested
             if(at<=System.currentTimeMillis()){errorLabel.text="Chọn thời điểm trong tương lai.";return@setOnClickListener}
             val item=BoomSchedule(existing?.id ?: UUID.randomUUID().toString(),address,name,action,level,at,repeat,true)
             val index=schedules.indexOfFirst{it.id==item.id}
@@ -658,17 +672,31 @@ class MainActivity : Activity() {
         }
     }
     private fun buttonSize(base:Int)=dp((base*prefs.getInt("controlScale",100).coerceIn(90,120)/100f).roundToInt())
-    private fun scheduleIcon():Button=button("◷"){sleepChoices()}.apply{textSize=24f;minWidth=0;minimumWidth=0;setPadding(0,0,0,0);contentDescription="Hẹn giờ";background=bg(0x20ffffff,24)}
+    private fun scheduleIcon():Button=button(""){sleepChoices()}.apply{icon(this,"clock",Color.WHITE,26);minWidth=0;minimumWidth=0;minHeight=0;minimumHeight=0;setPadding(0,0,0,0);contentDescription="Hẹn giờ";background=bg(0x20ffffff,24)}
     private fun addTimerLabel(container:LinearLayout){
         timerLabel=label("",11f,accent,true).apply{gravity=Gravity.CENTER;visibility=View.GONE;setOnClickListener{sleepChoices()}}
         container.addBlock(timerLabel!!,0);paintSleep()
     }
     private fun bindName(){title.setOnLongClickListener{renameSpeaker();true}}
+    private fun crossfadeImage(view:ImageView,bitmap:Bitmap?){
+        val previous=view.tag as? Bitmap
+        if(previous===bitmap)return
+        view.tag=bitmap
+        val old=previous?.takeUnless{it.isRecycled}
+        val next=bitmap?.takeUnless{it.isRecycled}
+        val a:android.graphics.drawable.Drawable=old?.let{android.graphics.drawable.BitmapDrawable(resources,it)} ?: android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        val b:android.graphics.drawable.Drawable=next?.let{android.graphics.drawable.BitmapDrawable(resources,it)} ?: android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        view.visibility=View.VISIBLE
+        if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+            val transition=android.graphics.drawable.TransitionDrawable(arrayOf(a,b)).apply{isCrossFadeEnabled=true}
+            view.setImageDrawable(transition);transition.startTransition(420)
+            view.postDelayed({if(view.drawable===transition){view.setImageBitmap(next);if(next==null)view.visibility=View.GONE}},440)
+        }else{view.setImageBitmap(next);view.visibility=if(next==null)View.GONE else View.VISIBLE}
+    }
     private fun applyCoverBackdrop(){
         if(!::coverArt.isInitialized)return
         val bitmap=coverBitmap?.takeUnless{it.isRecycled}?.takeIf{prefs.getBoolean("coverBackground",true)}
-        if(coverArt.tag!==bitmap){coverArt.tag=bitmap;coverArt.setImageBitmap(bitmap)}
-        coverArt.visibility=if(bitmap==null)View.GONE else View.VISIBLE
+        crossfadeImage(coverArt,bitmap)
     }
     private fun updateTrackTint(value:Int?){
         val color=if(prefs.getBoolean("coverBackground",true))value else null
@@ -751,7 +779,7 @@ class MainActivity : Activity() {
     private lateinit var trackTotal:TextView
     private lateinit var playButton:Button
     private var mediaController:MediaController?=null
-    private data class MediaSnapshot(val controller:MediaController?,val metadata:MediaMetadata?,val state:PlaybackState?,val granted:Boolean,val tint:Int?=null,val cover:Bitmap?=null,val coverKey:String?=null)
+    private data class MediaSnapshot(val controller:MediaController?,val metadata:MediaMetadata?,val state:PlaybackState?,val granted:Boolean,val tint:Int?=null,val cover:Bitmap?=null,val coverKey:String?=null,val square:Bitmap?=null)
     private var mediaSnapshot=MediaSnapshot(null,null,null,false)
     private var mediaReadInFlight=false
     private var mediaLastRead=0L
@@ -762,6 +790,7 @@ class MainActivity : Activity() {
     }
     private var workerCoverKey:String?=null
     private var workerCover:Bitmap?=null
+    private var workerSquare:Bitmap?=null
     private fun refreshMedia(force:Boolean=false){
         if(destroyed || !foreground || mediaReadInFlight)return
         val now=SystemClock.elapsedRealtime()
@@ -796,9 +825,10 @@ class MainActivity : Activity() {
                 val key=if(image==null)null else mediaIdentity(metadata)+"/"+image.width+"/"+image.height+"/"+(tint ?: 0)
                 if(key!=workerCoverKey){
                     workerCoverKey=key
-                    workerCover=if(image==null)null else runCatching{CoverBlur.create(image)}.getOrNull()
+                    workerSquare=image?.let{runCatching{CoverBlur.square(it)}.getOrNull()}
+                    workerCover=workerSquare?.let{runCatching{CoverBlur.create(it)}.getOrNull()}
                 }
-                MediaSnapshot(selected?.first,metadata,selected?.second,granted,tint,workerCover,key)
+                MediaSnapshot(selected?.first,metadata,selected?.second,granted,tint,workerCover,key,workerSquare)
             }.getOrElse{MediaSnapshot(null,null,null,false)}
             main.post{
                 mediaReadInFlight=false
@@ -1080,7 +1110,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.10  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.11  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1193,7 +1223,7 @@ class MainActivity : Activity() {
         trackSeek.visibility=visibility;mediaTimes?.visibility=visibility;mediaControls?.visibility=visibility
         setTextIfChanged(trackTitle,metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Chưa có bài hát")
         setTextIfChanged(trackArtist,metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: if(controller==null && !mediaSnapshot.granted)"Chạm để cấp quyền nhạc" else if(controller==null)"Mở ứng dụng phát nhạc" else "")
-        val image=metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        val image=mediaSnapshot.square
         trackImage.visibility=if(image==null)View.GONE else View.VISIBLE
         if(trackImage.tag!==image){trackImage.tag=image;trackImage.setImageBitmap(image)}
         mediaDuration=metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0) ?: 0
@@ -1962,7 +1992,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.10",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.11",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
@@ -1992,17 +2022,18 @@ class MainActivity : Activity() {
         w.setGravity(Gravity.CENTER)
         w.setLayout(minOf((resources.displayMetrics.widthPixels*0.92f).toInt(),dp(480)),-2)
         w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        w.setDimAmount(0.30f)
+        w.setDimAmount(if(themedDialogs.size>1)0.12f else 0.25f)
         applyDialogTheme(dialog)
     }
     private fun refreshDialogTheme(){themedDialogs.toList().filter{it.isShowing}.forEach{applyDialogTheme(it)}}
     private fun applyDialogTheme(dialog:AlertDialog){
         val w=dialog.window ?: return
         val shape=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(mix(themeFabric,0xff142027.toInt(),0.58f),mix(themeCap,0xff12171d.toInt(),0.72f))).apply{cornerRadius=dp(24).toFloat();setStroke(dp(1),translucent(accent,0.55f))}
-        val current=coverBitmap.takeIf{prefs.getBoolean("coverBackground",true)} ?: backdropBitmap.takeIf{backdropKey==finish.id} ?: artworkCache.get(finish.id+"-backdrop")
-        val clipped=if(current==null)shape else android.graphics.drawable.LayerDrawable(arrayOf(shape,android.graphics.drawable.BitmapDrawable(resources,current).apply{gravity=Gravity.FILL;alpha=105},GradientDrawable().apply{setColor(0x66000000);cornerRadius=dp(24).toFloat()}))
+        val current=coverBitmap?.takeUnless{it.isRecycled}?.takeIf{prefs.getBoolean("coverBackground",true)} ?: backdropBitmap.takeIf{backdropKey==finish.id} ?: artworkCache.get(finish.id+"-backdrop")
+        val clipped=if(current==null)shape else android.graphics.drawable.LayerDrawable(arrayOf(shape,android.graphics.drawable.BitmapDrawable(resources,current).apply{gravity=Gravity.FILL;alpha=55},GradientDrawable().apply{setColor(0x44000000);cornerRadius=dp(24).toFloat()}))
         w.setBackgroundDrawable(clipped)
         w.decorView.clipToOutline=true
+        if(dialog is android.app.DatePickerDialog || dialog is android.app.TimePickerDialog){dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.text="Xong";dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.text="Hủy"}
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(accent)
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)

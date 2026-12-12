@@ -20,4 +20,8 @@ class SchedulePolicyTest {
     @Test fun monthlyClampsShortMonth(){
         assertEquals(at("2027-02-28T08:15"),SchedulePolicy.nextAfter(at("2027-01-31T08:15"),"monthly",at("2027-02-01T00:00"),zone))
     }
+    @Test fun customDaysIncludeSundayAndSkipUnselectedDays(){
+        assertEquals(at("2026-12-13T08:15"),SchedulePolicy.nextAfter(at("2026-12-11T08:15"),"days:1,7",at("2026-12-11T09:00"),zone))
+        assertEquals(at("2026-12-14T08:15"),SchedulePolicy.firstMatching(at("2026-12-12T08:15"),"days:1",zone))
+    }
 }
