@@ -82,8 +82,8 @@ class MainActivity : Activity() {
     private fun updateBackdrop(dimmed:Boolean){
         if(!::backdropRoot.isInitialized || backdropDimmed==dimmed)return
         backdropDimmed=dimmed
-        val fabric=if(dimmed)0xff505050.toInt() else themeFabric
-        val cap=if(dimmed)0xff303030.toInt() else themeCap
+        val fabric=if(dimmed)0xff505050.toInt() else lastTrackTint?.let{mix(themeFabric,it,0.45f)} ?: themeFabric
+        val cap=if(dimmed)0xff303030.toInt() else lastTrackTint?.let{mix(themeCap,it,0.24f)} ?: themeCap
         val dark=if(dimmed)0xff111111.toInt() else 0xff111115.toInt()
         val chrome=chromeColor(fabric)
         backdropRoot.setBackgroundColor(dark)
@@ -320,6 +320,95 @@ class MainActivity : Activity() {
     private var pendingPermissionDenied: (() -> Unit)? = null
     private var destroyed = false
     private var immersive=false
+    private var swipeVolume=false
+    private var swipeStep=0
+    private var mediaControls:View?=null
+    private var mediaTimes:View?=null
+    private var timerLabel:TextView?=null
+    private var sleepUntil=0L
+    private var sleepTarget:String?=null
+    private var idleSince=0L
+    private var lowBatteryWarned=false
+    private var fadeInProgress=false
+    private var lastTrackTint:Int?=null
+    private fun deviceKey(prefix:String)=classic?.address?.let{prefix+it}
+    private fun displayName():String {
+        val alias=deviceKey("alias.")?.let{prefs.getString(it,null)}
+        return alias?.takeIf{it.isNotBlank()} ?: runCatching{classic?.name ?: bleName.ifEmpty{"BOOM 3"}}.getOrDefault("BOOM 3")
+    }
+    private fun renameSpeaker(){
+        val key=deviceKey("alias.") ?: run{feedback("Chọn loa trước.");return}
+        val field=EditText(this).apply{setSingleLine(true);setText(displayName());selectAll();filters=arrayOf(android.text.InputFilter.LengthFilter(40))}
+        val dialog=AlertDialog.Builder(this).setTitle("Tên hiển thị của loa").setView(field)
+            .setPositiveButton("Lưu"){_,_->prefs.edit().putString(key,field.text.toString().trim()).apply();sync()}
+            .setNeutralButton("Tên gốc"){_,_->prefs.edit().remove(key).apply();sync()}.setNegativeButton("Hủy",null).create()
+        showThemedDialog(dialog)
+    }
+    private fun rememberedVolume():Int?=deviceKey("volume.")?.let{prefs.getInt(it,-1).takeIf{v->v in 1..31}}
+    private fun rememberVolume(value:Int){
+        if(value in 1..31 && !fadeInProgress)deviceKey("volume.")?.let{key->if(prefs.getInt(key,-1)!=value)prefs.edit().putInt(key,value).apply()}
+    }
+    private fun clearSleep(){sleepUntil=0L;sleepTarget=null;idleSince=0;paintSleep()}
+    private fun paintSleep(){
+        val left=ComfortPolicy.remainingSeconds(sleepUntil,SystemClock.elapsedRealtime())
+        timerLabel?.let{v->v.visibility=if(sleepUntil>0)View.VISIBLE else View.GONE;setTextIfChanged(v,if(sleepUntil>0)"Tắt loa sau "+mediaClock(left*1000) else "")}
+    }
+    private fun sleepChoices(){
+        if(classic==null){feedback("Chọn loa trước.");return}
+        showChoices("Hẹn giờ tắt loa","Hoạt động khi ứng dụng đang mở.",listOf(0,5,15,30,60,120).map{minutes->
+            Choice(if(minutes==0)"Hủy hẹn giờ" else "$minutes phút",selected=minutes==0 && sleepUntil==0L){
+                if(minutes==0)clearSleep() else{sleepTarget=classic?.address;sleepUntil=SystemClock.elapsedRealtime()+minutes*60000L;paintSleep()}
+            }
+        })
+    }
+    private val comfortPoll=object:Runnable{
+        override fun run(){
+            if(destroyed || !foreground)return
+            paintSleep()
+            val now=SystemClock.elapsedRealtime()
+            val ready=classic!=null && powerReady() && !busy && !gattBusy && !liveVolume && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence())
+            if(sleepUntil>0 && sleepTarget!=classic?.address)clearSleep()
+            if(sleepUntil>0 && now>=sleepUntil && ready){clearSleep();requestPower(false)}
+            val idleMinutes=prefs.getInt("idleMinutes",0)
+            val state=mediaSnapshot.state?.state
+            val playing=state==PlaybackState.STATE_PLAYING
+            val knownIdle=mediaSnapshot.granted && mediaSnapshot.controller!=null && (state==PlaybackState.STATE_PAUSED || state==PlaybackState.STATE_STOPPED) && !audio.isMusicActive && micState==0
+            if(!ready || !knownIdle || idleMinutes<=0)idleSince=0
+            else if(idleSince==0L)idleSince=now
+            else if(now-idleSince>=idleMinutes*60000L){idleSince=0;requestPower(false)}
+            val battery=batteryValue
+            if(battery!=null && battery>20)lowBatteryWarned=false
+            if(ready && prefs.getBoolean("voiceLowBattery",false) && battery!=null && battery<=15 && !lowBatteryWarned){
+                lowBatteryWarned=true;speakerCommand("Loa đọc pin",Protocol.announceBattery)
+            }
+            main.postDelayed(this,1000)
+        }
+    }
+    private fun buttonSize(base:Int)=dp((base*prefs.getInt("controlScale",100).coerceIn(90,120)/100f).roundToInt())
+    private fun addTimerLabel(container:LinearLayout){
+        timerLabel=label("",11f,accent,true).apply{gravity=Gravity.CENTER;visibility=View.GONE;setOnClickListener{sleepChoices()}}
+        container.addBlock(timerLabel!!,0);paintSleep()
+    }
+    private fun bindName(){title.setOnLongClickListener{renameSpeaker();true}}
+    private fun updateTrackTint(value:Int?){
+        val color=if(prefs.getBoolean("albumTint",false))value else null
+        if(color!=lastTrackTint){lastTrackTint=color;backdropDimmed=null;if(::heroPanel.isInitialized)updateBackdrop(!wantsOff() || activePower==false)}
+    }
+    private fun updateMusicMotion(playing:Boolean){
+        if(!::speakerArt.isInitialized)return
+        val enabled=playing && foreground && immersive && prefs.getBoolean("musicMotion",false) && android.animation.ValueAnimator.areAnimatorsEnabled()
+        if(enabled && musicAnimator?.isRunning!=true){
+            val target=speakerArt
+            musicAnimator=android.animation.ValueAnimator.ofFloat(0f,1f).apply{
+                duration=1200;repeatCount=android.animation.ValueAnimator.INFINITE;repeatMode=android.animation.ValueAnimator.REVERSE
+                addUpdateListener{a->target.translationY=-dp(2)*(a.animatedValue as Float)}
+                start()
+            }
+        }else if(!enabled)stopMusicMotion()
+    }
+    private var musicAnimator:android.animation.ValueAnimator?=null
+    private fun stopMusicMotion(){musicAnimator?.cancel();musicAnimator=null;if(::speakerArt.isInitialized)speakerArt.translationY=0f}
+
     private var switchingDashboard=false
     private lateinit var dashboardContent:LinearLayout
     private fun tapHaptic(view:View){
@@ -364,7 +453,7 @@ class MainActivity : Activity() {
     private lateinit var trackTotal:TextView
     private lateinit var playButton:Button
     private var mediaController:MediaController?=null
-    private data class MediaSnapshot(val controller:MediaController?,val metadata:MediaMetadata?,val state:PlaybackState?,val granted:Boolean)
+    private data class MediaSnapshot(val controller:MediaController?,val metadata:MediaMetadata?,val state:PlaybackState?,val granted:Boolean,val tint:Int?=null)
     private var mediaSnapshot=MediaSnapshot(null,null,null,false)
     private var mediaReadInFlight=false
     private var mediaLastRead=0L
@@ -385,7 +474,12 @@ class MainActivity : Activity() {
                 val sessions=if(granted)getSystemService(MediaSessionManager::class.java).getActiveSessions(mediaComponent) else emptyList()
                 val states=sessions.map{it to it.playbackState}
                 val selected=states.firstOrNull{it.second?.state==PlaybackState.STATE_PLAYING} ?: states.firstOrNull()
-                MediaSnapshot(selected?.first,selected?.first?.metadata,selected?.second,granted)
+                val metadata=selected?.first?.metadata
+                val tint=runCatching{
+                    val art=metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                    art?.let{it.getPixel(it.width/2,it.height/2)}
+                }.getOrNull()
+                MediaSnapshot(selected?.first,metadata,selected?.second,granted,tint)
             }.getOrElse{MediaSnapshot(null,null,null,false)}
             main.post{
                 mediaReadInFlight=false
@@ -559,10 +653,10 @@ class MainActivity : Activity() {
             try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; sync(); if(classic!=null)direct("Đọc âm lượng"){ readVolume(it) } } catch(_:Exception){}
         }
     }
-    override fun onResume(){super.onResume();foreground=true;mediaLastRead=0;routeCheckedAt=0;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn()}
-    override fun onPause(){foreground=false;mediaEpoch++;mediaExpectedPlaying=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
+    override fun onResume(){super.onResume();foreground=true;mediaLastRead=0;routeCheckedAt=0;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll)}
+    override fun onPause(){foreground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private var legacyScroll:ScrollView?=null
-    private fun render(){draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;if(immersive)renderExpanded() else {if(micState!=0)stopMic();renderLegacy()};applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
+    private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;if(immersive)renderExpanded() else {if(micState!=0)stopMic();renderLegacy()};applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderLegacy() {
         window.statusBarColor=base
         stopHolds();holdStops.clear();soundButtons.clear()
@@ -595,7 +689,7 @@ class MainActivity : Activity() {
         val canvasWidth=minOf(dp((180*scale).roundToInt()),(resources.displayMetrics.widthPixels-dp(76)).coerceAtLeast(dp(120)))
         val canvasHeight=(canvasWidth*248.4f/180f).roundToInt()
         hero.addView(art,LinearLayout.LayoutParams(canvasWidth,canvasHeight).apply{topMargin=dp(8);gravity=Gravity.CENTER_HORIZONTAL})
-        hero.addBlock(title,4)
+        hero.addBlock(title,4);bindName();addTimerLabel(hero)
         val modeRow=row()
         modeRow.addWeight(label(finish.name.uppercase()+"  ·  ĐỔI MÀU",10f,accent,true).apply { gravity=Gravity.CENTER;letterSpacing=0.11f;minHeight=dp(44);setOnClickListener{tapHaptic(this);appearance()};installPressFeedback(this);contentDescription="Đổi giao diện loa" })
         modeRow.addView(button("↕"){switchDashboard()}.apply{contentDescription="Mở giao diện mở rộng";background=bg(0x16ffffff,12)},LinearLayout.LayoutParams(dp(44),dp(44)))
@@ -653,7 +747,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.4.0  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.1  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -690,12 +784,12 @@ class MainActivity : Activity() {
         title=label("BOOM 3",21f,bold=true).apply{gravity=Gravity.CENTER;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         val nameRow=row()
         micButton=button(""){toggleMic()}.apply{minWidth=0;minimumWidth=0;setPadding(0,0,0,0)}
-        nameRow.addView(micButton,LinearLayout.LayoutParams(dp(48),dp(48)))
+        if(!prefs.getBoolean("swapMainButtons",false))nameRow.addView(micButton,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)))
         updateMicState(micState,micMessage)
         nameRow.addWeight(title)
         powerButton=button(""){toggleSpeakerPower()}.apply{contentDescription="Nguồn loa";setOnLongClickListener{powerDialog();true};textSize=27f;minWidth=0;minimumWidth=0;setPadding(0,0,0,0)}
-        nameRow.addView(powerButton,LinearLayout.LayoutParams(dp(48),dp(48)))
-        hero.addBlock(nameRow,2)
+        if(prefs.getBoolean("swapMainButtons",false)){nameRow.addView(powerButton,0,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)));nameRow.addView(micButton,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)))}else nameRow.addView(powerButton,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)))
+        hero.addBlock(nameRow,2);bindName();addTimerLabel(hero)
         installHold(artPlus,1);installHold(artMinus,-1)
         val media=card().apply{setPadding(dp(14),dp(13),dp(14),dp(12))}
         musicPanel=media
@@ -703,7 +797,7 @@ class MainActivity : Activity() {
         trackImage=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP;background=bg(0x22ffffff,8);clipToOutline=true;visibility=View.GONE}
         meta.addView(trackImage,LinearLayout.LayoutParams(dp(54),dp(54)).apply{rightMargin=dp(10)})
         val trackInfo=column()
-        trackTitle=label("Chưa có bài hát",15f,bold=true).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
+        trackTitle=label("Chưa có bài hát",15f,bold=true).apply{setSingleLine(true);ellipsize=android.text.TextUtils.TruncateAt.MARQUEE;marqueeRepeatLimit=-1;isSelected=true}
         trackArtist=label("Mở ứng dụng phát nhạc",11f,0xffb6c7ca.toInt()).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         trackInfo.addBlock(trackTitle,0);trackInfo.addBlock(trackArtist,4);meta.addWeight(trackInfo)
         meta.setOnClickListener{tapHaptic(meta);openCurrentPlayer()};media.setOnClickListener{tapHaptic(media);openCurrentPlayer()};installPressFeedback(meta)
@@ -720,12 +814,12 @@ class MainActivity : Activity() {
         val times=row().apply{setPadding(dp(10),0,dp(10),0)}
         trackTime=label("—",10f,0xffb6c7ca.toInt());times.addWeight(trackTime)
         trackTotal=label("—",10f,0xffb6c7ca.toInt()).apply{gravity=Gravity.END};times.addWeight(trackTotal)
-        media.addBlock(times,0)
+        media.addBlock(times,0);mediaTimes=times
         val keys=row().apply{gravity=Gravity.CENTER}
         keys.addView(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,24);contentDescription="Bài trước";background=bg(Color.TRANSPARENT)},LinearLayout.LayoutParams(0,dp(64),1f))
         playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{contentDescription="Phát hoặc dừng";minWidth=0;minimumWidth=0;setPadding(0,0,0,0);background=roundOutline();icon(this,"play",Color.WHITE,26)}
         keys.addView(playButton,LinearLayout.LayoutParams(dp(64),dp(64)))
-        keys.addView(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,24);contentDescription="Bài tiếp";background=bg(Color.TRANSPARENT)},LinearLayout.LayoutParams(0,dp(64),1f));media.addBlock(keys,4)
+        keys.addView(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,24);contentDescription="Bài tiếp";background=bg(Color.TRANSPARENT)},LinearLayout.LayoutParams(0,dp(64),1f));media.addBlock(keys,4);mediaControls=keys
         body.addBlock(media,8)
         val controls=row();volumePanel=controls
         muteButton=button(""){mute()}.apply{contentDescription="Tắt hoặc bật tiếng";textSize=18f;minWidth=0;minimumWidth=0;background=bg(Color.TRANSPARENT)}
@@ -759,7 +853,11 @@ class MainActivity : Activity() {
         val pending=mediaExpectedPlaying
         if(pending!=null && (playing==pending || SystemClock.elapsedRealtime()>=mediaOptimisticUntil))mediaExpectedPlaying=null
         icon(playButton,if(mediaExpectedPlaying ?: playing)"pause" else "play",Color.WHITE,if(immersive)26 else 22)
+        updateTrackTint(mediaSnapshot.tint);updateMusicMotion(playing)
         if(!immersive)return
+        val compact=prefs.getBoolean("compactEmptyMedia",true) && mediaSnapshot.granted && controller==null
+        val visibility=if(compact)View.GONE else View.VISIBLE
+        trackSeek.visibility=visibility;mediaTimes?.visibility=visibility;mediaControls?.visibility=visibility
         setTextIfChanged(trackTitle,metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Chưa có bài hát")
         setTextIfChanged(trackArtist,metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: if(controller==null && !mediaSnapshot.granted)"Chạm để cấp quyền nhạc" else if(controller==null)"Mở ứng dụng phát nhạc" else "")
         val image=metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
@@ -792,15 +890,28 @@ class MainActivity : Activity() {
         when(ev.actionMasked){
             MotionEvent.ACTION_DOWN->{
                 swipeX=ev.rawX;swipeY=ev.rawY;swipeConsumed=false
+                swipeVolume=false;swipeStep=0
                 swipeAllowed=within(artFrame,swipeX,swipeY) && !within(artPlus,swipeX,swipeY) && !within(artMinus,swipeX,swipeY) && (immersive || (legacyScroll?.scrollY ?: 0)<=dp(8))
             }
-            MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_CANCEL->{swipeAllowed=false}
+            MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_CANCEL->{swipeAllowed=false;swipeVolume=false}
             MotionEvent.ACTION_MOVE->{
+                if(swipeAllowed && prefs.getBoolean("speakerVolumeSwipe",true) && artPlus.isEnabled){
+                    val dx=ev.rawX-swipeX;val dy=ev.rawY-swipeY
+                    if(!swipeVolume && ComfortPolicy.verticalGesture(dx,dy,dp(18).toFloat())){
+                        val cancel=MotionEvent.obtain(ev);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
+                        swipeVolume=true;swipeConsumed=true
+                    }
+                    if(swipeVolume){
+                        val step=ComfortPolicy.swipeSteps(dy,dp(22).toFloat())
+                        if(step!=swipeStep){adjust(step-swipeStep);swipeStep=step}
+                        return true
+                    }
+                }
                 if(!swipeConsumed && swipeAllowed && DashboardPolicy.shouldSwitch(ev.rawX-swipeX,ev.rawY-swipeY,dp(if(immersive)130 else 65).toFloat(),immersive)){
                     val cancel=MotionEvent.obtain(ev);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle();swipeConsumed=true;switchDashboard();return true
                 }
             }
-            MotionEvent.ACTION_UP->{swipeAllowed=false}
+            MotionEvent.ACTION_UP->{swipeAllowed=false;swipeVolume=false}
         }
         if(swipeConsumed){if(ev.actionMasked==MotionEvent.ACTION_UP || ev.actionMasked==MotionEvent.ACTION_CANCEL)swipeConsumed=false;return true}
         return super.dispatchTouchEvent(ev)
@@ -809,7 +920,7 @@ class MainActivity : Activity() {
     private fun sync() {
         if(destroyed) return
         expirePowerEvidence()
-        setTextIfChanged(title,try { classic?.name ?: bleName.ifEmpty { "BOOM 3" } } catch(_:SecurityException) { "BOOM 3" })
+        setTextIfChanged(title,displayName())
         setTextIfChanged(status,when { activePower==true || queuedPower==true -> "● Đang bật loa";activePower==false || queuedPower==false -> "● Đang tắt loa";powerRequestedOff -> "○ Đã gửi tắt · chưa xác nhận";routedToSpeaker() || freshVolumeEvidence() -> "● Loa đã kết nối";wakeRequestedAt>0 -> "● Đã gửi bật · chờ kết nối";busy || gattBusy -> "● Đang đồng bộ";classic!=null -> "○ Chưa rõ nguồn";else -> "○ Chưa chọn loa" })
         pin.setTextColor(if(batteryValue!=null)accent else 0xffa6afc3.toInt());batteryIcon(pin,if(batteryValue!=null)accent else 0xffa6afc3.toInt())
         val dimmed=!wantsOff() || activePower==false
@@ -916,6 +1027,7 @@ class MainActivity : Activity() {
         ))
     }
     private fun forgetSelection(){
+        clearSleep();lowBatteryWarned=false
         if(micState!=0)stopMic()
         pendingWake=false;stopScan();prefs.edit().remove(linkKey()).remove(batteryLinkKey()).apply()
         closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;activePower=null;queuedPower=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;classic=null;soundRequest=null;volumeVerified=false;volume=null;lastNonzero=null
@@ -928,6 +1040,7 @@ class MainActivity : Activity() {
             if(connectionBusy()){feedback("Loa đang xử lý, chưa thể đổi lựa chọn.")}
             else if(device==classic){feedback("Loa này đã được chọn.");if(volume==null)direct("Đọc âm lượng"){readVolume(it)}}
             else{
+                clearSleep();lowBatteryWarned=false
                 if(micState!=0)stopMic()
                 pendingWake=false;closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;volumeVerified=false;soundRequest=null;classic=device
                 prefs.edit().putString("classicAddress",device.address).remove("bleAddress").apply();volume=null;lastNonzero=null;sync();direct("Đọc âm lượng"){readVolume(it)}
@@ -954,7 +1067,7 @@ class MainActivity : Activity() {
                     if(result!=null) message="Đã đọc lại mức âm lượng từ loa."
                 } catch(e:Exception){ message="Chưa xác nhận: "+(e.message ?: "lỗi kết nối") }
                 finally { deadline?.cancel(false); try { s?.close() } catch(_:Exception){}; socket=null }
-                main.post { if(!destroyed){ busy=false; if(classic==device){ if(result!=null){volume=result;volumeVerified=true;lastVolumeEvidenceAt=SystemClock.elapsedRealtime();powerRequestedOff=false;offRequestedAt=0;wakeRequestedAt=0; if(result!!>0 && desiredVolume.get()!=0)lastNonzero=result} else if(action=="Tắt nguồn" || action=="Đặt âm lượng" || action=="Chỉnh âm lượng" || action=="Đổi trạng thái tắt tiếng" || action=="Đọc âm lượng") {volumeVerified=false;if(action=="Tắt nguồn") volume=null}; note(message) };completion?.invoke(result);sync();drainActions() } }
+                main.post { if(!destroyed){ busy=false; if(classic==device){ if(result!=null){volume=result;volumeVerified=true;lastVolumeEvidenceAt=SystemClock.elapsedRealtime();powerRequestedOff=false;offRequestedAt=0;wakeRequestedAt=0; if(result!!>0 && desiredVolume.get()!=0){lastNonzero=result;rememberVolume(result!!)}} else if(action=="Tắt nguồn" || action=="Đặt âm lượng" || action=="Chỉnh âm lượng" || action=="Đổi trạng thái tắt tiếng" || action=="Đọc âm lượng") {volumeVerified=false;if(action=="Tắt nguồn") volume=null}; note(message) };completion?.invoke(result);sync();drainActions() } }
             }
         }
     }
@@ -1155,7 +1268,7 @@ class MainActivity : Activity() {
         if(classic==null || powerRequestedOff || activePower!=null || queuedPower!=null){feedback("Loa chưa sẵn sàng.");return}
         val current=desiredVolume.get().takeIf{it>=0} ?: volume
         if(current==null){queuedMute=true;if(!busy && !gattBusy)direct("Đọc âm lượng"){readVolume(it)};return}
-        if(current>0){lastNonzero=current;displayTarget(0)}else displayTarget(lastNonzero ?: 1)
+        if(current>0){lastNonzero=current;displayTarget(0)}else displayTarget(lastNonzero ?: rememberedVolume() ?: 1)
     }
     private fun drainActions(){
         if(destroyed || busy || gattBusy || liveVolume || scanDialog!=null)return
@@ -1175,7 +1288,7 @@ class MainActivity : Activity() {
         lastBatteryAttempt=now;connectBle(d,BleTask.BATTERY,identityConfirmed=true)
     }
     private fun toggleSpeakerPower(){if(powerReady())requestPower(!wantsOff())}
-    private fun requestPower(on:Boolean){
+    private fun requestPower(on:Boolean,allowFade:Boolean=true){
         bleTrace("Power request: "+(if(on)"WAKE" else "OFF"))
         if(classic==null){bleTrace("Power blocked: no Classic selection");choose();return}
         if(activePower!=null || scanDialog!=null)return
@@ -1184,7 +1297,16 @@ class MainActivity : Activity() {
         powerEpoch++;stopHolds();desiredVolume.set(-1);pendingRelative=0;queuedMute=false
         wakeRequestedAt=0
         if(on){wake();return}
+        clearSleep()
         if(micState!=0)stopMic()
+        if(allowFade && prefs.getBoolean("fadeBeforeOff",false) && (routedToSpeaker() || freshVolumeEvidence()) && (volume ?: 0)>0){
+            val selected=classic;activePower=false;fadeInProgress=true;sync()
+            direct("Đặt âm lượng",completion={
+                fadeInProgress=false;activePower=null
+                if(!destroyed && classic==selected)requestPower(false,false)
+            }){socket->setVolume(socket,0)}
+            return
+        }
         withPermission {
             val verified=linkedBle()
             if(verified!=null){
@@ -1472,8 +1594,24 @@ class MainActivity : Activity() {
         settingToggle(display,"Full màn hoàn toàn","hideSystemBars",false,"Ẩn thanh trạng thái và điều hướng"){applyFullscreen()}
         settingToggle(display,"% pin trong biểu tượng","batteryPercentInside",true){sync()}
         settingToggle(display,"Rung khi ấn","tapHaptic",true)
+        settingToggle(display,"Vuốt thân loa chỉnh âm lượng","speakerVolumeSwipe",true,"Dùng nút chuyển chế độ khi bật tùy chọn này")
+        settingToggle(display,"Chuyển động khi phát nhạc","musicMotion",false,"Chuyển động nhẹ theo trạng thái phát; không thu âm"){updateMedia()}
+        settingToggle(display,"Màu nền theo ảnh bìa","albumTint",false){updateTrackTint(mediaSnapshot.tint)}
+        settingToggle(display,"Thu gọn khi chưa phát nhạc","compactEmptyMedia",true){paintMedia()}
+        settingToggle(display,"Đổi vị trí micro và nguồn","swapMainButtons",false){render()}
+        settingAction(display,"Kích thước nút nguồn và micro","90–120%"){
+            showChoices("Kích thước nút",choices=listOf(90,100,110,120).map{v->Choice("$v%",selected=prefs.getInt("controlScale",100)==v){prefs.edit().putInt("controlScale",v).apply();render()}})
+        }
         val speaker=settingsSection(box,"Điều khiển loa")
         settingToggle(speaker,"Tự cập nhật pin","autoBattery",true)
+        settingAction(speaker,"Đổi tên hiển thị",displayName()){renameSpeaker()}
+        settingAction(speaker,"Hẹn giờ tắt loa",if(sleepUntil>0)"Đang hẹn giờ" else "Chưa đặt"){sleepChoices()}
+        settingToggle(speaker,"Loa đọc pin khi còn 15%","voiceLowBattery",false)
+        settingToggle(speaker,"Giảm âm lượng trước khi tắt","fadeBeforeOff",false,"Dùng các bước âm lượng có đọc lại từ loa")
+        settingAction(speaker,"Tự tắt khi ngừng nhạc","Chỉ khi ứng dụng đang mở"){
+            showChoices("Tự tắt khi ngừng nhạc","Cần quyền đọc nhạc và trạng thái dừng xác định.",listOf(0,5,15,30,60).map{v->Choice(if(v==0)"Không tự tắt" else "$v phút",selected=prefs.getInt("idleMinutes",0)==v){prefs.edit().putInt("idleMinutes",v).apply();idleSince=0}})
+        }
+        settingAction(speaker,"Khôi phục âm lượng đã lưu","Riêng cho loa đang chọn"){val v=rememberedVolume();if(v!=null && classic!=null && !powerRequestedOff && powerReady())displayTarget(v) else feedback("Chưa có âm lượng đã lưu hoặc loa chưa sẵn sàng.")}
         settingToggle(speaker,"Chỉnh âm lượng trực tiếp","liveSlider",true,"Cập nhật ngay trong lúc kéo")
         settingAction(speaker,"Đồng bộ âm lượng","Đọc lại mức âm lượng thực tế"){direct("Đọc âm lượng"){readVolume(it)}}
         settingAction(speaker,"Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)}
@@ -1494,10 +1632,11 @@ class MainActivity : Activity() {
         }
         thickenSeek(slider);media.addBlock(slider,0)
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.0",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.1",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
+        settingAction(credits,"Phiên bản mới","Mở trang phát hành GitHub"){openProjectLink("https://github.com/trisanghy/ue-boom-control/releases")}
         settingAction(credits,"GitHub","Mã nguồn dự án"){openProjectLink("https://github.com/trisanghy/ue-boom-control")}
         settingAction(credits,"Đóng góp / Pull request","Góp ý và phát triển dự án"){openProjectLink("https://github.com/trisanghy/ue-boom-control/pulls")}
         settingAction(credits,"Chia sẻ ứng dụng","Giới thiệu BOOM Control"){
@@ -1533,7 +1672,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
     }
     override fun onDestroy(){
-        destroyed=true;themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);contentResolver.unregisterContentObserver(audioObserver);audio.unregisterAudioDeviceCallback(routeCallback);artworkWorker.shutdownNow();mediaWorker.shutdownNow();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
+        destroyed=true;stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);contentResolver.unregisterContentObserver(audioObserver);audio.unregisterAudioDeviceCallback(routeCallback);artworkWorker.shutdownNow();mediaWorker.shutdownNow();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
     }
     private fun appearance(){
         val scroll=ScrollView(this)
