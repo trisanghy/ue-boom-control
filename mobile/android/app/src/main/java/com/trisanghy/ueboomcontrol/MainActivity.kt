@@ -1888,7 +1888,7 @@ class MainActivity : Activity() {
                 idleSince=0;lowBatteryWarned=false;paintSleep()
                 if(micState!=0)stopMic()
                 pendingWake=false;closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;batteryRetryAfter=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;volumeVerified=false;soundRequest=null;classic=device
-                prefs.edit().putString("classicAddress",device.address).remove("bleAddress").apply();volume=null;lastNonzero=null;labAutoAttempts.remove(device.address);render();sync();refreshScheduleService();QuickControls.refresh(this);direct("Đọc âm lượng"){readVolume(it)}
+                prefs.edit().putString("classicAddress",device.address).remove("bleAddress").apply();volume=null;lastNonzero=null;labAutoAttempts.remove(device.address);if(prefs.getBoolean("lab.autoColor",true)){LabIdentity.lookup(prefs.getInt("lab.color."+device.address,-1))?.artwork?.let{finishId=it}};render();sync();refreshScheduleService();QuickControls.refresh(this);direct("Đọc âm lượng"){readVolume(it)}
             }
         }}
         showChoices("Loa đã ghép đôi",if(list.isEmpty())"Chưa tìm thấy loa BOOM đã ghép đôi." else "Chọn đúng loa của bạn.",choices+Choice("Mở Bluetooth","Thêm loa mới"){startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))})
@@ -2655,7 +2655,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control LAB  •  0.4.35-lab.1",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control LAB  •  0.4.35-lab.2",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Bản LAB độc lập","Cài từ GitHub Actions; không cập nhật từ bản chính"){openProjectLink("https://github.com/trisanghy/ue-boom-control/actions")}
