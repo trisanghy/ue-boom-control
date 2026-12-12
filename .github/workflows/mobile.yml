@@ -153,7 +153,7 @@ jobs:
           python3 prepare-original-metadata.py
           root="$(git rev-parse --show-toplevel)"
           git -C "$root" show FETCH_HEAD:ue-boom-control/assets/approved/v1/full/tropical.png > "$RUNNER_TEMP/boom-original.png"
-          swiftc Sources/ArtworkVerification.swift Sources/OriginalArtworkCatalog.swift Sources/DashboardMetrics.swift Sources/BatteryPollPolicy.swift Tests/main.swift -o "$RUNNER_TEMP/boom-artwork-test"
+          swiftc Sources/ArtworkVerification.swift Sources/OriginalArtworkCatalog.swift Sources/DashboardMetrics.swift Sources/BatteryPollPolicy.swift Sources/PowerIntent.swift Tests/main.swift -o "$RUNNER_TEMP/boom-artwork-test"
           "$RUNNER_TEMP/boom-artwork-test" tropical "$RUNNER_TEMP/boom-original.png"
       - name: Generate app project and icon
         run: |
@@ -174,13 +174,13 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' package/Payload/UEBoom.app/Info.plist
           test -s package/Payload/UEBoom.app/UEBoom
           lipo package/Payload/UEBoom.app/UEBoom -verify_arch arm64
-          (cd package && zip -qry ../../../dist/ios/BOOM-Control-0.2.7-unsigned.ipa Payload)
+          (cd package && zip -qry ../../../dist/ios/BOOM-Control-0.2.8-unsigned.ipa Payload)
           cd ../../dist/ios
-          unzip -t BOOM-Control-0.2.7-unsigned.ipa
+          unzip -t BOOM-Control-0.2.8-unsigned.ipa
           shasum -a 256 *.ipa > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: BOOM-Control-iOS-0.2.7-unsigned
+          name: BOOM-Control-iOS-0.2.8-unsigned
           path: dist/ios/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
