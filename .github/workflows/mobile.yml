@@ -102,6 +102,24 @@ jobs:
           cp ../../dist/android/BOOM-Control-0.4.9.apk app/build/outputs/apk/debug/app-debug.apk
           cd ../../dist/android
           sha256sum *.apk > SHA256SUMS.txt
+      - name: Publish verified Android update
+        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cd "$(git rev-parse --show-toplevel)"
+          version=$(python3 -c 'import re; print(re.search(r"versionName\s*=\s*\"([^\"]+)\"",open("mobile/android/app/build.gradle.kts").read()).group(1))')
+          test -n "$version"
+          tag="android-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Version already published; verify its checksum before allowing a rerun"
+            tmp=$(mktemp -d)
+            gh release download "$tag" --pattern SHA256SUMS.txt --dir "$tmp"
+            cmp "$tmp/SHA256SUMS.txt" dist/android/SHA256SUMS.txt
+            exit 0
+          fi
+          gh release create "$tag" "dist/android/BOOM-Control-$version.apk" dist/android/SHA256SUMS.txt dist/android/SIGNING.txt --target "$GITHUB_SHA" --title "BOOM Control Android $version" --notes "Verified Android CI build from $GITHUB_SHA" --prerelease
       - uses: actions/upload-artifact@v4
         with:
           name: BOOM-Control-Android-0.4.9
@@ -133,21 +151,6 @@ jobs:
           name: BOOM-Control-Android-screenshots
           path: dist/screenshots/android/
           if-no-files-found: error
-      - name: Publish verified Android update
-        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          cd "$(git rev-parse --show-toplevel)"
-          version=$(python3 -c 'import re; print(re.search(r"versionName\s*=\s*\"([^\"]+)\"",open("mobile/android/app/build.gradle.kts").read()).group(1))')
-          test -n "$version"
-          tag="android-v$version"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Version already published; refusing to replace existing signed APK"
-            exit 1
-          fi
-          gh release create "$tag" "dist/android/BOOM-Control-$version.apk" dist/android/SHA256SUMS.txt dist/android/SIGNING.txt --target "$GITHUB_SHA" --title "BOOM Control Android $version" --notes "Verified Android CI build from $GITHUB_SHA" --prerelease
   ios:
     if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[ios-port]')) || (github.event_name == 'workflow_dispatch' && inputs.platform != 'android')
     runs-on: macos-15
