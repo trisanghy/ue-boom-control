@@ -634,7 +634,7 @@ class MainActivity : Activity() {
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                 override fun onStartTrackingTouch(s:SeekBar){tapHaptic(s);mediaDragging=true;seekToken=mediaController?.sessionToken;seekDuration=mediaDuration;seekMediaId=mediaController?.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)}
                 override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){if(user && mediaDragging)showTrackTimes(seekDuration*p/1000,seekDuration)}
-                override fun onStopTrackingTouch(s:SeekBar){val c=mediaController;if(mediaDragging && seekToken!=null && c?.sessionToken==seekToken && c.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)==seekMediaId && seekDuration==mediaDuration && s.isEnabled)runCatching{c.transportControls.seekTo(seekDuration*s.progress/1000)};mediaDragging=false;seekToken=null}
+                override fun onStopTrackingTouch(s:SeekBar){val c=mediaController;if(mediaDragging && seekToken!=null && c!=null && c.sessionToken==seekToken && c.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)==seekMediaId && seekDuration==mediaDuration && s.isEnabled)runCatching{c.transportControls.seekTo(seekDuration*s.progress/1000)};mediaDragging=false;seekToken=null}
             })
         }
         thickenSeek(trackSeek)
@@ -1162,7 +1162,8 @@ class MainActivity : Activity() {
         }
         listView.adapter=items
         listView.setOnItemClickListener{_,view,_,_->
-            val hit=found[view.tag as? String] ?: return@setOnItemClickListener
+            val address=view.tag as? String ?: return@setOnItemClickListener
+            val hit=found[address] ?: return@setOnItemClickListener
             if(!hit.connectable)return@setOnItemClickListener
             stopScan();if(scanDialog===dialog)scanDialog=null;dialog.dismiss()
             if(hit.strong)connectBle(hit.device,task,identityConfirmed=true)
