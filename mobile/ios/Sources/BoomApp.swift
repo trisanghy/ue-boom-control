@@ -46,7 +46,11 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     @Published var scanning = false
     @Published var writing = false
     @Published var bluetoothInfo = "Đang khởi tạo Bluetooth…"
-    @Published var showAllDevices = false
+    @Published var showAllDevices = true
+    @Published private(set) var scanCount = 0
+    private var advertisedNames: [UUID: String] = [:]
+    private var audioRouteNames: [String] = []
+    var diagnosticText: String { logs.joined(separator: "\n") }
     @Published var note = "Chọn loa để bắt đầu."
     @Published private(set) var intent = PowerIntent()
     @Published private(set) var matchedAudioRoute = false
@@ -70,8 +74,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         if intent.sentAt != nil && !intent.fresh(now: now) { intent.reset() }
         if let _ = draining, drainingPeripheral?.state == .disconnected { drainToken = UUID(); draining = nil; drainingPeripheral = nil }
         if !writing && draining == nil && queuedPower != nil { runQueuedPower() }
+        if scanRequested && foreground && central.state == .poweredOn && !writing && draining == nil && queuedPower == nil { scan() }
     }
     func updateAudioRoute(_ names: [String]) {
+        audioRouteNames = names
         let matched = savedID != nil && PowerIntent.matchesRoute(name: name, outputs: names)
         let wasMatched = matchedAudioRoute
         if matched != matchedAudioRoute { matchedAudioRoute = matched }
@@ -148,11 +154,13 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             ready = savedID != nil
             status = ready ? "Loa đã lưu" : "Chưa chọn loa"
             recoverKnownDevices()
-            if scanRequested { scan() }
+            if scanRequested && foreground { scan() }
             else if UserDefaults.standard.object(forKey: "autoBattery") == nil || UserDefaults.standard.bool(forKey: "autoBattery") { pollBattery() }
         } else {
             clearQueuedPower(); intent.reset(); matchedAudioRoute = false
+            let resumeScan = scanRequested || scanning
             stopScan(); finish("Bluetooth chưa sẵn sàng")
+            scanRequested = resumeScan
             ready = false; status = "Bluetooth chưa sẵn sàng"; draining = nil; drainingPeripheral = nil
         }
     }
@@ -163,23 +171,27 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     func scan() {
         scanRequested = true
-        guard central.state == .poweredOn else { note = bluetoothInfo; return }
-        guard !writing, draining == nil, queuedPower == nil else { scanRequested = false; note = "Đang xử lý BLE."; return }
+        guard foreground, central.state == .poweredOn else { note = bluetoothInfo + " • Sẽ quét khi sẵn sàng."; return }
+        guard !writing, draining == nil, queuedPower == nil else { note = "Đang xử lý BLE; sẽ tự quét tiếp."; return }
         scanRequested = false
-        stopScan(); scanBuffer = ScanSnapshot()
+        stopScan(); scanBuffer = ScanSnapshot(); scanCount = 0; advertisedNames.removeAll()
         recoverKnownDevices()
-        scanning = true; note = "Quét toàn bộ BLE trong 60 giây. Có thể bật loa bằng nút vật lý."
+        scanning = true; note = "Đang quét BLE trong 60 giây. Bật loa bằng nút vật lý nếu cần."
+        trace("Start scan; recovered=\(scanBuffer.devices.count), route=\(audioRouteNames.joined(separator: ","))")
         let token = UUID(); scanToken = token
         central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
             guard let self = self, self.scanToken == token else { return }
             self.stopScan(); self.recoverKnownDevices()
-            self.note = self.devices.isEmpty ? "Chưa thấy ứng viên UE. Kiểm tra Bluetooth Standby hoặc Hiện tất cả BLE." : "Chọn loa để xác minh GATT nguồn UE."
+            self.note = self.devices.isEmpty ? (self.nearby.isEmpty ? "Không nhận được BLE có thể kết nối. Bật loa, để gần iPhone và quét lại." : "Chưa nhận diện được UE. Kiểm tra thiết bị không tên bên dưới.") : "Chọn loa để xác minh GATT nguồn UE."
         }
     }
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         guard scanning else { return }
-        let n = (advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? "").trimmingCharacters(in: .controlCharacters)
+        let advertisedName = (advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? "").trimmingCharacters(in: .controlCharacters.union(.whitespacesAndNewlines))
+        let cachedName = (peripheral.name ?? "").trimmingCharacters(in: .controlCharacters.union(.whitespacesAndNewlines))
+        let n = advertisedName.isEmpty ? cachedName : advertisedName
+        if !n.isEmpty { advertisedNames[peripheral.identifier] = n }
         let advertised = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         let overflow = advertisementData[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? []
         let data = advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data] ?? [:]
@@ -188,11 +200,12 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         let logitech = manufacturer.map { Array($0.prefix(2)) == [0xE0, 0x00] } ?? false
         let markers = (logitech ? ["Logitech 00E0"] : []) + uuids.map { $0.uuidString }
         let connectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? true
-        let likely = peripheral.identifier == savedID || n.lowercased().contains("boom") || n.lowercased().contains("ultimate ears") || logitech || hints.contains(where: { uuids.contains($0) })
+        let likely = peripheral.identifier == savedID || n.lowercased().contains("boom") || n.lowercased().contains("ultimate ears") || PowerIntent.matchesRoute(name: n, outputs: audioRouteNames) || logitech || hints.contains(where: { uuids.contains($0) })
         guard connectable else { return }
         guard likely || scanBuffer.nearby.count < 160 || scanBuffer.nearby.contains(where: { $0.identifier == peripheral.identifier }) else { return }
         if !scanBuffer.nearby.contains(where: { $0.identifier == peripheral.identifier }) {
             scanBuffer.nearby.append(peripheral)
+            scanCount = scanBuffer.nearby.count
             trace("Scan \(peripheral.identifier.uuidString.suffix(6)) \(n) \(markers.joined(separator: "/")) RSSI=\(RSSI) connectable=\(connectable)")
         }
         let signal = Int((Double(truncating: RSSI) / 5).rounded()) * 5
@@ -304,7 +317,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             if savedID != peripheral.identifier { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); intent.reset(); matchedAudioRoute = false }
             let same = savedID == peripheral.identifier
             UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: savedPeripheralKey)
-            let cleanName = peripheral.name?.trimmingCharacters(in: .controlCharacters) ?? ""
+            let cleanName = advertisedNames[peripheral.identifier] ?? peripheral.name?.trimmingCharacters(in: .controlCharacters.union(.whitespacesAndNewlines)) ?? ""
             name = cleanName.isEmpty ? (same ? name : "BOOM 3") : cleanName
             UserDefaults.standard.set(name, forKey: "verifiedBoomName")
             ready = true
@@ -430,7 +443,7 @@ struct Home: View {
     private var sizes: [Int] { [100,125,135,150,170] }
     private func tap() { if haptic { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
     private func power(_ on: Bool) {
-        if !ble.hasSelection { tap(); sheet = .devices; ble.scan(); return }
+        if !ble.hasSelection { tap(); openDevices(); return }
         guard ble.powerReady else { return }
         tap(); ble.setPower(on)
     }
@@ -475,7 +488,7 @@ struct Home: View {
         let color = level == nil ? Color(red: 0.65, green: 0.69, blue: 0.76) : tint
         return Button {
             tap()
-            if !ble.hasSelection { sheet = .devices; ble.scan() }
+            if !ble.hasSelection { openDevices() }
             else { ble.refreshBattery() }
         } label: {
             HStack(spacing: 4) {
@@ -592,7 +605,7 @@ struct Home: View {
                 }.buttonStyle(PressFeedback())
                 powerWide
                 HStack(spacing: 8) {
-                    Button { tap(); sheet = .devices; ble.scan() } label: {
+                    Button { tap(); openDevices() } label: {
                         Text("Đổi loa").font(.system(size: 14, weight: .semibold)).foregroundStyle(tint)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }.buttonStyle(PressFeedback())
@@ -608,7 +621,7 @@ struct Home: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.10)))
             utilities
             Text(ble.note).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Text("0.3.0 • BOOM Control").font(.caption2).foregroundStyle(.secondary)
+            Text("0.3.1 • BOOM Control").font(.caption2).foregroundStyle(.secondary)
         }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
             .frame(maxWidth: 510).frame(maxWidth: .infinity)
     }
@@ -667,7 +680,7 @@ struct Home: View {
     private var settingsContent: some View {
         VStack(spacing: 12) {
             section("Kết nối")
-            card { action("Chọn loa", detail: ble.hasSelection ? ble.name : "Chưa chọn") { sheet = .devices; ble.scan() } }
+            card { action("Chọn loa", detail: ble.hasSelection ? ble.name : "Chưa chọn") { openDevices() } }
             section("Giao diện loa")
             card {
                 action("Mẫu loa", detail: finish.name) { sheet = .appearance }
@@ -689,7 +702,7 @@ struct Home: View {
             }
             section("Giới thiệu")
             card {
-                Text("BOOM Control • 0.3.0").font(.headline)
+                Text("BOOM Control • 0.3.1").font(.headline)
                 Text("Phát triển bởi Nguyễn Trí Sang · trisanghy").font(.caption)
                 action("Website", detail: "trisanghy.github.io") { open("https://trisanghy.github.io/") }
                 action("GitHub") { open("https://github.com/trisanghy/ue-boom-control") }
@@ -698,20 +711,26 @@ struct Home: View {
             }
         }.padding(16)
     }
+    private func openDevices() { sheet = .devices; ble.scan() }
     private var deviceContent: some View {
         VStack(spacing: 10) {
             Text(ble.bluetoothInfo).font(.caption).foregroundStyle(.secondary)
-            if ble.scanning { ProgressView("Đang tìm loa…") }
+            if !route.isEmpty { Text("Đầu ra âm thanh: " + route).font(.caption).foregroundStyle(tint) }
+            if ble.scanning { ProgressView("Đang tìm loa… \(ble.scanCount) BLE") }
+            if ble.writing { ProgressView("Đang xác minh GATT…") }
+            if ble.devices.isEmpty && !ble.writing { Text("Chưa nhận diện loa UE. Thiết bị BLE không tên vẫn có thể là loa; chọn để kiểm tra GATT trước khi lưu.").font(.caption).foregroundStyle(.secondary) }
             ForEach(ble.devices, id: \.identifier) { p in
-                action(p.name ?? "Ứng viên UE", detail: ble.details[p.identifier] ?? "BLE đã lưu / kết nối") { ble.connect(p); sheet = nil }
+                action(p.name ?? "Ứng viên UE", detail: ble.details[p.identifier] ?? "BLE đã lưu / kết nối") { ble.connect(p) }.disabled(ble.writing)
             }
             Toggle("Hiện tất cả BLE", isOn: $ble.showAllDevices).padding(12)
             if ble.showAllDevices {
                 ForEach(ble.nearby.filter { p in !ble.devices.contains(where: { $0.identifier == p.identifier }) }, id: \.identifier) { p in
-                    action(p.name ?? "Thiết bị không tên", detail: ble.details[p.identifier] ?? "") { ble.connect(p); sheet = nil }
+                    action(p.name ?? "Thiết bị không tên", detail: ble.details[p.identifier] ?? "") { ble.connect(p) }.disabled(ble.writing)
                 }
             }
             action("Quét lại") { ble.scan() }
+            action("Sao chép nhật ký BLE") { UIPasteboard.general.string = ble.diagnosticText }
+            if ble.hasSelection { Text("Loa đã lưu: " + ble.name).font(.caption).foregroundStyle(tint) }
             if ble.hasSelection { action("Xóa loa đã lưu") { ble.disconnect(); sheet = nil } }
             Text(ble.note).font(.caption).foregroundStyle(.secondary)
         }.padding(16)
@@ -805,7 +824,13 @@ struct Home: View {
         .onReceive(poll) { _ in if scenePhase == .active { ble.tick(); if autoBattery && sheet == nil { ble.pollBattery() } } }
         .onChange(of: ble.name) { _ in updateRoute() }
         .onChange(of: ble.ready) { _ in updateRoute() }
-        .onChange(of: scenePhase) { phase in ble.setForeground(phase == .active); if phase == .active { updateRoute(); ble.tick() } }
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { ble.setForeground(false) }
+            else if phase == .active {
+                ble.setForeground(true); updateRoute(); ble.tick()
+                if sheet == .devices && !ble.scanning && !ble.writing { ble.scan() }
+            }
+        }
     }
 }
 @main struct BoomApp: App { var body: some Scene { WindowGroup { Home() } } }
