@@ -24,6 +24,16 @@ internal class SpectrumView(context:Context):View(context){
     private var tint=0xffa7d6cd.toInt()
     private var lastFrame=0L
     private var lastInput=0L
+    private var staticPreview=false
+    fun showPreview(color:Int){
+        staticPreview=true;tint=color;lastFrame=0L
+        for(i in displayed.indices){
+            val x=i.toFloat()/(BAND_COUNT-1)
+            val value=(0.12f+0.68f*abs(sin(i*0.19f+0.4f)*cos(i*0.073f))+0.13f*(1f-x)).coerceIn(0f,1f)
+            displayed[i]=value;targets[i]=value;peaks[i]=(value+0.13f).coerceAtMost(1f)
+        }
+        invalidate()
+    }
     var speakerImage:ImageView?=null
     private var cachedBitmap:Bitmap?=null
     private var normalizedContour:FloatArray?=null
@@ -79,7 +89,7 @@ internal class SpectrumView(context:Context):View(context){
         val left=parent.left+image.left+(image.width-iw)/2f
         val top=parent.top+image.top+(image.height-ih)/2f
         val density=resources.displayMetrics.density
-        val amplitude=15f*density
+        val amplitude=(if(staticPreview)7f else 15f)*density
         for(i in 0 until BAND_COUNT){
             outlinePoints[i*2]=left+iw*contour[i*2]
             outlinePoints[i*2+1]=top+ih*contour[i*2+1]
@@ -128,7 +138,7 @@ internal class SpectrumView(context:Context):View(context){
         set(value){field=value.coerceIn(0,styles.lastIndex);invalidate()}
 
     fun update(levels:FloatArray,color:Int){
-        tint=color
+        staticPreview=false;tint=color
         for(i in targets.indices){
             val center=levels.getOrElse(i){0f}
             val left=levels.getOrElse(i-1){center}
@@ -139,10 +149,10 @@ internal class SpectrumView(context:Context):View(context){
         postInvalidateOnAnimation()
     }
     fun clear(){
-        displayed.fill(0f);targets.fill(0f);peaks.fill(0f)
+        staticPreview=false;displayed.fill(0f);targets.fill(0f);peaks.fill(0f)
         lastFrame=0L;lastInput=0L;invalidate()
     }
-    override fun onDetachedFromWindow(){clear();super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow(){if(!staticPreview)clear();super.onDetachedFromWindow()}
 
     override fun onDraw(canvas:Canvas){
         super.onDraw(canvas)
@@ -151,9 +161,9 @@ internal class SpectrumView(context:Context):View(context){
         val now=SystemClock.elapsedRealtimeNanos()
         val dt=if(lastFrame==0L)1f/60f else ((now-lastFrame)/1e9).toFloat().coerceIn(0.001f,0.05f)
         lastFrame=now
-        val fresh=lastInput!=0L && now-lastInput<350_000_000L
+        val fresh=staticPreview || (lastInput!=0L && now-lastInput<350_000_000L)
         var moving=false
-        for(i in displayed.indices){
+        if(!staticPreview)for(i in displayed.indices){
             val target=if(fresh)targets[i] else 0f
             val old=displayed[i]
             val next=smooth(old,target,dt)
@@ -161,10 +171,10 @@ internal class SpectrumView(context:Context):View(context){
             peaks[i]=max(displayed[i],peaks[i]-dt*0.85f)
             if(abs(displayed[i]-target)>0.002f || (effect==4 && peaks[i]>displayed[i]+0.002f))moving=true
         }
-        palettePhase=(palettePhase+dt*45f)%360f
+        if(!staticPreview)palettePhase=(palettePhase+dt*45f)%360f
         if(isPerimeter(effect) && speakerImage!=null){
             if(fresh || moving || displayed.any{it>0.002f})drawPerimeter(canvas,w,h)
-            if((fresh || moving) && isShown && isAttachedToWindow)postInvalidateOnAnimation()
+            if(!staticPreview && (fresh || moving) && isShown && isAttachedToWindow)postInvalidateOnAnimation()
             return
         }
         val step=w/BAND_COUNT
@@ -247,7 +257,7 @@ internal class SpectrumView(context:Context):View(context){
             }
             19 -> {val lines=8;for(i in 0 until lines){var total=0f;for(j in 0 until BAND_COUNT/lines)total+=v(i*(BAND_COUNT/lines)+j);val a=total/(BAND_COUNT/lines);val y=(i+0.5f)*h/lines;color(90+(a*165).toInt(),max(1f,h/lines*0.52f),false);if(a>0.015f)canvas.drawLine(w/2-a*w*0.47f,y,w/2+a*w*0.47f,y,paint)}}
         }
-        if((fresh || moving) && isShown && isAttachedToWindow)postInvalidateOnAnimation()
+        if(!staticPreview && (fresh || moving) && isShown && isAttachedToWindow)postInvalidateOnAnimation()
     }
 
     companion object{

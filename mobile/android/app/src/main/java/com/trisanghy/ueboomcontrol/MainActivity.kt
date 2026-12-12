@@ -1386,7 +1386,7 @@ class MainActivity : Activity() {
         media.addBlock(mediaHeading,0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);attachSpectrum(media);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.22  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.23  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -2264,6 +2264,65 @@ class MainActivity : Activity() {
             }
         ))
     }
+    private fun spectrumGallery(onSelected:(Int)->Unit){
+        val box=column().apply{setPadding(dp(12),dp(6),dp(12),dp(14))}
+        val scroll=ScrollView(this).apply{addView(box);isVerticalScrollBarEnabled=false}
+        var current=spectrumEffect()
+        val summary=label("Đang chọn: "+SpectrumView.styles[current],12f,accent,true)
+        box.addBlock(label("Hình xem trước dùng dữ liệu minh họa. Khi phát nhạc, hiệu ứng dùng FFT thật.",12f,0xffb6c7ca.toInt()),0)
+        box.addBlock(summary,8)
+        val cards=mutableListOf<LinearLayout>()
+        val titles=mutableListOf<TextView>()
+        val speakerPreview=(speakerArt.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.takeUnless{it.isRecycled} ?: speakerBitmap(finish.id,true)
+        fun refreshSelection(){
+            summary.text="Đang chọn: "+SpectrumView.styles[current]
+            for(i in cards.indices){
+                val selected=i==current
+                cards[i].background=GradientDrawable().apply{
+                    cornerRadius=dp(14).toFloat()
+                    setColor(if(selected)translucent(accent,0.16f) else 0x0dffffff)
+                    setStroke(dp(if(selected)2 else 1),if(selected)translucent(accent,0.85f) else 0x15ffffff)
+                }
+                cards[i].isSelected=selected
+                titles[i].text=(if(selected)"✓  " else "")+SpectrumView.styles[i]
+                titles[i].setTextColor(if(selected)accent else Color.WHITE)
+            }
+        }
+        for(group in SpectrumView.styles.indices.chunked(2)){
+            val line=row().apply{gravity=Gravity.TOP}
+            for(index in group){
+                val tile=column().apply{setPadding(dp(8),dp(8),dp(8),dp(8));isFocusable=true}
+                val demo=FrameLayout(this).apply{background=bg(0x44000000,10);clipToOutline=true}
+                val preview=SpectrumView(this).apply{effect=index;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
+                demo.addView(preview,FrameLayout.LayoutParams(-1,-1))
+                if(SpectrumView.isPerimeter(index) && speakerPreview!=null){
+                    val art=FrameLayout(this)
+                    val image=ImageView(this).apply{setImageBitmap(speakerPreview);scaleType=ImageView.ScaleType.FIT_CENTER;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
+                    art.addView(image,FrameLayout.LayoutParams(-1,-1))
+                    demo.addView(art,FrameLayout.LayoutParams(dp(55),-1,Gravity.CENTER).apply{topMargin=dp(11);bottomMargin=dp(11)})
+                    preview.speakerImage=image
+                }
+                preview.showPreview(accent)
+                tile.addView(demo,LinearLayout.LayoutParams(-1,dp(84)))
+                val title=label(SpectrumView.styles[index],12f,Color.WHITE,true).apply{gravity=Gravity.CENTER;minLines=2;maxLines=2}
+                tile.addBlock(title,6)
+                cards.add(tile);titles.add(title)
+                tile.contentDescription=SpectrumView.styles[index]+", xem trước hiệu ứng"
+                tile.setOnClickListener{
+                    tapHaptic(tile)
+                    if(current!=index){current=index;onSelected(index);refreshSelection()}
+                }
+                installPressFeedback(tile)
+                line.addWeight(tile,if(index%2==0)0 else 8)
+            }
+            if(group.size==1)line.addWeight(View(this),8)
+            box.addBlock(line,8)
+        }
+        refreshSelection()
+        val dialog=AlertDialog.Builder(this).setTitle("${SpectrumView.styles.size} hiệu ứng spectrum").setView(scroll).setPositiveButton("Xong",null).create()
+        showThemedDialog(dialog)
+        scroll.post{if(dialog.isShowing)scroll.scrollTo(0,(cards.getOrNull(current)?.parent as? View)?.top ?: 0)}
+    }
     private fun settings(scrollOffset:Int=0){
         val box=column().apply{setPadding(dp(14),0,dp(14),dp(14))}
         val scroll=ScrollView(this).apply{addView(box);isVerticalScrollBarEnabled=false}
@@ -2281,11 +2340,15 @@ class MainActivity : Activity() {
             if(enabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
             else{render()}
         }
-        settingAction(display,"Kiểu hiệu ứng spectrum",SpectrumView.styles[prefs.getInt("spectrumEffect",0).coerceIn(0,SpectrumView.styles.lastIndex)]){
-            val current=prefs.getInt("spectrumEffect",0).coerceIn(0,SpectrumView.styles.lastIndex)
-            showChoices("30 hiệu ứng spectrum","Kiểu vòng bám quanh hình loa; các kiểu còn lại ở vùng phát nhạc.",SpectrumView.styles.mapIndexed{index,name->Choice(name,selected=index==current){
-                prefs.edit().putInt("spectrumEffect",index).apply();render()
-            }})
+        val spectrumStyleRow=choiceRow(Choice("Kiểu hiệu ứng spectrum",SpectrumView.styles[spectrumEffect()]){})
+        display.addBlock(spectrumStyleRow,5)
+        spectrumStyleRow.setOnClickListener{
+            tapHaptic(spectrumStyleRow)
+            spectrumGallery{index->
+                prefs.edit().putInt("spectrumEffect",index).apply()
+                (spectrumStyleRow.getChildAt(1) as? TextView)?.text=SpectrumView.styles[index]
+                render()
+            }
         }
         settingToggle(display,"Nền ảnh cover","coverBackground",true,"Làm mờ ảnh bìa đang phát; tắt để dùng màu loa"){applyCoverBackdrop();updateTrackTint(mediaSnapshot.tint)}
         settingToggle(display,"Thu gọn khi chưa phát nhạc","compactEmptyMedia",true){paintMedia()}
@@ -2318,7 +2381,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.22",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.23",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
