@@ -199,13 +199,13 @@ class MainActivity : Activity() {
         micState=state;micMessage=message
         micButton?.let{b->
             icon(b,if(state==0)"mic" else "mic_off",if(state==0)Color.WHITE else accent,24)
-            b.background=bg(if(state==0)0x20ffffff else translucent(accent,0.28f),24)
+            b.background=SmoothCircle(if(state==0)0x20ffffff else translucent(accent,0.28f))
             b.contentDescription=if(state==0)"Bật micro" else "Tắt micro"
             (b as? VectorButton)?.setLoading(state==1,accent)
             if(changed && b.isAttachedToWindow && android.animation.ValueAnimator.areAnimatorsEnabled()){
-                b.animate().cancel();b.scaleX=0.86f;b.scaleY=0.86f
-                b.animate().scaleX(1f).scaleY(1f).setDuration(230)
-                    .setInterpolator(android.view.animation.OvershootInterpolator(1.15f)).start()
+                b.animate().cancel();b.scaleX=0.94f;b.scaleY=0.94f
+                b.animate().scaleX(1f).scaleY(1f).setDuration(180)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
             }
         }
         micStateLabel?.text=when(state){1->"Đang kết nối mic…";2->"● Micro đang bật";else->message}
@@ -349,9 +349,6 @@ class MainActivity : Activity() {
     private var pendingPermissionDenied: (() -> Unit)? = null
     private var destroyed = false
     private var immersive=false
-    private var swipeVolume=false
-    private var swipeOnArt=false
-    private var swipeStep=0
     private var mediaControls:View?=null
     private var mediaTimes:View?=null
     private var timerLabel:TextView?=null
@@ -362,7 +359,7 @@ class MainActivity : Activity() {
     private var fadeInProgress=false
     private var lastTrackTint:Int?=null
     private val maintenanceWorker=Executors.newSingleThreadExecutor()
-    private val backupBooleans=listOf("hideSystemBars","batteryPercentInside","tapHaptic","speakerVolumeSwipe","musicMotion","albumTint","compactEmptyMedia","swapMainButtons","autoBattery","voiceLowBattery","fadeBeforeOff","liveSlider","autoUpdateCheck")
+    private val backupBooleans=listOf("hideSystemBars","batteryPercentInside","tapHaptic","musicMotion","albumTint","compactEmptyMedia","swapMainButtons","autoBattery","voiceLowBattery","fadeBeforeOff","liveSlider","autoUpdateCheck")
     private val backupNumbers by lazy{mapOf("speakerImagePercent" to sizeOptions,"controlScale" to listOf(90,100,110,120),"idleMinutes" to listOf(0,5,15,30,60))}
     private fun chooseBackup(export:Boolean){
         val action=if(export)Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT
@@ -432,7 +429,7 @@ class MainActivity : Activity() {
                         for(j in 0 until assets.length()){
                             val name=assets.getJSONObject(j).optString("name")
                             val version=ComfortPolicy.apkVersion(name) ?: continue
-                            if(ComfortPolicy.newer(version,"0.4.4") && (newest==null || ComfortPolicy.newer(version,newest!!)))newest=version
+                            if(ComfortPolicy.newer(version,"0.4.5") && (newest==null || ComfortPolicy.newer(version,newest!!)))newest=version
                         }
                     }
                     newest
@@ -544,17 +541,35 @@ class MainActivity : Activity() {
         seek.thumb=thumb;seek.thumbOffset=dp(6)
         seek.setPadding(dp(10),0,dp(10),0);seek.minimumHeight=dp(48);seek.minHeight=dp(48)
     }
-    private fun openCurrentPlayer(){
-        if(!mediaAccessGranted()){openMediaAccess();return}
-        val controller=mediaController
-        if(controller==null){feedback("Hãy mở một ứng dụng phát nhạc.");return}
-        if(runCatching{controller.sessionActivity?.let{it.send();true} ?: false}.getOrDefault(false))return
-        val opened=runCatching{
-            if(Build.VERSION.SDK_INT>=33){packageManager.getLaunchIntentSenderForPackage(controller.packageName).sendIntent(this,0,null,null,null);true}
-            else{val intent=packageManager.getLaunchIntentForPackage(controller.packageName);if(intent!=null){startActivity(intent);true}else false}
-        }.getOrDefault(false)
-        if(!opened)feedback("Không mở được ứng dụng phát nhạc này.")
+    private fun launchPlayerPackage(packageName:String):Boolean=runCatching{
+        if(Build.VERSION.SDK_INT>=33){
+            packageManager.getLaunchIntentSenderForPackage(packageName).sendIntent(this,0,null,null,null);true
+        }else{
+            val launch=packageManager.getLaunchIntentForPackage(packageName)
+            if(launch!=null){startActivity(launch);true}else false
+        }
+    }.getOrDefault(false)
+
+    private fun openDefaultPlayer():Boolean{
+        val music=Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_MUSIC)
+        if(runCatching{startActivity(music);true}.getOrDefault(false))return true
+        val saved=prefs.getString("lastPlayerPackage",null)
+        return saved!=null && launchPlayerPackage(saved)
     }
+
+    private fun openCurrentPlayer(){
+        val controller=mediaController
+        val hasTrack=!mediaSnapshot.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()
+        if(!hasTrack || controller==null){
+            if(openDefaultPlayer())return
+            if(controller!=null && launchPlayerPackage(controller.packageName))return
+            feedback("Không tìm thấy ứng dụng phát nhạc mặc định.")
+            return
+        }
+        if(runCatching{controller.sessionActivity?.let{it.send();true} ?: false}.getOrDefault(false))return
+        if(!launchPlayerPackage(controller.packageName) && !openDefaultPlayer())feedback("Không mở được ứng dụng phát nhạc này.")
+    }
+    
     private var swipeX=0f
     private var swipeY=0f
     private var swipeAllowed=false
@@ -618,6 +633,11 @@ class MainActivity : Activity() {
                 if(epoch!=mediaEpoch){refreshMedia(true);return@post}
                 if(mediaController?.sessionToken!=snapshot.controller?.sessionToken){mediaExpectedPlaying=null;seekToken=null;mediaDragging=false}
                 mediaSnapshot=snapshot;mediaController=snapshot.controller
+                if(!snapshot.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()){
+                    snapshot.controller?.packageName?.let{pkg->
+                        if(prefs.getString("lastPlayerPackage",null)!=pkg)prefs.edit().putString("lastPlayerPackage",pkg).apply()
+                    }
+                }
                 paintMedia()
             }
         }
@@ -673,7 +693,34 @@ class MainActivity : Activity() {
     private fun label(text: String, size: Float, color: Int=Color.WHITE, bold: Boolean=false) = TextView(this).apply {
         this.text=text; textSize=size; setTextColor(color); if(bold) typeface=Typeface.create("sans-serif-medium",Typeface.BOLD)
     }
+    private class SmoothCircle(color:Int):android.graphics.drawable.Drawable(){
+        private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{this.color=color}
+        override fun draw(canvas:Canvas){
+            val radius=minOf(bounds.width(),bounds.height())/2f
+            canvas.drawCircle(bounds.exactCenterX(),bounds.exactCenterY(),radius,paint)
+        }
+        override fun setAlpha(alpha:Int){paint.alpha=alpha;invalidateSelf()}
+        override fun setColorFilter(filter:ColorFilter?){paint.colorFilter=filter;invalidateSelf()}
+        override fun getOpacity()=android.graphics.PixelFormat.TRANSLUCENT
+    }
     private inner class VectorButton:Button(this@MainActivity){
+        var artworkName=""
+        var artworkColor=Color.WHITE
+        private val micPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=1.8f;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND}
+        private fun drawMic(canvas:Canvas,size:Float){
+            canvas.save()
+            canvas.translate((width-size)/2f,(height-size)/2f)
+            canvas.scale(size/24f,size/24f)
+            micPaint.color=artworkColor
+            if(!isEnabled)micPaint.alpha=115
+            micPaint.strokeWidth=1.8f
+            canvas.drawRoundRect(9f,2f,15f,14f,3f,3f,micPaint)
+            canvas.drawArc(5f,4f,19f,18f,0f,180f,false,micPaint)
+            canvas.drawLine(5f,10f,5f,11f,micPaint);canvas.drawLine(19f,10f,19f,11f,micPaint)
+            canvas.drawLine(12f,18f,12f,21f,micPaint);canvas.drawLine(8f,21f,16f,21f,micPaint)
+            if(artworkName=="mic_off"){micPaint.strokeWidth=2f;canvas.drawLine(4f,4f,20f,20f,micPaint)}
+            canvas.restore()
+        }
         var artwork:android.graphics.drawable.Drawable?=null
         var artworkSize=24
         var artworkKey=""
@@ -701,6 +748,11 @@ class MainActivity : Activity() {
                 if(this@MainActivity.foreground && isShown && isAttachedToWindow)postInvalidateOnAnimation()
                 return
             }
+            if(artworkName=="mic" || artworkName=="mic_off"){
+                val size=(artworkSize*resources.displayMetrics.density).coerceAtMost(minOf(width,height).toFloat())
+                if(size>0)drawMic(canvas,size)
+                return
+            }
             val d=artwork ?: return
             val size=dp(artworkSize).coerceAtMost(minOf(width,height))
             val left=(width-size)/2;val top=(height-size)/2
@@ -715,7 +767,7 @@ class MainActivity : Activity() {
         val v=view as? VectorButton ?: return
         val key="$name/$color/$size"
         if(v.artworkKey==key)return
-        v.artworkKey=key;v.text="";v.artwork=vector(name,color);v.artworkSize=size;v.invalidate()
+        v.artworkKey=key;v.text="";v.artworkName=name;v.artworkColor=color;v.artwork=vector(name,color);v.artworkSize=size;v.invalidate()
     }
     private inner class BatteryArtwork(private val percent:Int?,private val color:Int,private val inside:Boolean):android.graphics.drawable.Drawable(){
         private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
@@ -774,7 +826,7 @@ class MainActivity : Activity() {
     private fun card() = column().apply { background=GradientDrawable().apply { setColor(0x14ffffff); cornerRadius=dp(12).toFloat();setStroke(dp(1),0x15ffffff) }; setPadding(dp(15),dp(13),dp(15),dp(13)) }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        prefs.edit().remove("manualPowerHost").remove("host").apply()
+        prefs.edit().remove("manualPowerHost").remove("host").remove("speakerVolumeSwipe").apply()
         finishId=prefs.getString("speakerFinishID","tropical") ?: "tropical"
         window.statusBarColor=base; window.navigationBarColor=0xff0a1418.toInt()
         volumeControlStream=AudioManager.STREAM_MUSIC
@@ -866,7 +918,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.4  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.5  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1017,33 +1069,21 @@ class MainActivity : Activity() {
         if(!::artFrame.isInitialized || themedDialogs.isNotEmpty())return super.dispatchTouchEvent(ev)
         when(ev.actionMasked){
             MotionEvent.ACTION_DOWN->{
-                swipeX=ev.rawX;swipeY=ev.rawY;swipeConsumed=false;swipeVolume=false;swipeStep=0
+                swipeX=ev.rawX;swipeY=ev.rawY;swipeConsumed=false
                 val hotspot=within(artPlus,swipeX,swipeY) || within(artMinus,swipeX,swipeY)
                 val slider=within(volumeSlider,swipeX,swipeY) || (immersive && ::trackSeek.isInitialized && within(trackSeek,swipeX,swipeY)) || (systemVolumeSlider?.let{within(it,swipeX,swipeY)}==true)
-                swipeOnArt=within(artFrame,swipeX,swipeY) && !hotspot
                 swipeAllowed=!slider && !hotspot && (immersive || (legacyScroll?.scrollY ?: 0)<=dp(8))
             }
-            MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_CANCEL->{swipeAllowed=false;swipeVolume=false}
+            MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_CANCEL->{swipeAllowed=false}
             MotionEvent.ACTION_MOVE->{
                 val dx=ev.rawX-swipeX;val dy=ev.rawY-swipeY
                 if(!swipeConsumed && swipeAllowed && DashboardPolicy.shouldSwitch(dx,dy,dp(if(immersive)92 else 65).toFloat(),immersive)){
                     val cancel=MotionEvent.obtain(ev);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
                     swipeConsumed=true;switchDashboard();return true
                 }
-                if(swipeAllowed && swipeOnArt && prefs.getBoolean("speakerVolumeSwipe",true) && artPlus.isEnabled){
-                    // Reserve the mode-switch direction globally. The opposite direction on the artwork adjusts volume.
-                    if(!swipeConsumed && !swipeVolume && ComfortPolicy.verticalGesture(dx,dy,dp(22).toFloat()) && (if(immersive)dy>0 else dy<0)){
-                        val cancel=MotionEvent.obtain(ev);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
-                        swipeVolume=true;swipeConsumed=true
-                    }
-                    if(swipeVolume){
-                        val step=ComfortPolicy.swipeSteps(dy,dp(22).toFloat())
-                        if(step!=swipeStep){adjust(step-swipeStep);swipeStep=step}
-                        return true
-                    }
-                }
+
             }
-            MotionEvent.ACTION_UP->{swipeAllowed=false;swipeVolume=false}
+            MotionEvent.ACTION_UP->{swipeAllowed=false}
         }
         if(swipeConsumed){if(ev.actionMasked==MotionEvent.ACTION_UP || ev.actionMasked==MotionEvent.ACTION_CANCEL)swipeConsumed=false;return true}
         return super.dispatchTouchEvent(ev)
@@ -1726,7 +1766,6 @@ class MainActivity : Activity() {
         settingToggle(display,"Full màn hoàn toàn","hideSystemBars",false,"Ẩn thanh trạng thái và điều hướng"){applyFullscreen()}
         settingToggle(display,"% pin trong biểu tượng","batteryPercentInside",true){sync()}
         settingToggle(display,"Rung khi ấn","tapHaptic",true)
-        settingToggle(display,"Vuốt thân loa chỉnh âm lượng","speakerVolumeSwipe",true,"Vuốt ngược hướng đổi màn hình; dấu +/− vẫn dùng được cả hai chiều")
         settingAction(display,if(immersive)"Thu nhỏ giao diện" else "Mở toàn màn hình","Có thể vuốt lên/xuống trên màn hình"){themedDialogs.toList().forEach{it.dismiss()};switchDashboard()}
         settingToggle(display,"Chuyển động khi phát nhạc","musicMotion",false,"Chuyển động nhẹ theo trạng thái phát; không thu âm"){updateMedia()}
         settingToggle(display,"Màu nền theo ảnh bìa","albumTint",false){updateTrackTint(mediaSnapshot.tint)}
@@ -1766,7 +1805,7 @@ class MainActivity : Activity() {
         }
         thickenSeek(slider);media.addBlock(slider,0)
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.4",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.5",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
