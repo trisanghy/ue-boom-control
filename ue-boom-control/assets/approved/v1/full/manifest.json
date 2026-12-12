@@ -21,5 +21,59 @@
     "monochrome-art",
     "geo-pacific",
     "camo"
-  ]
+  ],
+  "referenceGrade": {
+    "revision": "69519def02a23c4ee8860bc380f5c7efc1ef41cb",
+    "solidIds": [
+      "night",
+      "lagoon",
+      "ultraviolet",
+      "heather-gray",
+      "forest",
+      "sunset",
+      "azure-blue",
+      "berry-pink",
+      "cotton-white",
+      "graphite"
+    ],
+    "fullSha256": {
+      "night": "7a4f620c8c01ca61fb4d9e776e32448e33be1800d13648c5d7e436aaf6751442",
+      "lagoon": "5a0c976bb4c676657ca7aaed985e648c492410c1f08618c0fdf40a7e68f73780",
+      "ultraviolet": "e7246dd298826c161414ad30e90d64df6afb820c27d92d7a7bdd48fe41bf3b91",
+      "heather-gray": "94b32dcae2ca6d5920a46334219085e2bd8616b3c10e72cd1ae13fbf0860240f",
+      "forest": "f1a7b0e75ccfa67dd21d2baeb05128b600c4fde615680a983eda4d74c8bd73c1",
+      "sunset": "41c610b0979674d2b1b629241834e2f9f0574c1ad556679e9b986a8ab3002d3b",
+      "azure-blue": "40f83821ac42cd42c9fba439137df7db50b23210a54794566fe7ac10e9af2364",
+      "berry-pink": "155681fe3af0dcfcc094bd2351eec359186bfec0645d2b1bc1fb210625c6879e",
+      "cotton-white": "b0d166c56768af470ba4df5a3af243acbc2bcf8dddbe4c742f2af27d80b10a8e",
+      "graphite": "a31b9e4c5ed2e830af91496dae0d0ac869235da054a449409b86b9a8a8159cec",
+      "unicorn": "15be095035af9578bc5306bdb633f43d39f5fe9c74617d5455bd814bc388ca08",
+      "tropical": "b6da944ed4f0fea9a810136ac77a28fbcdb0561ed889f9bb3b0165eee474bab7",
+      "avocado": "9a5ab303864658da437721ce88f33aadcbd7225ef5395b54db042b6023b2b854",
+      "peach": "e1fbd4809b3a99af3960920629598d94c5e657964985427c97b13eeb43c05d1e",
+      "lagoon-waves": "025cb193c84050bf16a3d3330837f707bf18f2472596412a322ad39430e0ebd1",
+      "love": "b08a5736f87f0673bb9e64eef10e8e2c8c927b6271b0a28dc4f13e0dcaef4289",
+      "graffiti": "43b1a2bb456e616257dec759fc485b68cca66d430fb116a242b7b71e4f925e1e",
+      "monochrome-art": "8b8454f78244617910f63e29d0c38354b2bf74c26a8d2cf3d4d7af071f18f1a4",
+      "geo-pacific": "d896f4f4da6aa22eec599f3de2e9c9c13b45f4d7ee2456d43e0c2e3c3cb1f2cf",
+      "camo": "80ecc17b30b7725f42168ceb85a1598e2eceafbeb026c4f8431756452141abff"
+    },
+    "method": "measured RGB profile for purple; luma-only fine texture enhancement on nine other source PNGs",
+    "reference": "User-supplied official-purple screenshot, not official photography",
+    "centerRGB": [
+      91,
+      45,
+      92
+    ],
+    "buttonRGB": [
+      98,
+      83,
+      131
+    ],
+    "capRGB": [
+      108,
+      93,
+      143
+    ]
+  }
 }

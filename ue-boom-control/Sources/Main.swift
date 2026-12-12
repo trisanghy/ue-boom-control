@@ -2813,7 +2813,7 @@ private struct SpeakerFinish: Identifiable {
         .init(id: "night", name: "Night Black", localName: "Đen", fabric: 0x292a2e, cap: 0x151619, button: 0x898b90, group: "retail"),
         .init(id: "lagoon", name: "Lagoon Blue", localName: "Xanh dương", fabric: 0x215aab, cap: 0x183c78, button: 0x4272b1, group: "retail"),
         .init(id: "sunset", name: "Sunset Red", localName: "Đỏ", fabric: 0xb62e3f, cap: 0xb82c35, button: 0xe45650, group: "retail"),
-        .init(id: "ultraviolet", name: "Ultraviolet Purple", localName: "Tím", fabric: 0x652ba1, cap: 0x642797, button: 0xc555ad, group: "retail"),
+        .init(id: "ultraviolet", name: "Ultraviolet Purple", localName: "Tím", fabric: 0x5b2d5c, cap: 0x6c5d8f, button: 0x625383, group: "retail"),
         .init(id: "forest", name: "Forest Green", localName: "Xanh rừng", fabric: 0x385c43, cap: 0x294839, button: 0x72987c, group: "retail"),
         .init(id: "peach", name: "Seashell Peach", localName: "Hồng đào", fabric: 0xd6b1ac, cap: 0xe8c6bf, button: 0xf4d9d3, group: "retail"),
         .init(id: "denim", name: "Denim", localName: "Denim", fabric: 0x243957, cap: 0x142b48, button: 0x536d8d, group: "exclusive"),
@@ -2857,7 +2857,7 @@ private struct SpeakerFinish: Identifiable {
 private enum ApprovedSpeakerArt {
     static let ids = ["night","lagoon","ultraviolet","heather-gray","forest","sunset","azure-blue","berry-pink","cotton-white","graphite","unicorn","tropical","avocado","peach","lagoon-waves","love","graffiti","monochrome-art","geo-pacific","camo"]
     // Immutable asset revision. The app fetches only the chosen full PNG, never an archive.
-    static let revision = "9c694ed1f4652cba28338ac965693e9528d1a7cd"
+    static let revision = "69519def02a23c4ee8860bc380f5c7efc1ef41cb"
     private static let previews = NSCache<NSString, NSImage>()
     static func thumbnail(_ id: String) -> NSImage? {
         guard ids.contains(id) else { return nil }
