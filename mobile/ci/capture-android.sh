@@ -93,35 +93,21 @@ PY
 )
   adb shell input swipe "$x" "$y1" "$x" "$y2" 450
 }
+# Single dashboard: both swipe directions must leave it unchanged.
+grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
 swipe_art down
 sleep 1
 capture 02-expanded
-adb shell am force-stop "$pkg"
-adb shell am start -W -n "$pkg/.MainActivity"
-sleep 2
-capture 02b-restored-expanded
-if grep -F 'Về giao diện gốc' "$out/foreground.xml"; then exit 1; fi
-grep -F 'Tua bài hát' "$out/foreground.xml" >/dev/null
 grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
-# Return using a gesture outside the artwork: the whole dashboard accepts it.
-read -r sx sy1 sy2 < <(python3 - "$out/foreground.xml" <<'PY'
-import re,sys,xml.etree.ElementTree as ET
-root=ET.parse(sys.argv[1])
-for n in root.iter("node"):
-    if n.get("content-desc")=="Loa: chạm để bật, giữ 1 giây để tắt":
-        a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds")))
-        print(max(8,a//2), b+(d-b)*5//6,b+(d-b)//6)
-        break
-else: raise SystemExit("Speaker bounds missing")
-PY
-)
-adb shell input swipe "$sx" "$sy1" "$sx" "$sy2" 450
+swipe_art up
 sleep 1
-capture 03-return
-grep -F 'Hẹn giờ' "$out/foreground.xml" >/dev/null
+capture 03-no-legacy
+grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
 adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/.MainActivity"
 sleep 3
+capture 02b-restored-expanded
+grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
 dump_app_ui "$out/ui.xml"
 read -r x y < <(python3 - "$out/ui.xml" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
