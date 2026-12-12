@@ -25,7 +25,7 @@
             <category android:name="android.intent.category.APP_MUSIC"/>
         </intent>
     </queries>
-    <application android:label="BOOM Control" android:theme="@android:style/Theme.Material.NoActionBar" android:icon="@drawable/ic_boom" android:allowBackup="false" android:supportsRtl="true">
+    <application android:label="BOOM Control LAB" android:theme="@android:style/Theme.Material.NoActionBar" android:icon="@drawable/ic_boom" android:allowBackup="false" android:supportsRtl="true">
         <service android:name=".BoomMediaListener" android:label="BOOM Control – thông tin bài hát" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
         </service>

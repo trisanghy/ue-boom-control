@@ -1,0 +1,16 @@
+# UE BOOM LAB — independent protocol experiments
+Base: c639f4d24279f1814cf36eef35a29a8272e4c686. Android package is separate from the installed stable app.
+Source: user-supplied UE BOOM 7.22.0.355, classes4.dex: CenturionCommand,
+LegacySPPDevice, DataPacker/DataUnpacker, DeviceImages; 71 color entries.
+Implemented Android: read legacy color/name, infer model from exact color code,
+cache verified identity per paired MAC, rename BOOM 3/MEGABOOM 3 only after
+reading known color, wait for ACK then read back; no blind mutation retry.
+Manual appearance remains available. Auto appearance only uses six known
+existing BOOM 3 finishes; these are existing illustrative artwork, not official assets.
+The 40 UTF-8-byte cap is a conservative lab limit, not the manufacturer limit.
+No original manufacturer images or decompiled code committed.
+Not yet implemented: actual official image import, CPP transport/commands,
+advertisement model parsing, BLE ADK4/ADK3 color reads, macOS and iOS integration,
+EQ/PartyUp/Magic Button/firmware/other feature commands. These need verified
+transport/framing and physical testing. iOS Legacy SPP access is not assumed.
+Lab must not publish an update to the normal mobile branch.

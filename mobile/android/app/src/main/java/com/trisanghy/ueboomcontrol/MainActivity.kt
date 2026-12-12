@@ -632,7 +632,8 @@ class MainActivity : Activity() {
     private fun deviceKey(prefix:String)=classic?.address?.let{prefix+it}
     private fun displayName():String {
         val alias=deviceKey("alias.")?.let{prefs.getString(it,null)}
-        return alias?.takeIf{it.isNotBlank()} ?: runCatching{classic?.name ?: bleName.ifEmpty{"BOOM 3"}}.getOrDefault("BOOM 3")
+        val verified=deviceKey("lab.name.")?.let{prefs.getString(it,null)}
+        return alias?.takeIf{it.isNotBlank()} ?: verified?.takeIf{it.isNotBlank()} ?: runCatching{classic?.name ?: bleName.ifEmpty{"BOOM 3"}}.getOrDefault("BOOM 3")
     }
     private fun renameSpeaker(){
         val key=deviceKey("alias.") ?: run{feedback("Chọn loa trước.");return}
@@ -641,6 +642,61 @@ class MainActivity : Activity() {
             .setPositiveButton("Lưu"){_,_->prefs.edit().putString(key,field.text.toString().trim()).apply();sync()}
             .setNeutralButton("Tên gốc"){_,_->prefs.edit().remove(key).apply();sync()}.setNegativeButton("Hủy",null).create()
         showThemedDialog(dialog)
+    }
+    // Use the existing serialized RFCOMM worker, deadline and permission guard.
+    // Identity operations return null so they never update the volume state.
+    private fun labReadIdentity(){
+        val device=classic ?: run{feedback("Chọn loa trước.");return}
+        if(connectionBusy()){feedback("Loa đang xử lý Bluetooth.");return}
+        var code:Int?=null
+        var realName:String?=null
+        direct("Đọc model và màu loa",completion={
+            if(classic==device && code!=null){
+                val value=code!!
+                val item=LabIdentity.lookup(value)
+                prefs.edit().putInt("lab.color."+device.address,value).apply()
+                realName?.let{prefs.edit().putString("lab.name."+device.address,it).apply()}
+                if(item?.artwork!=null && prefs.getBoolean("lab.autoColor",true)){
+                    finishId=item.artwork
+                    prefs.edit().putString("speakerFinishID",finishId).apply()
+                    render()
+                }
+                feedback((item?.let{it.model+" · "+it.color} ?: "Màu chưa biết")+" · 0x"+value.toString(16))
+            }
+        }){s->
+            val value=LabIdentity.readColor(s.inputStream,s.outputStream)
+            realName=LabIdentity.readName(s.inputStream,s.outputStream)
+            code=value
+            null
+        }
+    }
+    private fun labRename(){
+        val device=classic ?: run{feedback("Chọn loa trước.");return}
+        if(connectionBusy()){feedback("Loa đang xử lý Bluetooth.");return}
+        val field=EditText(this).apply{setSingleLine(true);setText(displayName());selectAll()}
+        showThemedDialog(AlertDialog.Builder(this).setTitle("Đổi tên thật của loa (lab)").setMessage("Chỉ BOOM 3 / MEGABOOM 3 đã xác minh. Tên sẽ thay đổi trên các thiết bị khác.").setView(field)
+            .setNegativeButton("Hủy",null).setPositiveButton("Đổi tên"){_,_->
+                val name=field.text.toString().trim()
+                if(runCatching{LabIdentity.renamePacket(name)}.isFailure){feedback("Tên không hợp lệ hoặc quá 40 byte UTF-8.");return@setPositiveButton}
+                if(classic!=device || connectionBusy()){feedback("Loa đã thay đổi hoặc đang bận.");return@setPositiveButton}
+                var confirmed:String?=null
+                direct("Đổi tên thật",completion={
+                    if(classic==device && confirmed!=null){
+                        prefs.edit().putString("lab.name."+device.address,confirmed).remove("alias."+device.address).apply()
+                        feedback("Đã xác nhận tên loa: "+confirmed)
+                    }
+                }){s->confirmed=LabIdentity.rename(s.inputStream,s.outputStream,name);null}
+            }.create())
+    }
+    private fun labIdentityMenu(){
+        val code=deviceKey("lab.color.")?.let{prefs.getInt(it,-1)} ?: -1
+        val item=LabIdentity.lookup(code)
+        showChoices("Nhận diện loa · LAB",item?.let{it.model+" · "+it.color+" · 0x"+code.toString(16)} ?: "Chưa đọc model/màu từ loa.",listOf(
+            Choice("Đọc model, màu và tên thật","Đọc trực tiếp từ loa đã chọn",false,!connectionBusy() && classic!=null){labReadIdentity()},
+            Choice("Đổi tên thật","Ghi một lần, xác nhận bằng đọc lại",false,!connectionBusy() && classic!=null){labRename()},
+            Choice("Tự chọn màu","Áp dụng màu đã nhận diện nếu có ảnh tương ứng",prefs.getBoolean("lab.autoColor",true)){prefs.edit().putBoolean("lab.autoColor",!prefs.getBoolean("lab.autoColor",true)).apply();labIdentityMenu()},
+            Choice("Tên hiển thị riêng","Chỉ đổi trong ứng dụng"){renameSpeaker()}
+        ))
     }
     private fun rememberedVolume():Int?=deviceKey("volume.")?.let{prefs.getInt(it,-1).takeIf{v->v in 1..31}}
     private fun rememberVolume(value:Int){
@@ -1001,7 +1057,7 @@ class MainActivity : Activity() {
         timerLabel=label("",11f,accent,true).apply{gravity=Gravity.CENTER;visibility=View.GONE;setOnClickListener{sleepChoices()}}
         container.addBlock(timerLabel!!,0);paintSleep()
     }
-    private fun bindName(){title.setOnLongClickListener{renameSpeaker();true}}
+    private fun bindName(){title.setOnLongClickListener{labIdentityMenu();true}}
     private fun crossfadeImage(view:ImageView,bitmap:Bitmap?){
         val previous=view.tag as? Bitmap
         if(previous===bitmap)return
@@ -1750,6 +1806,7 @@ class MainActivity : Activity() {
         showChoices("Kết nối loa",classic?.name?.let{"Loa đang chọn: $it"} ?: "Chọn loa đã ghép đôi để bắt đầu.",listOf(
             Choice("Chọn loa đã ghép đôi","Điều khiển âm lượng và liên kết loa",classic!=null,!connectionBusy()){chooseClassic()},
             Choice("Tìm loa BLE","Kết nối nguồn và pin",linkedBle()!=null,!connectionBusy()){scan()},
+            Choice("Nhận diện và đổi tên thật (LAB)","Model, màu và tên Bluetooth",false,!connectionBusy() && classic!=null){labIdentityMenu()},
             Choice("Mở Bluetooth","Ghép đôi hoặc kết nối âm thanh"){startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))},
             Choice("Xóa loa đã lưu","Chỉ xóa lựa chọn trong ứng dụng",false,!connectionBusy() && classic!=null){confirmForget()}
         ))
@@ -1768,7 +1825,7 @@ class MainActivity : Activity() {
     }
     private fun chooseClassic() {
         if(connectionBusy()){feedback("Loa đang xử lý, chưa thể đổi lựa chọn.");return}
-        val list=runCatching{adapter.bondedDevices.filter{d->d.name?.let{it.contains("boom",true)||it.contains("ultimate ears",true)}==true || d==classic}.sortedWith(compareByDescending<BluetoothDevice>{it==classic}.thenBy{it.name ?: ""})}.getOrDefault(emptyList())
+        val list=runCatching{adapter.bondedDevices.filter{d->d.name?.let{it.contains("boom",true)||it.contains("ultimate ears",true)}==true || d==classic || prefs.contains("lab.color."+d.address)}.sortedWith(compareByDescending<BluetoothDevice>{it==classic}.thenBy{it.name ?: ""})}.getOrDefault(emptyList())
         val choices=list.map{device->Choice(device.name ?: "BOOM",if(device==classic)"Đang chọn · "+device.address.takeLast(5) else "Đã ghép đôi · "+device.address.takeLast(5),device==classic){
             if(connectionBusy()){feedback("Loa đang xử lý, chưa thể đổi lựa chọn.")}
             else if(device==classic){feedback("Loa này đã được chọn.");if(volume==null)direct("Đọc âm lượng"){readVolume(it)}}
@@ -2622,7 +2679,7 @@ class MainActivity : Activity() {
                     isClickable=true
                     setOnClickListener{
                         finishId=item.id
-                        prefs.edit().putString("speakerFinishID",finishId).apply()
+                        prefs.edit().putString("speakerFinishID",finishId).putBoolean("lab.autoColor",false).apply()
                         dialog.dismiss()
                         render();refreshDialogTheme()
                         val previous=settingsDialog
