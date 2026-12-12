@@ -29,54 +29,61 @@ def grade(im, ident):
     bbox = alpha.point(lambda x: 255 if x >= 128 else 0).getbbox()
     assert bbox and bbox[2]-bbox[0] > 40 and bbox[3]-bbox[1] > 100
     l,t,r,b = bbox
+    rgb = np.asarray(original.convert("RGB"),dtype=np.float32)
     yy,xx = np.ogrid[:original.height,:original.width]
-    x = (xx-(l+r-1)/2)/((r-l)/2)
-    y = (yy-t)/(b-t)
-    hsv = np.asarray(original.convert("RGB").convert("HSV"), dtype=np.float32)/255
-    h,s,v = hsv[:,:,0],hsv[:,:,1],hsv[:,:,2]
-    # Two smooth material boundaries, with no alpha/geometry or weave changes.
-    body = smooth(.025,.065,y)*(1-smooth(.935,.975,y))
-    edge = np.clip(np.abs(x),0,1)**1.65
-    neutral = ident in ("night","heather-gray","cotton-white","graphite")
-    strength = .20 if ident == "cotton-white" else (.32 if neutral else .40)
-    shading = 1-strength*edge
-    # Only the middle, less-chromatic button material is eligible for button correction.
-    zone = (1-smooth(.035,.085,np.abs(x)))*smooth(.10,.13,y)*(1-smooth(.52,.55,y))
-    bar = (1-smooth(.43,.56,np.abs(x)))*(1-smooth(.011,.035,np.abs(y-.22)))
-    button = np.maximum(zone,bar)*(1-smooth(.36,.51,s)) if ident == "ultraviolet" else np.zeros_like(s)
-    button *= body
-    mesh = body*(1-button)
-    cap = 1-body
-    if ident == "ultraviolet":
-        a = np.asarray(alpha)
-        center = (np.abs(x)<.045)&(y>.62)&(y<.78)&(a>245)
-        assert np.count_nonzero(center)>20
-        hs = h[center]*2*np.pi
-        current_h = np.arctan2(np.sin(hs).mean(),np.cos(hs).mean())/(2*np.pi)%1
-        delta = ((297.5/360-current_h+.5)%1)-.5
-        value_gain = np.clip((95/255)/max(.05,float(np.median(v[center]))),.75,1.45)
-        sat_gain = np.clip(.505/max(.08,float(np.median(s[center]))),.60,1.15)
-        # Fabric hue and material brightness measured separately from rubber.
-        cap_center = (np.abs(x)<.08)&(y>.012)&(y<.035)&(a>245)
-        if np.count_nonzero(cap_center)>10:
-            hc = h[cap_center]*2*np.pi
-            cap_h = np.arctan2(np.sin(hc).mean(),np.cos(hc).mean())/(2*np.pi)%1
-            cap_delta = ((260/360-cap_h+.5)%1)-.5
-            cap_gain = np.clip((142/255)/max(.05,float(np.median(v[cap_center]))),.8,1.65)
-            cap_sat = np.clip(.338/max(.08,float(np.median(s[cap_center]))),.65,1.1)
-        else:
-            cap_delta,cap_gain,cap_sat = -7/360,1.35,.72
-        h = (h+mesh*delta+cap*cap_delta-button*10/360)%1
-        s = s*(1+mesh*(sat_gain-1)+cap*(cap_sat-1)+button*.06)
-        v = v*(1+mesh*(value_gain*shading-1)+cap*(cap_gain-1)-button*.14)
+    x = np.clip((xx-l)/max(1,r-l-1),0,1)
+    y = (yy-t)/max(1,b-t-1)
+    # Work on lightness only for nine unreferenced finishes. No hue shift, no
+    # saturation target, no new mesh drawn. Preserve original high-frequency weave.
+    luminance = rgb @ np.array([.2126,.7152,.0722],dtype=np.float32)
+    blur_radius = max(1.0,(r-l)/240)
+    def lowpass(a, radius):
+        return np.asarray(Image.fromarray(np.uint8(np.clip(a,0,255))).filter(
+            ImageFilter.GaussianBlur(radius)),dtype=np.float32)
+    fine = luminance-lowpass(luminance,blur_radius)
+    interior = smooth(.015,.045,x)*(1-smooth(.955,.985,x))
+    body = smooth(.035,.065,y)*(1-smooth(.935,.965,y))
+    # A restrained unsharp mask avoids halos and preserves button and rim edges.
+    texture = np.clip(fine*.28,-8,8)*body*interior
+    if ident != "ultraviolet":
+        out = rgb + texture[:,:,None]
     else:
-        # Preserve each finish's hue; purple-specific hue/brightness is NOT applied to others.
-        gain = 1.015 if neutral else 1.055
-        sat = 1.0 if neutral else .82
-        s = s*(1+body*(sat-1))
-        v = v*(1+body*(gain*shading-1))
-    rgb = Image.fromarray(np.uint8(np.round(np.clip(np.stack((h,s,v),axis=-1),0,1)*255)), "HSV").convert("RGB")
-    result = rgb.convert("RGBA")
+        # Median RGBs sampled from user's actual 691x1536 UE BOOM screenshot:
+        # y=650..799, x=245..445 at 10px intervals. No AI image used as reference.
+        samples=np.array([[36,30,58],[35,22,40],[46,23,45],[56,26,55],[70,33,68],
+            [79,39,77],[85,44,85],[84,43,86],[87,44,89],[88,45,91],[91,45,92],
+            [90,46,93],[90,47,93],[89,48,91],[86,46,88],[81,41,81],
+            [72,37,72],[59,30,59],[50,28,53],[40,25,46],[35,30,55]],dtype=np.float32)
+        coords=(np.arange(245,450,10)-239)/212
+        profile=np.stack([np.interp(x[0],coords,samples[:,k]) for k in range(3)],axis=-1)[None,:,:]
+        # Estimate the original local base separately from the physical weave.
+        base=np.stack([lowpass(rgb[:,:,k],max(3,(r-l)/38)) for k in range(3)],axis=-1)
+        detail=np.clip(rgb-base,-45,45)
+        # Keep texture fine and use the reference's measured RGB curve, not a guessed hue.
+        fabric=np.clip(profile+detail*.78+texture[:,:,None],0,255)
+        caps=np.array([[63,49,97],[80,62,113],[88,72,118],[99,84,133],[108,93,143],
+             [106,91,141],[96,81,126],[90,74,118],[80,65,116],[65,53,100]],dtype=np.float32)
+        cap_coords=(np.arange(260,441,20)-239)/212
+        cap_profile=np.stack([np.interp(x[0],cap_coords,caps[:,k]) for k in range(3)],axis=-1)[None,:,:]
+        # Cap regions only; smooth boundaries preserve existing geometry.
+        cap=1-body
+        rubber=np.clip(cap_profile+detail*.46,0,255)
+        # Original raised buttons are brighter and smoother than surrounding fabric.
+        # Restrict the mask to the original plus and minus areas (not all pale pixels).
+        hband=(1-smooth(.016,.045,np.abs(y-.225)))*(1-smooth(.27,.34,np.abs(x-.5)))
+        vband=(1-smooth(.027,.065,np.abs(x-.5)))*smooth(.085,.12,y)*(1-smooth(.55,.59,y))
+        candidate=np.maximum(hband,vband)
+        # Contrast against adjacent fabric, with smooth opacity on original edges.
+        hsv=np.asarray(original.convert("RGB").convert("HSV"),dtype=np.float32)/255
+        s=hsv[:,:,1]
+        local=lowpass(luminance,max(4,(r-l)/20))
+        bright=smooth(4,20,luminance-local)
+        desat=1-smooth(.35,.57,s)
+        button=candidate*np.maximum(bright,desat)*body
+        button_rgb=np.array([98,83,131],dtype=np.float32)+detail*.24
+        out=fabric*(1-cap[:,:,None])+rubber*cap[:,:,None]
+        out=out*(1-button[:,:,None])+button_rgb*button[:,:,None]
+    result=Image.fromarray(np.uint8(np.clip(np.round(out),0,255)),"RGB").convert("RGBA")
     result.putalpha(alpha)
     assert result.size == original.size and result.getchannel("A").tobytes() == alpha.tobytes()
     return result
@@ -88,6 +95,13 @@ def replace(path, old, new):
     path.write_text(text.replace(old,new))
 
 before = {i:digest(FULL/(i+".png")) for i in IDS}
+proof = ROOT/"artwork-proof"
+proof.mkdir(exist_ok=True)
+for i in SOLID:
+    with Image.open(FULL/(i+".png")) as p:
+        preview=p.convert("RGBA")
+        preview.thumbnail((300,660),Image.Resampling.LANCZOS)
+        preview.save(proof/(i+"-before.png"))
 for ident in SOLID:
     p = FULL/(ident+".png")
     with Image.open(p) as image:
@@ -98,10 +112,9 @@ assert all(digest(FULL/(i+".png")) == before[i] for i in IDS[10:])
 # Fingerprint all 20 full PNGs; the tag is immutable and shared by all platforms.
 hashes = {i:digest(FULL/(i+".png")) for i in IDS}
 revision = hashlib.sha1("".join(i+" "+hashes[i]+"\n" for i in IDS).encode()).hexdigest()
-manifest["referenceGrade"] = {"revision":revision,"solidIds":list(SOLID),"fullSha256":hashes,
+manifest["referenceGrade"] = {"revision":revision,"solidIds":list(SOLID),"fullSha256":hashes, "method":"measured RGB profile for purple; luma-only fine texture enhancement on nine other source PNGs",
     "reference":"User-supplied official-purple screenshot, not official photography",
-    "bodyHue":297.5,"bodySaturation":.505,"centerRGB":[93,47,95],
-    "leftLumaRatio":.48,"rightLumaRatio":.56,"capRGB":[110,94,142]}
+    "centerRGB":[91,45,92],"buttonRGB":[98,83,131],"capRGB":[108,93,143]}
 MANIFEST.write_text(json.dumps(manifest,indent=2)+"\n")
 for i in SOLID:
     with Image.open(FULL/(i+".png")) as image:
@@ -149,7 +162,7 @@ replace(android/"AndroidManifest.xml",'android:icon="@drawable/ic_boom"','androi
 swift=MAC/"Sources/Main.swift"
 oldrev=re.search(r'static let revision = "([0-9a-f]{40})"',swift.read_text()).group(1)
 replace(swift,'static let revision = "'+oldrev+'"','static let revision = "'+revision+'"')
-replace(swift,'fabric: 0x652ba1, cap: 0x642797, button: 0xc555ad','fabric: 0x5d2f5f, cap: 0x6e5e8e, button: 0x635481')
+replace(swift,'fabric: 0x652ba1, cap: 0x642797, button: 0xc555ad','fabric: 0x5b2d5c, cap: 0x6c5d8f, button: 0x625383')
 prep=ROOT/"mobile/prepare-artwork.py"
 replace(prep,'''# The approved artwork revision lives in the original macOS repository.
 artwork_origin = "https://github.com/trisanghy/trisanghy.github.io.git"
@@ -190,11 +203,7 @@ ios_build=int(re.search(r'CURRENT_PROJECT_VERSION: "(\d+)"',project.read_text())
 new_ios=bump(old_ios)
 replace(project,'MARKETING_VERSION: "'+old_ios+'"','MARKETING_VERSION: "'+new_ios+'"')
 replace(project,'CURRENT_PROJECT_VERSION: "'+str(ios_build)+'"','CURRENT_PROJECT_VERSION: "'+str(ios_build+1)+'"')
-workflow=ROOT/".github/workflows/mobile.yml"
-replace(workflow,"BOOM-Control-"+old_android,"BOOM-Control-"+new_android)
-replace(workflow,"BOOM-Control-Android-"+old_android,"BOOM-Control-Android-"+new_android)
-replace(workflow,"BOOM-Control-"+old_ios+"-unsigned","BOOM-Control-"+new_ios+"-unsigned")
-replace(workflow,"BOOM-Control-iOS-"+old_ios+"-unsigned","BOOM-Control-iOS-"+new_ios+"-unsigned")
+# Workflow artifact versions are changed in the source commit, not by the CI token.
 plist=res/"Info.plist"
 with plist.open("rb") as f: info=plistlib.load(f)
 replace(plist,"<string>"+info["CFBundleShortVersionString"]+"</string>","<string>"+bump(info["CFBundleShortVersionString"])+"</string>")
@@ -204,6 +213,24 @@ for name in ("README.md","README.en.md"):
     txt=path.read_text()
     first,rest=txt.split("\n",1)
     path.write_text(first+"\n\n<img src=\"ue-boom-control/Resources/AppIcon.png\" alt=\"BOOM Control icon\" width=\"96\" />\n"+rest)
+for i in SOLID:
+    with Image.open(FULL/(i+".png")) as p:
+        preview=p.convert("RGBA")
+        preview.thumbnail((300,660),Image.Resampling.LANCZOS)
+        preview.save(proof/(i+"-after.png"))
+    print(i, Image.open(FULL/(i+".png")).size, hashes[i])
+# Real before/after contact sheet, both thumbnails from repo PNGs.
+sheet=Image.new("RGB",(1800,1450),(245,245,245))
+draw=ImageDraw.Draw(sheet)
+for idx,i in enumerate(SOLID):
+    col,row=idx%5,idx//5
+    ox,oy=col*360,row*720
+    draw.text((ox+12,oy+8),i+" : before / after",fill=(25,25,25))
+    for side,label in enumerate(("before","after")):
+        with Image.open(proof/(i+"-"+label+".png")) as p:
+            p.thumbnail((166,650),Image.Resampling.LANCZOS)
+            sheet.paste(p,(ox+side*180+(180-p.width)//2,oy+35),p)
+sheet.save(proof/"comparison.png")
 print("Artwork revision:",revision)
 print("Corrected originals:",", ".join(SOLID))
 print("Pattern originals unchanged:",", ".join(IDS[10:]))
