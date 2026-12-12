@@ -529,7 +529,7 @@ struct Home: View {
             guard abs(dy) > abs(dx) * 1.5, expanded ? dy < -130 : dy > 65 else { return }
             tap(); withAnimation(.easeInOut(duration: 0.25)) { expanded.toggle() }
         })
-        .sheet(item: $sheet, onDismiss: { ble.stopScan() }) { panel in popup(panel) }
+        .sheet(isPresented: Binding(get: { sheet != nil }, set: { if !$0 { sheet = nil } }), onDismiss: { ble.stopScan() }) { if let panel = sheet { popup(panel) } }
         .onAppear {
             UserDefaults.standard.removeObject(forKey: "hostMAC")
             updateRoute()

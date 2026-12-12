@@ -49,7 +49,7 @@ for item in catalog:
     with Image.open(thumb) as original:
         assert original.format == "PNG"
         original.convert("RGBA").save(android/(ident+"-thumb.png"), optimize=True)
-    for suffix in ("","-thumb"):
+    for suffix in ("","-thumb","-backdrop"):
         key = "speaker-"+ident+suffix
         dest = ios/(key+".imageset")
         dest.mkdir(parents=True, exist_ok=True)
