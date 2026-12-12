@@ -72,6 +72,7 @@ assert w>=320 and h>=640
 PY
 }
 capture 01-home
+if grep -F 'Mở giao diện mở rộng' "$out/foreground.xml"; then exit 1; fi
 # Use actual artwork bounds instead of fixed screen coordinates.
 swipe_art() {
   local direction="$1"
@@ -95,7 +96,19 @@ sleep 1
 capture 02-expanded
 grep -F 'Tua bài hát' "$out/foreground.xml" >/dev/null
 grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
-swipe_art up
+# Return using a gesture outside the artwork: the whole dashboard accepts it.
+read -r sx sy1 sy2 < <(python3 - "$out/foreground.xml" <<'PY'
+import re,sys,xml.etree.ElementTree as ET
+root=ET.parse(sys.argv[1])
+for n in root.iter("node"):
+    if n.get("content-desc")=="Loa: chạm để bật, giữ 1 giây để tắt":
+        a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds")))
+        print(max(8,a//2), b+(d-b)*5//6,b+(d-b)//6)
+        break
+else: raise SystemExit("Speaker bounds missing")
+PY
+)
+adb shell input swipe "$sx" "$sy1" "$sx" "$sy2" 450
 sleep 1
 capture 03-return
 grep -F 'Đổi giao diện loa' "$out/foreground.xml" >/dev/null
