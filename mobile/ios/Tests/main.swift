@@ -58,3 +58,13 @@ precondition(!PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["BOOM 3", "BOOM
 precondition(PowerIntent.payload(on: true) == Data([0,0,0,0,0,0,1]))
 precondition(PowerIntent.payload(on: false) == Data([0,0,0,0,0,0,2]))
 print("Power intent and route checks passed")
+
+precondition(DashboardMetrics.shouldSwitch(dx: 0, dy: 65, expanded: false, atTop: true))
+precondition(!DashboardMetrics.shouldSwitch(dx: 0, dy: 64, expanded: false, atTop: true))
+precondition(!DashboardMetrics.shouldSwitch(dx: 0, dy: 200, expanded: false, atTop: false))
+precondition(!DashboardMetrics.shouldSwitch(dx: 100, dy: 120, expanded: false, atTop: true))
+precondition(!DashboardMetrics.shouldSwitch(dx: 0, dy: -200, expanded: false, atTop: true))
+precondition(DashboardMetrics.shouldSwitch(dx: 0, dy: -130, expanded: true, atTop: false))
+precondition(!DashboardMetrics.shouldSwitch(dx: 0, dy: -129, expanded: true, atTop: true))
+precondition(!DashboardMetrics.shouldSwitch(dx: 0, dy: 200, expanded: true, atTop: true))
+print("Scoped dashboard gesture policy checks passed")
