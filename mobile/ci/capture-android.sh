@@ -77,7 +77,8 @@ adb shell input swipe "$((width*2/5))" "$((height/6))" "$((width*2/5))" "$((heig
 sleep 1
 capture 02-expanded
 grep -F 'Tua bài hát' "$out/foreground.xml" >/dev/null
-adb shell input swipe "$((width/3))" "$((height*3/5))" "$((width/3))" "$((height/4))" 450
+grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
+adb shell input swipe "$((width/3))" "$((height*3/5))" "$((width/3))" "$((height/5))" 450
 sleep 1
 capture 03-return
 grep -F 'Đổi giao diện loa' "$out/foreground.xml" >/dev/null
