@@ -4,6 +4,12 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.widget.ImageView
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.os.SystemClock
 import android.view.View
 import kotlin.math.*
@@ -18,6 +24,106 @@ internal class SpectrumView(context:Context):View(context){
     private var tint=0xffa7d6cd.toInt()
     private var lastFrame=0L
     private var lastInput=0L
+    var speakerImage:ImageView?=null
+    private var cachedBitmap:Bitmap?=null
+    private var normalizedContour:FloatArray?=null
+    private val hsv=FloatArray(3)
+    private var palettePhase=0f
+    private val outlinePoints=FloatArray(BAND_COUNT*2)
+    private val outlineNormals=FloatArray(BAND_COUNT*2)
+    private fun hue(index:Int,offset:Float=0f):Int{
+        hsv[0]=(index*360f/BAND_COUNT+palettePhase+offset)%360f
+        hsv[1]=0.82f;hsv[2]=1f
+        return Color.HSVToColor(hsv)
+    }
+    private fun prepareContour(bitmap:Bitmap):FloatArray?{
+        if(bitmap.isRecycled)return null
+        val small=Bitmap.createScaledBitmap(bitmap,96,96,true)
+        val pixels=IntArray(96*96)
+        small.getPixels(pixels,0,96,0,0,96,96)
+        if(small!==bitmap)small.recycle()
+        if(pixels.none{Color.alpha(it)>90})return null
+        val bounds=IntArray(4).apply{this[0]=95;this[1]=95;this[2]=0;this[3]=0}
+        for(y in 0..95)for(x in 0..95)if(Color.alpha(pixels[y*96+x])>90){
+            bounds[0]=min(bounds[0],x);bounds[1]=min(bounds[1],y);bounds[2]=max(bounds[2],x);bounds[3]=max(bounds[3],y)
+        }
+        val cx=(bounds[0]+bounds[2])/2f;val cy=(bounds[1]+bounds[3])/2f
+        val result=FloatArray(BAND_COUNT*2)
+        for(i in 0 until BAND_COUNT){
+            val angle=-PI/2+2*PI*i/BAND_COUNT
+            val dx=cos(angle).toFloat();val dy=sin(angle).toFloat()
+            var radius=140f
+            while(radius>0){
+                val x=(cx+dx*radius).roundToInt();val y=(cy+dy*radius).roundToInt()
+                if(x in 0..95 && y in 0..95 && Color.alpha(pixels[y*96+x])>90)break
+                radius-=0.5f
+            }
+            result[2*i]=(cx+dx*radius).coerceIn(0f,95f)/95f
+            result[2*i+1]=(cy+dy*radius).coerceIn(0f,95f)/95f
+        }
+        return result
+    }
+    private fun drawPerimeter(canvas:Canvas,w:Float,h:Float){
+        val image=speakerImage ?: return
+        val drawable=image.drawable as? BitmapDrawable ?: return
+        val bitmap=drawable.bitmap ?: return
+        if(bitmap!==cachedBitmap){
+            normalizedContour=runCatching{prepareContour(bitmap)}.getOrNull()
+            cachedBitmap=bitmap
+        }
+        val contour=normalizedContour ?: return
+        if(image.width<=0 || image.height<=0 || drawable.intrinsicWidth<=0 || drawable.intrinsicHeight<=0)return
+        val parent=image.parent as? View ?: return
+        val scale=min(image.width.toFloat()/drawable.intrinsicWidth,image.height.toFloat()/drawable.intrinsicHeight)
+        val iw=drawable.intrinsicWidth*scale;val ih=drawable.intrinsicHeight*scale
+        val left=parent.left+image.left+(image.width-iw)/2f
+        val top=parent.top+image.top+(image.height-ih)/2f
+        val density=resources.displayMetrics.density
+        val amplitude=15f*density
+        for(i in 0 until BAND_COUNT){
+            outlinePoints[i*2]=left+iw*contour[i*2]
+            outlinePoints[i*2+1]=top+ih*contour[i*2+1]
+        }
+        for(i in 0 until BAND_COUNT){
+            val prev=(i+BAND_COUNT-1)%BAND_COUNT;val next=(i+1)%BAND_COUNT
+            val tx=outlinePoints[2*next]-outlinePoints[2*prev]
+            val ty=outlinePoints[2*next+1]-outlinePoints[2*prev+1]
+            val length=hypot(tx,ty).coerceAtLeast(0.01f)
+            outlineNormals[2*i]=ty/length;outlineNormals[2*i+1]=-tx/length
+        }
+        fun point(i:Int,mult:Float):Pair<Float,Float>{
+            val a=displayed[i].coerceIn(0f,1f)
+            val distance=(2f*density+amplitude*a*mult)
+            return (outlinePoints[i*2]+outlineNormals[i*2]*distance).coerceIn(1f,w-1f) to
+                (outlinePoints[i*2+1]+outlineNormals[i*2+1]*distance).coerceIn(1f,h-1f)
+        }
+        val rainbow=effect>=26
+        fun ink(i:Int,alpha:Int,stroke:Float,fill:Boolean=false){
+            paint.shader=null;paint.color=if(rainbow)hue(i) else tint
+            paint.alpha=alpha;paint.strokeWidth=stroke*density;paint.style=if(fill)Paint.Style.FILL else Paint.Style.STROKE
+        }
+        if(effect==12 || effect==26 || effect==29){
+            for(i in 0 until BAND_COUNT){
+                val next=(i+1)%BAND_COUNT
+                val a=point(i,1f);val b=point(next,1f)
+                val energy=(displayed[i]+displayed[next])/2f
+                if(effect==29){ink(i,(35+energy*100).toInt(),6f);canvas.drawLine(a.first,a.second,b.first,b.second,paint)}
+                ink(i,(65+energy*190).toInt(),1.8f);canvas.drawLine(a.first,a.second,b.first,b.second,paint)
+            }
+        }else for(i in 0 until BAND_COUNT){
+            val a=displayed[i]
+            if(a<0.012f)continue
+            if(effect==14 && outlinePoints[2*i+1]>top+ih*0.53f)continue
+            val end=point(i,1f)
+            val sx=outlinePoints[2*i]+outlineNormals[2*i]*density
+            val sy=outlinePoints[2*i+1]+outlineNormals[2*i+1]*density
+            when(effect){
+                15,28->{ink(i,(90+a*165).toInt(),1f,true);canvas.drawCircle(end.first,end.second,(1.3f+a*1.9f)*density,paint)}
+                else->{ink(i,(100+a*155).toInt(),if(effect==27)2.5f else 1.6f);canvas.drawLine(sx,sy,end.first,end.second,paint)}
+            }
+        }
+        paint.shader=null
+    }
     var effect:Int=0
         set(value){field=value.coerceIn(0,styles.lastIndex);invalidate()}
 
@@ -54,6 +160,12 @@ internal class SpectrumView(context:Context):View(context){
             displayed[i]=if(abs(next-target)<0.0015f)target else next
             peaks[i]=max(displayed[i],peaks[i]-dt*0.85f)
             if(abs(displayed[i]-target)>0.002f || (effect==4 && peaks[i]>displayed[i]+0.002f))moving=true
+        }
+        palettePhase=(palettePhase+dt*45f)%360f
+        if(isPerimeter(effect) && speakerImage!=null){
+            if(fresh || moving || displayed.any{it>0.002f})drawPerimeter(canvas,w,h)
+            if((fresh || moving) && isShown && isAttachedToWindow)postInvalidateOnAnimation()
+            return
         }
         val step=w/BAND_COUNT
         val cy=h/2f
@@ -107,6 +219,32 @@ internal class SpectrumView(context:Context):View(context){
             16 -> for(i in displayed.indices){val a=v(i)*scale/2;val mid=if(i%2==0)cy-a else cy;color(175+(v(i)*80).toInt());rect(x(i),mid,mid+a,step*0.66f,1.5f)}
             17 -> {path.reset();path.moveTo(0f,h-v(0)*scale);for(i in displayed.indices){val y=h-v(i)*scale;path.lineTo(i*step,y);path.lineTo((i+1)*step,y)};color(220,1.7f,false);canvas.drawPath(path,paint)}
             18 -> {color(50);trace(cy,scale*0.45f,-1f,true);trace(cy,scale*0.45f,1f,true);color(125,1.4f,false);trace(cy,scale*0.27f,-1f);color(240,2f,false);trace(cy,scale*0.45f,-1f)}
+            20,21,22,23,24,25 -> {
+                when(effect){
+                    20,21,22 -> for(i in displayed.indices){
+                        val a=v(i)
+                        paint.color=when(effect){21->hue(i,160f);22->hue(i,280f);else->hue(i)}
+                        paint.alpha=(85+a*170).toInt();paint.style=Paint.Style.FILL
+                        val height=a*scale
+                        if(effect==21)rect(x(i),cy-height/2,cy+height/2,step*0.65f,step*0.3f)
+                        else if(effect==22){if(a>0.015f)canvas.drawCircle(x(i),h-height,step*0.34f,paint)}
+                        else rect(x(i),h-height,h,step*0.65f,step*0.3f)
+                    }
+                    23,24,25 -> {
+                        val colors=when(effect){
+                            23->intArrayOf(0xff00e5ff.toInt(),0xff9177ff.toInt(),0xffff40b6.toInt())
+                            24->intArrayOf(0xff24ff9c.toInt(),0xff33c8ff.toInt(),0xff9d55ff.toInt())
+                            else->intArrayOf(0xffff5b55.toInt(),0xffffd64d.toInt(),0xfff94ddb.toInt())
+                        }
+                        color(90,1f);paint.shader=LinearGradient(0f,0f,w,0f,colors,null,Shader.TileMode.CLAMP)
+                        trace(if(effect==24)cy else h-2,if(effect==24)scale/2 else scale,-1f,true)
+                        paint.style=Paint.Style.STROKE;paint.alpha=245;paint.strokeWidth=2f
+                        trace(if(effect==24)cy else h-2,if(effect==24)scale/2 else scale,-1f)
+                        if(effect==24)trace(cy,scale/2,1f)
+                        paint.shader=null
+                    }
+                }
+            }
             19 -> {val lines=8;for(i in 0 until lines){var total=0f;for(j in 0 until BAND_COUNT/lines)total+=v(i*(BAND_COUNT/lines)+j);val a=total/(BAND_COUNT/lines);val y=(i+0.5f)*h/lines;color(90+(a*165).toInt(),max(1f,h/lines*0.52f),false);if(a>0.015f)canvas.drawLine(w/2-a*w*0.47f,y,w/2+a*w*0.47f,y,paint)}}
         }
         if((fresh || moving) && isShown && isAttachedToWindow)postInvalidateOnAnimation()
@@ -114,7 +252,8 @@ internal class SpectrumView(context:Context):View(context){
 
     companion object{
         const val BAND_COUNT=48
-        val styles=listOf("Cột bo tròn","Cột đối xứng","LED phân đoạn","Chấm nhảy","Cột giữ đỉnh","Sóng cong","Sóng phủ màu","Sóng đôi","Cột đầu chấm","Vạch viên nang","Chấm kép","Kim phổ","Vòng phổ","Tia tròn","Cung phổ","Quỹ đạo chấm","Cột xen kẽ","Bậc thang","Sóng nhiều lớp","Dải ngang")
+        val styles=listOf("Cột bo tròn","Cột đối xứng","LED phân đoạn","Chấm nhảy","Cột giữ đỉnh","Sóng cong","Sóng phủ màu","Sóng đôi","Cột đầu chấm","Vạch viên nang","Chấm kép","Kim phổ","Vòng phổ","Tia tròn","Cung phổ","Quỹ đạo chấm","Cột xen kẽ","Bậc thang","Sóng nhiều lớp","Dải ngang","Cột cầu vồng RGB","Cột neon đối xứng","Chấm cầu vồng","Sóng tím hồng neon","Sóng cực quang","Sóng hoàng hôn","Viền loa cầu vồng","Tia RGB quanh loa","Chấm RGB quanh loa","Viền neon phát sáng")
+        fun isPerimeter(effect:Int)=effect in 12..15 || effect in 26..29
         fun smooth(old:Float,target:Float,dt:Float):Float{
             val tau=if(target>old)0.055f else 0.19f
             return old+(target-old)*(1f-exp(-dt.coerceIn(0f,0.1f)/tau))

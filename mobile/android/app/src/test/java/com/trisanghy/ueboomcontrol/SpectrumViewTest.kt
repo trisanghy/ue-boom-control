@@ -5,7 +5,9 @@ import org.junit.Test
 
 class SpectrumViewTest{
     @Test fun twentyStylesAndSilence(){
-        assertEquals(20,SpectrumView.styles.distinct().size)
+        assertEquals(30,SpectrumView.styles.distinct().size)
+        assertEquals(8,(0..29).count{SpectrumView.isPerimeter(it)})
+        assertFalse(SpectrumView.isPerimeter(20))
         val bands=SpectrumView.bands(ByteArray(1024),48000000)
         assertEquals(48,bands.size)
         assertTrue(bands.all{it==0f})
