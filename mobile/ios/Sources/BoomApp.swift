@@ -315,7 +315,15 @@ struct Home: View {
     private let poll = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private enum Panel: String, Identifiable { case settings, appearance, devices, size; var id: String { rawValue } }
     private var finish: SpeakerFinish { SpeakerFinish.resolve(finishID) }
-    private var tint: Color { finish.tint }
+    private func mixed(_ rgb: UInt32, _ other: UInt32, _ fraction: Double) -> Color {
+        func component(_ shift: UInt32) -> Double {
+            (Double((rgb >> shift) & 255) * (1 - fraction) + Double((other >> shift) & 255) * fraction) / 255
+        }
+        return Color(red: component(16), green: component(8), blue: component(0))
+    }
+    private var tint: Color { mixed(finish.fabric, 0xffffff, 0.56) }
+    private var controlFill: Color { mixed(finish.fabric, 0x32343f, 0.82) }
+    private var wantsPowerOn: Bool { ble.powerOffRequested || route.isEmpty }
     private var dimmed: Bool { ble.powerOffRequested || (!ble.waking && route.isEmpty) }
     private var sizes: [Int] { [100,125,135,150,170] }
     private func tap() { if haptic { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
@@ -332,12 +340,16 @@ struct Home: View {
     private var background: some View {
         GeometryReader { geo in
             ZStack {
-                Color(red: 0.065, green: 0.067, blue: 0.083)
-                LinearGradient(colors: [tint.opacity(0.62), .black.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Color(white: dimmed ? 0.067 : 0.075)
+                LinearGradient(colors: [dimmed ? Color(white: 0.31).opacity(0.62) : finish.tint.opacity(0.62), dimmed ? Color(white: 0.19).opacity(0.38) : mixed(finish.cap, 0x000000, 0).opacity(0.38), .black.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 Image("speaker-" + finish.id + "-backdrop").resizable().scaledToFill()
                     .frame(width: geo.size.width, height: geo.size.height).clipped().opacity(0.35)
                 LinearGradient(colors: [.black.opacity(0.24), .black.opacity(0.14)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            }.saturation(dimmed ? 0.15 : 1).clipped()
+                            VStack {
+                    LinearGradient(colors: [dimmed ? Color(white: 0.15) : mixed(finish.fabric, 0x151720, 0.84), .clear], startPoint: .top, endPoint: .bottom).frame(height: 140)
+                    Spacer(minLength: 0)
+                }
+            }.saturation(dimmed ? 0 : 1).clipped()
         }.ignoresSafeArea().allowsHitTesting(false)
     }
     private func card<V: View>(@ViewBuilder _ body: () -> V) -> some View {
@@ -362,14 +374,14 @@ struct Home: View {
     }
     private var header: some View {
         HStack {
-            Button { tap(); sheet = .settings } label: { Image(systemName: "gearshape.fill").font(.system(size: 17)).frame(width: 44, height: 44) }.buttonStyle(PressFeedback()).accessibilityLabel("Cài đặt")
+            Button { tap(); sheet = .settings } label: { Image(systemName: "gearshape").font(.system(size: 20, weight: .medium)).frame(width: 44, height: 44).background(.white.opacity(0.10), in: Circle()) }.buttonStyle(PressFeedback()).accessibilityLabel("Cài đặt")
             Spacer()
-            Text(ble.status).font(.caption2.weight(.medium)).lineLimit(2).multilineTextAlignment(.center)
+            Text(expanded ? "" : (ble.hasSelection ? ble.status : "◦ Chưa chọn loa")).font(.caption2.weight(.semibold)).foregroundStyle(tint).lineLimit(2).multilineTextAlignment(.center)
             Spacer()
             battery
         }
     }
-    private var speaker: some View {
+    private func speaker(width: CGFloat, height: CGFloat) -> some View {
         Group {
             if originalID == finish.id, let image = originalArtwork {
                 Image(uiImage: image).resizable().scaledToFit()
@@ -377,8 +389,9 @@ struct Home: View {
                 Image("speaker-" + finish.id).resizable().scaledToFit()
             }
         }
-            .frame(maxWidth: CGFloat(size) * 2.0, maxHeight: expanded ? 330 : 270)
-            .saturation(dimmed ? 0.2 : 1).opacity(dimmed ? 0.55 : 1)
+            .frame(width: width, height: height)
+            .saturation(dimmed ? 0 : 1).brightness(dimmed ? -0.10 : 0)
+            .animation(.easeInOut(duration: 0.2), value: dimmed)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
             .gesture(LongPressGesture(minimumDuration: 1, maximumDistance: 12).exclusively(before: TapGesture()).onEnded { result in
@@ -397,38 +410,121 @@ struct Home: View {
             }
         }.buttonStyle(PressFeedback()).disabled(!ble.powerReady && ble.hasSelection).accessibilityLabel("Nguồn loa")
     }
-    private var audioPanel: some View {
-        card {
-            HStack { Text("Âm lượng điện thoại").font(.subheadline.weight(.semibold)); Spacer(); Text("\(Int((outputVolume * 100).rounded()))%").font(.title3.monospacedDigit()) }
-            SystemVolume().frame(height: 52)
+    private var powerWide: some View {
+        Button { power(wantsPowerOn) } label: {
+            HStack(spacing: 8) {
+                if ble.waking { ProgressView().tint(.white) }
+                Text(ble.waking ? "Đang bật loa…" : wantsPowerOn ? "Bật loa" : "Tắt loa").font(.system(size: 15, weight: .semibold))
+            }.frame(maxWidth: .infinity).frame(height: 46)
+                .background(LinearGradient(colors: [mixed(finish.fabric, 0x151720, 0.38), mixed(finish.cap, 0x151720, 0.66)], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 10))
+        }.buttonStyle(PressFeedback()).disabled(!ble.powerReady && ble.hasSelection)
+    }
+    private var volumeTrack: some View {
+        #if targetEnvironment(simulator)
+        // Simulator has no hardware volume slider. Show a read-only real value.
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.22)).frame(height: 5)
+                Capsule().fill(tint).frame(width: max(0, g.size.width * CGFloat(outputVolume)), height: 5)
+                Circle().fill(tint).frame(width: 13, height: 13)
+                    .offset(x: max(0, (g.size.width - 13) * CGFloat(outputVolume)))
+            }.frame(maxHeight: .infinity)
+        }.frame(height: 48).accessibilityLabel("Âm lượng mô phỏng, chỉ xem")
+        #else
+        SystemVolume().frame(height: 48)
+        #endif
+    }
+    private var volumePanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(route.isEmpty ? "Chọn đầu ra Bluetooth" : route).font(.caption).foregroundStyle(.secondary)
-                Spacer(); RoutePicker().frame(width: 44, height: 44)
+                Text("ÂM LƯỢNG ĐIỆN THOẠI").font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(.secondary)
+                Spacer()
+                Text("\(Int((outputVolume * 100).rounded()))%").font(.system(size: 29, weight: .bold)).monospacedDigit()
+            }
+            volumeTrack
+            HStack(spacing: 8) {
+                Image(systemName: "speaker.wave.2.fill").foregroundStyle(tint).frame(width: 44, height: 44)
+                    .background(controlFill, in: RoundedRectangle(cornerRadius: 10)).accessibilityHidden(true)
+                Text(route.isEmpty ? "Chọn đầu ra Bluetooth" : route).font(.system(size: 13, weight: .medium)).lineLimit(2)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(controlFill, in: RoundedRectangle(cornerRadius: 10))
+                RoutePicker().frame(width: 44, height: 44).background(controlFill, in: RoundedRectangle(cornerRadius: 10))
             }
         }
     }
-    private var dashboard: some View {
-        VStack(spacing: 10) {
-            header
-            if expanded { Spacer(minLength: 0) }
-            speaker
+    private var utilities: some View {
+        card {
+            section("Tiện ích loa")
+            action("Đọc % pin") { ble.refreshBattery() }
+            action("Đổi giao diện loa", detail: finish.name) { sheet = .appearance }
+            action("Mở giao diện mở rộng") { withAnimation(.easeInOut(duration: 0.25)) { expanded = true } }
+        }
+    }
+    private func legacyDashboard(width: CGFloat) -> some View {
+        let canvas = DashboardMetrics.canvasWidth(available: max(0, min(width, 510) - 76), percent: size, expanded: false)
+        return VStack(spacing: 12) {
+            VStack(spacing: 4) {
+                header
+                speaker(width: canvas, height: DashboardMetrics.legacyHeight(width: canvas)).padding(.top, 8)
+                Text(ble.name).font(.system(size: 24, weight: .bold)).lineLimit(1).padding(.top, 4)
+                Button { tap(); sheet = .appearance } label: {
+                    Text(finish.name.uppercased() + "  ·  ĐỔI MÀU").font(.system(size: 10, weight: .bold)).tracking(1.1)
+                        .foregroundStyle(tint).frame(maxWidth: .infinity, minHeight: 36)
+                }.buttonStyle(PressFeedback())
+                powerWide
+                Button { tap(); sheet = .devices; ble.scan() } label: {
+                    Text("Đổi loa").font(.system(size: 15, weight: .semibold)).foregroundStyle(tint)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(PressFeedback())
+                Rectangle().fill(.white.opacity(0.12)).frame(height: 1).padding(.vertical, 12)
+                volumePanel
+            }.padding(16)
+                .background(LinearGradient(colors: [dimmed ? Color.white.opacity(0.065) : finish.tint.opacity(0.23), .white.opacity(0.025)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.10)))
+            utilities
+            Text(ble.note).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text("0.2.6 • BOOM Control").font(.caption2).foregroundStyle(.secondary)
+        }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
+            .frame(maxWidth: 510).frame(maxWidth: .infinity)
+    }
+    private var expandedAudio: some View {
+        card {
             HStack {
-                if expanded { Color.clear.frame(width: 48, height: 48) }
-                Text(ble.name).font(.system(size: 23, weight: .bold)).frame(maxWidth: .infinity)
-                if expanded { powerButton }
-            }
-            if !expanded {
-                Button { sheet = .appearance } label: { Text(finish.name + " · Đổi màu").font(.caption.weight(.semibold)) }.buttonStyle(PressFeedback())
-                HStack {
-                    Button { sheet = .devices; ble.scan() } label: { Text("Chọn loa").frame(maxWidth: .infinity).padding(13).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14)) }.buttonStyle(PressFeedback())
-                    powerButton
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(route.isEmpty ? "Chưa kết nối đầu ra" : route).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                    Text("Đầu ra phát nhạc iOS").font(.caption).foregroundStyle(.secondary)
                 }
+                Spacer()
+                RoutePicker().frame(width: 44, height: 44)
             }
-            if expanded { Spacer(minLength: 0) }
-            audioPanel
-            Text(ble.note).font(.caption).foregroundStyle(.secondary).lineLimit(3).frame(maxWidth: .infinity, alignment: .center)
-            if !expanded { Text("0.2.5 • BOOM Control").font(.caption2).foregroundStyle(.secondary) }
-        }.padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: 510).frame(maxWidth: .infinity)
+            HStack {
+                Image(systemName: "music.note").font(.system(size: 24)).foregroundStyle(tint)
+                Text("Điều khiển bài hát trong ứng dụng phát nhạc").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            }.frame(minHeight: 44)
+        }
+    }
+    private func expandedDashboard(width: CGFloat, height: CGFloat) -> some View {
+        let canvas = DashboardMetrics.canvasWidth(available: max(0, min(width, 510) - 32), percent: size, expanded: true)
+        let artHeight = max(100, height - 288)
+        return VStack(spacing: 8) {
+            header
+            speaker(width: canvas, height: artHeight).frame(maxHeight: .infinity)
+            HStack {
+                Button { tap(); withAnimation(.easeInOut(duration: 0.25)) { expanded = false } } label: {
+                    Image(systemName: "chevron.up").font(.system(size: 22, weight: .medium)).frame(width: 48, height: 48)
+                        .background(.white.opacity(0.10), in: Circle())
+                }.buttonStyle(PressFeedback()).accessibilityLabel("Về giao diện chính")
+                Text(ble.name).font(.system(size: 21, weight: .bold)).lineLimit(1).frame(maxWidth: .infinity)
+                powerButton
+            }
+            expandedAudio
+            HStack(spacing: 12) {
+                Image(systemName: "speaker.wave.2.fill").foregroundStyle(.secondary).frame(width: 32)
+                volumeTrack
+                Text("\(Int((outputVolume * 100).rounded()))%").font(.system(size: 15, weight: .bold)).monospacedDigit().frame(width: 48, alignment: .trailing)
+            }.accessibilityElement(children: .contain)
+        }.padding(.horizontal, 16).padding(.vertical, 4).frame(maxWidth: 510).frame(maxWidth: .infinity)
     }
     private func section(_ title: String) -> some View { Text(title.uppercased()).font(.caption.weight(.semibold)).tracking(1).foregroundStyle(tint).frame(maxWidth: .infinity, alignment: .leading) }
     private func action(_ title: String, detail: String = "", run: @escaping () -> Void) -> some View {
@@ -468,7 +564,7 @@ struct Home: View {
             }
             section("Giới thiệu")
             card {
-                Text("BOOM Control • 0.2.5").font(.headline)
+                Text("BOOM Control • 0.2.6").font(.headline)
                 Text("Phát triển bởi Nguyễn Trí Sang · trisanghy").font(.caption)
                 action("Website", detail: "trisanghy.github.io") { open("https://trisanghy.github.io/") }
                 action("GitHub") { open("https://github.com/trisanghy/ue-boom-control") }
@@ -533,8 +629,17 @@ struct Home: View {
     var body: some View {
         ZStack {
             background
-            if expanded { dashboard.transition(.opacity.combined(with: .offset(y: 8))) }
-            else { ScrollView { dashboard }.transition(.opacity.combined(with: .offset(y: -8))) }
+            GeometryReader { geo in
+                if expanded {
+                    if geo.size.height < 440 {
+                        ScrollView { expandedDashboard(width: geo.size.width, height: 440) }
+                    } else {
+                        expandedDashboard(width: geo.size.width, height: geo.size.height)
+                    }
+                } else {
+                    ScrollView { legacyDashboard(width: geo.size.width) }.transition(.opacity.combined(with: .offset(y: -8)))
+                }
+            }
         }
         .foregroundStyle(.white).preferredColorScheme(.dark).tint(tint)
         .statusBarHidden(expanded && hideBars)
