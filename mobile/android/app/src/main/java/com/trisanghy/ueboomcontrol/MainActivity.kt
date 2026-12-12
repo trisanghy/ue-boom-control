@@ -680,28 +680,71 @@ class MainActivity : Activity() {
         labReadIdentity()
         return true
     }
-    private fun labReadIdentity(){
-        val device=classic ?: run{feedback("Chọn loa trước.");return}
-        if(connectionBusy()){feedback("Loa đang xử lý Bluetooth.");return}
+    private val labColor4Id=UUID.fromString("54F7F292-7EBB-4267-83C2-8E6EE7E881FF")
+    private val labColor3Id=UUID.fromString("00002a24-0000-1000-8000-00805f9b34fb")
+    private val labNameId=UUID.fromString("00002a00-0000-1000-8000-00805f9b34fb")
+    private val labReads=ArrayDeque<BluetoothGattCharacteristic>()
+    private var labReading:BluetoothGattCharacteristic?=null
+    private var labBleCode:Int?=null
+    private var labBleName:String?=null
+    private var labIdentityTarget:String?=null
+    private fun labStoreIdentity(device:BluetoothDevice,code:Int?,name:String?):Boolean{
+        if(classic!=device)return false
+        val item=code?.let{LabIdentity.lookup(it)}
+        if(code!=null && item!=null){
+            prefs.edit().putInt("lab.color."+device.address,code).apply()
+            if(prefs.getBoolean("lab.autoColor",true)){
+                item.artwork?.let{finishId=it;prefs.edit().putString("speakerFinishID",finishId).apply()}
+                render()
+            }
+        }
+        name?.let{prefs.edit().putString("lab.name."+device.address,it).apply()}
+        if(item!=null)feedback(item.model+" · "+item.color+" · 0x"+code!!.toString(16))
+        else if(name!=null)feedback("Tên thật: "+name+" · chưa xác định model")
+        sync()
+        return item!=null
+    }
+    private fun labReadIdentity()=withPermission {
+        val device=classic ?: run{feedback("Chọn loa trước.");return@withPermission}
+        if(connectionBusy()){feedback("Loa đang xử lý Bluetooth.");return@withPermission}
+        val ble=batteryLinkedBle()
+        if(ble!=null){
+            labIdentityTarget=device.address
+            connectBle(ble,BleTask.IDENTITY,identityConfirmed=true)
+        }else labReadSpp(device)
+    }
+    private fun labReadSpp(device:BluetoothDevice){
+        if(classic!=device || connectionBusy())return
         var code:Int?=null
         var realName:String?=null
         direct("Đọc model và màu loa",completion={
-            if(classic==device && code!=null){
-                val value=code!!
-                val item=LabIdentity.lookup(value)
-                prefs.edit().putInt("lab.color."+device.address,value).apply()
-                realName?.let{prefs.edit().putString("lab.name."+device.address,it).apply()}
-                if(prefs.getBoolean("lab.autoColor",true)){
-                    item?.artwork?.let{finishId=it;prefs.edit().putString("speakerFinishID",finishId).apply()}
-                    render()
-                }
-                feedback((item?.let{it.model+" · "+it.color} ?: "Màu chưa biết")+" · 0x"+value.toString(16))
+            if(classic==device){
+                if(!labStoreIdentity(device,code,realName))feedback("Chưa đọc được mã màu. Dùng liên kết BLE đã xác minh để thử lại.")
             }
         }){s->
-            val value=LabIdentity.readColor(s.inputStream,s.outputStream)
             realName=LabIdentity.readName(s.inputStream,s.outputStream)
-            code=value
+            code=LabIdentity.readColor(s.inputStream,s.outputStream)
             null
+        }
+    }
+    private fun labNextRead(g:BluetoothGatt){
+        if(gatt!==g || bleTask!=BleTask.IDENTITY)return
+        while(labReads.isNotEmpty()){
+            val c=labReads.removeFirst()
+            if(labBleCode!=null && (c.uuid==labColor4Id || c.uuid==labColor3Id))continue
+            labReading=c
+            if(runCatching{g.readCharacteristic(c)}.getOrDefault(false)){gattBusy=true;gattTimeout(g);return}
+        }
+        val device=classic
+        val code=labBleCode
+        val name=labBleName
+        val same=device!=null && device.address==labIdentityTarget
+        val identified=same && code!=null && LabIdentity.lookup(code)!=null
+        val item=code?.let{LabIdentity.lookup(it)}
+        finishBle(if(identified) item!!.model+" · "+item.color else "BLE chưa đọc được mã màu")
+        if(same && device!=null){
+            labStoreIdentity(device,code,name)
+            if(!identified)main.postDelayed({if(!destroyed && foreground && classic==device && !connectionBusy())labReadSpp(device)},400)
         }
     }
     private fun labRename(){
@@ -713,13 +756,14 @@ class MainActivity : Activity() {
                 val name=field.text.toString().trim()
                 if(runCatching{LabIdentity.renamePacket(name)}.isFailure){feedback("Tên không hợp lệ hoặc quá 40 byte UTF-8.");return@setPositiveButton}
                 if(classic!=device || connectionBusy()){feedback("Loa đã thay đổi hoặc đang bận.");return@setPositiveButton}
+                val known=prefs.getInt("lab.color."+device.address,-1).takeIf{LabIdentity.canRename(it)}
                 var confirmed:String?=null
                 direct("Đổi tên thật",completion={
                     if(classic==device && confirmed!=null){
                         prefs.edit().putString("lab.name."+device.address,confirmed).remove("alias."+device.address).apply()
                         feedback("Đã xác nhận tên loa: "+confirmed)
                     }
-                }){s->confirmed=LabIdentity.rename(s.inputStream,s.outputStream,name);null}
+                }){s->confirmed=LabIdentity.rename(s.inputStream,s.outputStream,name,known);null}
             }.create())
     }
     private fun labIdentityMenu(){
@@ -1935,7 +1979,8 @@ class MainActivity : Activity() {
                     var deadline:java.util.concurrent.ScheduledFuture<*>?=null
                     initialVolumeConfirmed=false
                     try{
-                        val compat=volumeOperation && (if(attempt==0)startCompat else !startCompat)
+                        val identityOperation=action=="Đọc model và màu loa" || action=="Đổi tên thật"
+                        val compat=identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat))
                         if(attempt>0 || (passive && startCompat!=preferred)){
                             if(epoch!=recoveryEpoch || Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException("Đã hủy kết nối")
                             refreshRfcommService(device)
@@ -1948,7 +1993,7 @@ class MainActivity : Activity() {
                         local=active;socket=active
                         deadline=timer.schedule({runCatching{active.close()}},if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else 12,TimeUnit.SECONDS)
                         adapter.cancelDiscovery();active.connect()
-                        if(volumeOperation)Thread.sleep(if(attempt==0)180L else 450L)
+                        if(volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
                         result=task(active)
                         if(volumeOperation && initialVolumeConfirmed)prefs.edit().putBoolean("rfcommCompat."+device.address,compat).apply()
@@ -2276,7 +2321,7 @@ class MainActivity : Activity() {
             }else {note("Chưa có BLE đã xác minh hoặc Classic đang kết nối để tắt loa.");sync()}
         }
     }
-    private enum class BleTask { VERIFY, BATTERY, WAKE, OFF }
+    private enum class BleTask { VERIFY, BATTERY, WAKE, OFF, IDENTITY }
     private data class BleCandidate(val device:BluetoothDevice,val name:String,val hints:String,val rssi:Int?,val strong:Boolean,val connectable:Boolean)
     private var bleTask=BleTask.VERIFY
     private var bleGeneration=0
@@ -2436,12 +2481,19 @@ class MainActivity : Activity() {
             power=chars.firstOrNull{it.uuid==powerId && it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0}
             battery=chars.firstOrNull{it.uuid==batteryId && it.properties and BluetoothGattCharacteristic.PROPERTY_READ!=0}
             bleTrace("Characteristics: "+chars.joinToString{it.uuid.toString()+"/"+it.properties})
-            val batteryOnly=bleTask==BleTask.BATTERY && battery!=null && batteryIdentityConfirmed
+            val batteryOnly=(bleTask==BleTask.BATTERY || bleTask==BleTask.IDENTITY) && battery!=null && batteryIdentityConfirmed
             if(power==null && !batteryOnly){finishBle("Không xác minh được GATT nguồn UE; chưa thể xác định đúng loa. Hãy chọn BLE khác.");return@post}
             if(power!=null){bleDevice=g.device;if(classic!=null)prefs.edit().putString(linkKey(),g.device.address).apply()}
             else bleTrace("Read battery only: matching selected speaker; no wake binding")
             gattBusy=false
             when(bleTask){
+                BleTask.IDENTITY->{
+                    labReads.clear();labReading=null;labBleCode=null;labBleName=null
+                    for(id in listOf(labColor4Id,labColor3Id,labNameId)){
+                        chars.firstOrNull{it.uuid==id && it.properties and BluetoothGattCharacteristic.PROPERTY_READ!=0}?.let{labReads.addLast(it)}
+                    }
+                    labNextRead(g)
+                }
                 BleTask.WAKE,BleTask.OFF->sendPower(bleTask==BleTask.WAKE)
                 BleTask.VERIFY,BleTask.BATTERY->{
                     val c=battery
@@ -2452,6 +2504,14 @@ class MainActivity : Activity() {
         }}
         private fun receiveBattery(g:BluetoothGatt,c:BluetoothGattCharacteristic,value:ByteArray?,s:Int){main.post{
             if(gatt!==g)return@post
+            if(bleTask==BleTask.IDENTITY){
+                if(c!==labReading)return@post
+                if(s==BluetoothGatt.GATT_SUCCESS && value!=null){
+                    if(c.uuid==labNameId)labBleName=LabIdentity.parseBleName(value)
+                    else labBleCode=LabIdentity.parseBleColor(value)
+                }
+                labReading=null;labNextRead(g);return@post
+            }
             if(c.uuid!=batteryId)return@post
             val v=value?.singleOrNull()?.toInt()?.and(255)
             if(s==BluetoothGatt.GATT_SUCCESS && v!=null && v<=100){batteryValue=v;batteryRetryAfter=0;pinUpdated=SystemClock.elapsedRealtime();if(classic!=null){prefs.edit().putString(batteryLinkKey(),g.device.address).apply();recordBatterySample(v);refreshScheduleService()};finishBle("Pin loa: $v% (BLE)")}
@@ -2655,7 +2715,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control LAB  •  0.4.35-lab.2",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control LAB  •  0.4.35-lab.3",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Bản LAB độc lập","Cài từ GitHub Actions; không cập nhật từ bản chính"){openProjectLink("https://github.com/trisanghy/ue-boom-control/actions")}

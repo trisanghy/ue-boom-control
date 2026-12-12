@@ -17,6 +17,18 @@ class LabIdentityTest {
         assertEquals("Tím",LabIdentity.parseName("Tím\u0000".toByteArray()))
         assertFalse(LabIdentity.canRename(0x46a))
     }
+    @Test fun bleColorUsesHighByteFirst(){
+        assertEquals(0x113,LabIdentity.parseBleColor(byteArrayOf(1,0x13)))
+        assertNull(LabIdentity.parseBleColor(byteArrayOf(0x13,1)))
+        assertEquals("NTS UE BOOM",LabIdentity.parseBleName("NTS UE BOOM".toByteArray()))
+        assertEquals("A",LabIdentity.parseBleName(byteArrayOf(65,0,0)))
+    }
+    @Test fun verifiedBleColorSkipsFailingSppColorQuery(){
+        val input=ByteArrayInputStream(byteArrayOf(5,0,0,1,0x6f,0,4,1,0x6e,65,0))
+        val out=ByteArrayOutputStream()
+        assertEquals("A",LabIdentity.rename(input,out,"A",0x113))
+        assertArrayEquals(byteArrayOf(4,1,0x6f,65,0,2,1,0x6d),out.toByteArray())
+    }
     @Test fun confirmedRename(){
         val input=ByteArrayInputStream(byteArrayOf(4,1,0xbf.toByte(),1,0x13,5,0,0,1,0x6f,0,4,1,0x6e,65,0))
         val out=ByteArrayOutputStream()

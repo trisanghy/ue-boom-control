@@ -1,5 +1,5 @@
 import Foundation
-// APK classes4.dex: LegacyBLEDevice.getColorADK3/4 interprets little-endian color.
+// APK classes4.dex: LegacyBLEDevice.getColorADK3/4 interprets the first byte as high byte.
 enum LabBLEIdentity {
     struct Finish {
         let model: String
@@ -82,7 +82,8 @@ enum LabBLEIdentity {
     static func code(_ data: Data) -> Int? {
         let b = Array(data)
         guard let first = b.first else { return nil }
-        let n = Int(first) | (b.count >= 2 ? Int(b[1]) << 8 : 0)
+        guard b.count <= 2 else { return nil }
+        let n = b.count == 2 ? (Int(first) << 8) | Int(b[1]) : Int(first)
         return catalog[n] == nil ? nil : n
     }
     static func name(_ data: Data) -> String? {

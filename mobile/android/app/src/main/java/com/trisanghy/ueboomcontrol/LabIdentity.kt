@@ -60,16 +60,27 @@ internal object LabIdentity {
         if(bytes.size!=2)throw IOException("Phản hồi màu không hợp lệ")
         return ((bytes[0].toInt() and 255) shl 8) or (bytes[1].toInt() and 255)
     }
+    // APK UtilsKt.twoBytesToInt shifts its first argument by 8.
+    fun parseBleColor(bytes:ByteArray):Int? {
+        val code=when(bytes.size){1->bytes[0].toInt() and 255;2->parseColor(bytes);else->return null}
+        return code.takeIf{lookup(it)!=null}
+    }
+    fun parseBleName(bytes:ByteArray):String? {
+        val end=bytes.indexOf(0).let{if(it<0)bytes.size else it}
+        if(end<=0)return null
+        return runCatching{Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes,0,end)).toString()}
+            .getOrNull()?.takeIf{it.isNotBlank() && it.none{c->c.isISOControl()}}
+    }
     fun parseName(bytes:ByteArray):String {
         val end=bytes.indexOf(0)
-        if(end<=0 || end!=bytes.lastIndex)throw IOException("Phản hồi tên không hợp lệ")
+        if(end<=0)throw IOException("Phản hồi tên không hợp lệ")
         return Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes,0,end)).toString()
     }
     fun readColor(input:InputStream,out:OutputStream)=parseColor(request(input,out,0x01be,0x01bf))
     fun readName(input:InputStream,out:OutputStream)=parseName(request(input,out,0x016d,0x016e))
-    fun rename(input:InputStream,out:OutputStream,name:String):String{
+    fun rename(input:InputStream,out:OutputStream,name:String,verifiedCode:Int?=null):String{
         val packet=renamePacket(name)
-        val code=readColor(input,out)
+        val code=verifiedCode ?: readColor(input,out)
         if(!canRename(code))throw IOException("Chưa hỗ trợ đổi tên model này trong lab")
         Protocol.ack(input,out,packet)
         val actual=readName(input,out)

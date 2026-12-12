@@ -17,4 +17,6 @@ Lab must not publish an update to the normal mobile branch.
 
 Android: import exact APK SHA-256 018e9d6159311034327780480ee3798a7cdf31c5e7d174b6c496bf2254410e76 through Settings or identity menu. 71 original entries, private app storage only. Existing 20 custom artworks remain available. Image hotspots disabled while original image geometry is uncalibrated; standard volume control remains. No release publication; independent package ID.
 
-iOS lab: explicit BLE identity read (ADK4 then ADK3; little-endian), name read, color lookup and artwork selection. No iOS SPP write. Independent bundle ID and unsigned IPA CI. Android attempts identity once per selected speaker after confirmed volume, and supports manual retry.
+iOS lab: explicit BLE identity read (ADK4 then ADK3; big-endian), name read, color lookup and artwork selection. No iOS SPP write. Independent bundle ID and unsigned IPA CI. Android attempts identity once per selected speaker after confirmed volume, and supports manual retry.
+
+Lab.3: physical report of SPP read ret -1. Rechecked APK DEX SPPConnection.openSocket (insecure RFCOMM UUID 1101), UtilsKt.twoBytesToInt (high byte first). Android reads identity over verified BLE first, uses independent partial results, uses confirmed color to bypass redundant SPP color before rename, and uses insecure SPP for identity only. No change to power/volume commands. Hardware verification pending.
