@@ -21,10 +21,11 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         val ordered=samples.filter{it.at in from..to && it.percent in 0..100}.sortedBy{it.at}.distinctBy{it.at}
         val latest=ordered.lastOrNull()
         val projections=if(latest!=null)listOfNotNull(
-            forecast.remainingHours?.takeIf{it.isFinite() && it>0 && latest.percent>0}?.let{it to 0},
-            forecast.chargeHours?.takeIf{it.isFinite() && it>0 && latest.percent<100}?.let{it to 100}
+            forecast.remainingHours?.takeIf{!forecast.charging && it.isFinite() && it>0 && latest.percent>0}?.let{it to 0},
+            forecast.chargeHours?.takeIf{forecast.charging && it.isFinite() && it>0 && latest.percent<100}?.let{it to 100}
         ) else emptyList()
-        val axis=BatteryAnalytics.graphAxis(from,to,ordered.firstOrNull()?.at,projections.maxOfOrNull{it.first} ?: 0.0)
+        val futureEnd=projections.maxOfOrNull{(latest?.at ?: to)+(it.first*3600000.0).toLong()} ?: to
+        val axis=BatteryAnalytics.graphAxis(from,to,ordered.firstOrNull()?.at,((futureEnd-to)/3600000.0).coerceAtLeast(0.0))
         fun x(t:Long)=left+(right-left)*axis.fraction(t).toFloat()
         fun y(p:Int)=bottom-(bottom-top)*p/100f
         val nowX=x(to)
@@ -55,12 +56,18 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         // A single continuous polyline per connected interval. No cubic easing, overshoot or invented readings.
         val history=Path()
         history.moveTo(x(ordered.first().at),y(ordered.first().percent))
+        val gaps=Path()
         for((old,sample) in ordered.zipWithNext()){
-            if(BatteryAnalytics.graphLink(old,sample)==0)history.moveTo(x(sample.at),y(sample.percent))
-            else history.lineTo(x(sample.at),y(sample.percent))
+            when(BatteryAnalytics.graphLink(old,sample)){
+                1->history.lineTo(x(sample.at),y(sample.percent))
+                2->{gaps.moveTo(x(old.at),y(old.percent));gaps.lineTo(x(sample.at),y(sample.percent));history.moveTo(x(sample.at),y(sample.percent))}
+                else->history.moveTo(x(sample.at),y(sample.percent))
+            }
         }
         paint.color=accent;paint.alpha=255;paint.strokeWidth=dp(2.2f);paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND;paint.style=Paint.Style.STROKE;paint.pathEffect=null
         canvas.drawPath(history,paint)
+        paint.alpha=100;paint.pathEffect=DashPathEffect(floatArrayOf(dp(3f),dp(3f)),0f);canvas.drawPath(gaps,paint)
+        paint.alpha=255;paint.pathEffect=null
         paint.style=Paint.Style.FILL
         // Only mark the last reading and isolated points; dense samples must not look like a chain of bumps.
         for(i in ordered.indices){
@@ -73,7 +80,7 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             paint.pathEffect=DashPathEffect(floatArrayOf(dp(4f),dp(3f)),0f)
             for((hours,target) in projections){
                 // Constant estimated rate means a straight line on the same real-time axis.
-                canvas.drawLine(nowX,y(latest.percent),x(to+(hours*3600000.0).toLong()),y(target),paint)
+                canvas.drawLine(x(latest.at),y(latest.percent),x(latest.at+(hours*3600000.0).toLong()),y(target),paint)
             }
         }
         canvas.restore();paint.pathEffect=null;paint.alpha=255;paint.style=Paint.Style.FILL

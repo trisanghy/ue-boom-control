@@ -69,4 +69,17 @@ class BatteryAnalyticsTest{
         val samples=points(listOf(55))
         assertNull(BatteryAnalytics.estimate(samples,1,12,samples.last().at).remainingHours)
     }
+    @Test fun activeChargeUsesCurrentSlopeNotOlderSlowSession(){
+        val old=points(listOf(40,45,50),step=15)
+        val current=listOf(58,66,74,82,91).mapIndexed{i,p->BatterySample(start+2*3600000L+i*5*60000L,p,1,12)}
+        val forecast=BatteryAnalytics.forecast(old+current,1,12,current.last().at)
+        assertTrue(forecast.charging)
+        assertEquals(9.0*20.0/33.0/60.0,forecast.chargeHours!!,1e-8)
+        assertNull(forecast.remainingHours)
+    }
+    @Test fun chargeForecastDoesNotClaimCurrentChargingWhileDraining(){
+        val old=points(listOf(20,25,30),step=5)
+        val current=listOf(90,89,88).mapIndexed{i,p->BatterySample(start+2*3600000L+i*5*60000L,p,1,12)}
+        assertFalse(BatteryAnalytics.forecast(old+current,1,12,current.last().at).charging)
+    }
 }

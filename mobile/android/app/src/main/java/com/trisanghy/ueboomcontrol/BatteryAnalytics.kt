@@ -4,7 +4,7 @@ internal data class BatterySample(val at:Long,val percent:Int,val mode:Int,val v
 internal data class BatteryCharge(val start:Long,val end:Long,val startPercent:Int,val endPercent:Int,val active:Boolean)
 internal data class BatteryEstimate(val remainingHours:Double?,val chargeHours:Double?,val charging:Boolean)
 
-internal data class BatteryForecast(val remainingHours:Double?,val chargeHours:Double?,val provisional:Boolean)
+internal data class BatteryForecast(val remainingHours:Double?,val chargeHours:Double?,val provisional:Boolean,val charging:Boolean=false)
 
 internal data class BatteryGraphAxis(val start:Long,val end:Long){
     fun fraction(time:Long):Double=((time-start).toDouble()/(end-start).coerceAtLeast(1L)).coerceIn(0.0,1.0)
@@ -37,10 +37,25 @@ internal object BatteryAnalytics{
                 (mode==0 || (volume>=0 && a.volume>=0 && b.volume>=0 && kotlin.math.abs(a.volume-volume)<=5 && kotlin.math.abs(b.volume-volume)<=5)) &&
                 -delta/hours in 0.5..20.0){down-=delta;downHours+=hours}
         }
-        val charge=measured.chargeHours ?: if(latest.percent==100)0.0 else if(up>=2 && upHours>0)(100-latest.percent)*upHours/up else null
-        val remaining=measured.remainingHours ?: if(latest.percent==0)0.0 else if(!measured.charging && down>=2 && downHours>0)latest.percent*downHours/down else null
+        // Fit the current contiguous charging trend, including unchanged readings.
+        // Do not average old sessions into the slope of an active charge.
+        var first=latest
+        var rises=0
+        for(i in samples.lastIndex-1 downTo 0){
+            val a=samples[i]
+            val b=samples[i+1]
+            if(latest.at-a.at>60*60000L || graphLink(a,b)==0 || b.percent<a.percent)break
+            if(b.percent>a.percent)rises++
+            first=a
+        }
+        val gain=latest.percent-first.percent
+        val elapsed=(latest.at-first.at)/HOUR
+        val activeCharge=latest.percent<100 && rises>=1 && gain>=2 && elapsed>0 && gain/elapsed in 2.0..100.0
+        val currentCharge=if(activeCharge)(100-latest.percent)*elapsed/gain else null
+        val charge=if(latest.percent==100)0.0 else currentCharge ?: measured.chargeHours ?: if(up>=2 && upHours>0)(100-latest.percent)*upHours/up else null
+        val remaining=if(activeCharge || measured.charging)null else measured.remainingHours ?: if(latest.percent==0)0.0 else if(down>=2 && downHours>0)latest.percent*downHours/down else null
         fun valid(v:Double?)=v?.takeIf{it.isFinite() && it in 0.0..240.0}
-        return BatteryForecast(valid(remaining),valid(charge),(remaining!=null && measured.remainingHours==null)||(charge!=null && measured.chargeHours==null))
+        return BatteryForecast(valid(remaining),valid(charge),(remaining!=null && measured.remainingHours==null)||(charge!=null && (measured.chargeHours==null || rises<3)),activeCharge || measured.charging)
     }
     const val MAX_GAP=15*60000L
     // Visualization only: 0 = gap, 1 = observed close segment, 2 = short uncertain gap.
