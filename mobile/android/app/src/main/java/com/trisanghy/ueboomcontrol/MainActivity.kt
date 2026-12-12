@@ -90,7 +90,8 @@ class MainActivity : Activity() {
         backdropTint.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(translucent(fabric,0.62f),translucent(cap,0.38f),0x1f000000))
         backdropArt.colorFilter=if(dimmed)artDimFilter else null
         backdropTop.background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(chrome,translucent(chrome,0f)))
-        window.statusBarColor=chrome;window.navigationBarColor=dark
+        if(immersive && prefs.getBoolean("hideSystemBars",false)){window.statusBarColor=Color.TRANSPARENT;window.navigationBarColor=Color.TRANSPARENT}
+        else{window.statusBarColor=chrome;window.navigationBarColor=dark}
         heroPanel.background=if(immersive)null else GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(translucent(fabric,if(dimmed)0.15f else 0.23f),translucent(fabric,0.14f),0x06ffffff)).apply{cornerRadius=dp(12).toFloat();setStroke(dp(1),0x1affffff)}
     }
     private val base get()=mix(themeFabric,0xff151720.toInt(),0.84f)
@@ -151,6 +152,13 @@ class MainActivity : Activity() {
         backdropRoot.addView(View(this).apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0x40000000,0x24000000))},FrameLayout.LayoutParams(-1,-1))
         backdropRoot.addView(backdropTop,FrameLayout.LayoutParams(-1,dp(140),Gravity.TOP))
         dashboardHost=FrameLayout(this).also{backdropRoot.addView(it,FrameLayout.LayoutParams(-1,-1))}
+        backdropRoot.setOnApplyWindowInsetsListener{_,insets->
+            val hide=immersive && prefs.getBoolean("hideSystemBars",false)
+            val cutout=if(hide && Build.VERSION.SDK_INT>=28)insets.displayCutout else null
+            // Only inset the interactive content; the artwork and background always fill the window.
+            dashboardHost?.setPadding(cutout?.safeInsetLeft ?: 0,cutout?.safeInsetTop ?: 0,cutout?.safeInsetRight ?: 0,cutout?.safeInsetBottom ?: 0)
+            insets
+        }
         setContentView(backdropRoot)
     }
     private fun attachDashboard(view:View){
@@ -220,6 +228,18 @@ class MainActivity : Activity() {
     }
     private fun applyFullscreen(){
         val hide=immersive && prefs.getBoolean("hideSystemBars",false)
+        if(Build.VERSION.SDK_INT>=28){
+            val attrs=window.attributes
+            val mode=if(!hide)WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                else if(Build.VERSION.SDK_INT>=30)WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            if(attrs.layoutInDisplayCutoutMode!=mode){attrs.layoutInDisplayCutoutMode=mode;window.attributes=attrs}
+        }
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if(hide)chromeColor(themeFabric) else base))
+        if(Build.VERSION.SDK_INT>=29){
+            window.isStatusBarContrastEnforced=!hide
+            window.isNavigationBarContrastEnforced=!hide
+        }
         if(Build.VERSION.SDK_INT>=30){
             window.setDecorFitsSystemWindows(!hide)
             window.insetsController?.let{controller->
@@ -229,6 +249,9 @@ class MainActivity : Activity() {
         }else{
             window.decorView.systemUiVisibility=if(hide)(View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE) else 0
         }
+        if(hide){window.statusBarColor=Color.TRANSPARENT;window.navigationBarColor=Color.TRANSPARENT}
+        else{window.statusBarColor=chromeColor(themeFabric);window.navigationBarColor=base}
+        if(::backdropRoot.isInitialized)backdropRoot.requestApplyInsets()
     }
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)applyFullscreen()}
     private var routeCheckedAt=0L
@@ -409,7 +432,7 @@ class MainActivity : Activity() {
                         for(j in 0 until assets.length()){
                             val name=assets.getJSONObject(j).optString("name")
                             val version=ComfortPolicy.apkVersion(name) ?: continue
-                            if(ComfortPolicy.newer(version,"0.4.3") && (newest==null || ComfortPolicy.newer(version,newest!!)))newest=version
+                            if(ComfortPolicy.newer(version,"0.4.4") && (newest==null || ComfortPolicy.newer(version,newest!!)))newest=version
                         }
                     }
                     newest
@@ -843,7 +866,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.3  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.4  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1743,7 +1766,7 @@ class MainActivity : Activity() {
         }
         thickenSeek(slider);media.addBlock(slider,0)
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.3",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.4",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}

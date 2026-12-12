@@ -94,6 +94,7 @@ PY
 swipe_art down
 sleep 1
 capture 02-expanded
+if grep -F 'Về giao diện gốc' "$out/foreground.xml"; then exit 1; fi
 grep -F 'Tua bài hát' "$out/foreground.xml" >/dev/null
 grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
 # Return using a gesture outside the artwork: the whole dashboard accepts it.
