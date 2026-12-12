@@ -6,6 +6,15 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class ProtocolTest {
+    @Test fun scopedDashboardSwipeDirectionAndDistance() {
+        assertTrue(DashboardPolicy.shouldSwitch(0f,65f,65f,false))
+        assertFalse(DashboardPolicy.shouldSwitch(0f,64f,65f,false))
+        assertFalse(DashboardPolicy.shouldSwitch(70f,80f,65f,false))
+        assertFalse(DashboardPolicy.shouldSwitch(0f,-200f,65f,false))
+        assertTrue(DashboardPolicy.shouldSwitch(0f,-130f,130f,true))
+        assertFalse(DashboardPolicy.shouldSwitch(0f,-129f,130f,true))
+        assertFalse(DashboardPolicy.shouldSwitch(0f,200f,130f,true))
+    }
     @Test fun wakeLoadingWaitsForConnectionOrDeadline() {
         assertFalse(PowerPolicy.awaitingWake(0,1000,false))
         assertTrue(PowerPolicy.awaitingWake(1000,13000,false))

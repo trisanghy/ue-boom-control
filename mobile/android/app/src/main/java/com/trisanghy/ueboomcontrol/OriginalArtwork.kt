@@ -56,6 +56,7 @@ internal class OriginalArtwork(private val context:Context){
                 val original=if(existing!=null && valid(existing,entry))existing else download(entry,token)
                 check(valid(original,entry)){"PNG hash mismatch"}
                 val bitmap=BitmapFactory.decodeByteArray(original,0,original.size) ?: throw IOException("PNG decode failed")
+                bitmap.prepareToDraw()
                 check(bitmap.width==entry.width && bitmap.height==entry.height)
                 if(Thread.currentThread().isInterrupted || generation!=token)return@submit
                 main.post{
