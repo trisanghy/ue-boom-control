@@ -45,8 +45,8 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private var ownsConnection = false
     private var attempt = 0
     private var draining: UUID?
-    private var lastBattery = Date.distantPast
-    private var lastAutoAttempt = Date.distantPast
+    private var batteryPoll = BatteryPollPolicy()
+    @Published private(set) var batteryUpdatedAt: Date?
     private let savedPeripheralKey = "verifiedBoomPeripheralUUID"
     private var savedID: UUID? { UserDefaults.standard.string(forKey: savedPeripheralKey).flatMap(UUID.init(uuidString:)) }
     var hasSelection: Bool { ready || savedID != nil }
@@ -135,6 +135,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         stopScan(); finish("Đã xóa lựa chọn BLE."); wakeUntil = nil
         UserDefaults.standard.removeObject(forKey: savedPeripheralKey)
         UserDefaults.standard.removeObject(forKey: "verifiedBoomName")
+        batteryPoll = BatteryPollPolicy(); batteryUpdatedAt = nil
         ready = false; battery = nil; name = "BOOM 3"; status = "Chưa chọn loa"; powerOffRequested = false
     }
     func connect(_ p: CBPeripheral) {
@@ -220,7 +221,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             guard verified || (savedID == peripheral.identifier && batteryChar != nil) else { finish("Không xác minh được loa UE."); return }
         } else if !verified { finish("Không có GATT nguồn UE."); return }
         if verified {
-            if savedID != peripheral.identifier { battery = nil; lastBattery = .distantPast; powerOffRequested = false }
+            if savedID != peripheral.identifier { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); powerOffRequested = false }
             let same = savedID == peripheral.identifier
             UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: savedPeripheralKey)
             let cleanName = peripheral.name?.trimmingCharacters(in: .controlCharacters) ?? ""
@@ -249,18 +250,21 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         }
     }
     func refreshBattery() {
-        guard !writing, central.state == .poweredOn else { return }
-        guard let p = savedDevice() else { scan(); return }
+        guard !writing, !scanning, draining == nil, central.state == .poweredOn else { return }
+        guard let p = savedDevice() else { note = "Chọn loa để đọc pin."; return }
+        batteryPoll.markAttempt(target: p.identifier, now: Date())
         begin(p, task: .battery)
     }
     func pollBattery() {
-        guard !writing, !scanning, draining == nil, !waking, !powerOffRequested, savedID != nil, Date().timeIntervalSince(lastBattery) >= 60, Date().timeIntervalSince(lastAutoAttempt) >= 60 else { return }
-        lastAutoAttempt = Date(); refreshBattery()
+        guard central.state == .poweredOn, !writing, !scanning, draining == nil, !waking, !powerOffRequested, let id = savedID, batteryPoll.isDue(target: id, now: Date()) else { return }
+        batteryPoll.markAttempt(target: id, now: Date())
+        refreshBattery()
     }
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard target === peripheral, characteristic.uuid == batteryUUID else { return }
+        guard target === peripheral, characteristic === batteryChar else { return }
+        if case .power = task { return }
         if error == nil, let value = characteristic.value, value.count == 1, let v = value.first, v <= 100 {
-            battery = Int(v); lastBattery = Date(); finish("Pin loa: \(v)% (BLE)")
+            battery = Int(v); batteryUpdatedAt = Date(); batteryPoll.markSuccess(target: peripheral.identifier, now: Date()); finish("Pin loa: \(v)% (BLE)")
         } else { finish("Đọc pin thất bại: \(error?.localizedDescription ?? "dữ liệu không hợp lệ")") }
     }
     func setPower(_ on: Bool) {
@@ -359,18 +363,34 @@ struct Home: View {
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.09)))
     }
     private var battery: some View {
-        Button { tap(); ble.refreshBattery() } label: {
+        let level = ble.battery
+        let color = level == nil ? Color(red: 0.65, green: 0.69, blue: 0.76) : tint
+        return Button {
+            tap()
+            if !ble.hasSelection { sheet = .devices; ble.scan() }
+            else { ble.refreshBattery() }
+        } label: {
             HStack(spacing: 4) {
-                if batteryInside {
+                HStack(spacing: 1) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.8), lineWidth: 1)
-                        GeometryReader { g in RoundedRectangle(cornerRadius: 3).fill(tint.opacity(0.65)).frame(width: g.size.width * CGFloat(ble.battery ?? 0) / 100) }.padding(2)
-                        Text(ble.battery.map { "\($0)%" } ?? "—").font(.system(size: 10, weight: .bold, design: .monospaced))
-                    }.frame(width: 37, height: 19)
-                    Capsule().fill(.white.opacity(0.7)).frame(width: 3, height: 9)
-                } else { Image(systemName: "battery.75"); Text(ble.battery.map { "\($0)%" } ?? "—").font(.caption.monospacedDigit()) }
-            }.frame(minWidth: 44, minHeight: 44)
-        }.buttonStyle(PressFeedback()).accessibilityLabel("Đọc lại pin").disabled(ble.writing)
+                        RoundedRectangle(cornerRadius: 3).strokeBorder(color, lineWidth: 1)
+                        GeometryReader { g in
+                            RoundedRectangle(cornerRadius: 1.5).fill(color.opacity(batteryInside ? 0.28 : 0.8))
+                                .frame(width: g.size.width * BatteryPollPolicy.fraction(level))
+                        }.padding(2)
+                        if batteryInside {
+                            Text(level.map { "\($0)%" } ?? "—").font(.system(size: 9, weight: .bold)).monospacedDigit()
+                                .foregroundStyle(color)
+                        }
+                    }.frame(width: batteryInside ? 32 : 18, height: 16)
+                    Capsule().fill(color).frame(width: 2, height: 7)
+                }
+                if !batteryInside { Text(level.map { "\($0)%" } ?? "—").font(.system(size: 11, weight: .bold)).monospacedDigit().foregroundStyle(color) }
+            }.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(PressFeedback()).accessibilityLabel("Đọc lại pin")
+            .accessibilityValue(level.map { "\($0) phần trăm" } ?? "Chưa rõ")
+            .accessibilityHint(ble.batteryUpdatedAt.map { "Lần đọc gần nhất \($0.formatted(date: .omitted, time: .shortened))" } ?? "Chạm để cập nhật")
+            .disabled(ble.writing || ble.scanning)
     }
     private var header: some View {
         HStack {
@@ -483,7 +503,7 @@ struct Home: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.10)))
             utilities
             Text(ble.note).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Text("0.2.6 • BOOM Control").font(.caption2).foregroundStyle(.secondary)
+            Text("0.2.7 • BOOM Control").font(.caption2).foregroundStyle(.secondary)
         }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
             .frame(maxWidth: 510).frame(maxWidth: .infinity)
     }
@@ -564,7 +584,7 @@ struct Home: View {
             }
             section("Giới thiệu")
             card {
-                Text("BOOM Control • 0.2.6").font(.headline)
+                Text("BOOM Control • 0.2.7").font(.headline)
                 Text("Phát triển bởi Nguyễn Trí Sang · trisanghy").font(.caption)
                 action("Website", detail: "trisanghy.github.io") { open("https://trisanghy.github.io/") }
                 action("GitHub") { open("https://github.com/trisanghy/ue-boom-control") }

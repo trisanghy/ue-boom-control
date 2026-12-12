@@ -11,8 +11,11 @@ Round 1 iOS 0.2.3 (02cc8bd0c7a0), CI 48903610930: device and simulator builds pa
 - SHA 5bf58fa63d18aa054cdd7e2475dcbd30924058f7, CI 48911616624: artwork integrity tests, ARM64 unsigned IPA and simulator capture all passed; Android skipped.
 ## Previous round details
 - iOS 0.2.5 build 8: Android OriginalArtwork.kt parity group: pinned original PNG, byte length, SHA-256, dimensions, bounded streamed download, cancellation, one cached selection, fallback and explicit retry. Source Android dabe857772c4 / d3c3dedb8120. CI verifies real source PNG and rejects corrupted, truncated and wrong-dimension fixtures. Simulator capture uses bundled fallback; physical/network behavior not verified.
-## Current round 2/20 pending CI
+## Completed round 2/20: iOS 0.2.6 build 9
+- SHA 057e3fbef60154f949115302232ad1ac600cd13f, CI 48912933990: integrity and geometry checks, ARM64 unsigned IPA and simulator capture succeeded. IPA artifact 16589471709; screenshots 16590588232.
 - iOS 0.2.6 build 9: user-priority Android dashboard geometry and chrome parity. Reference Android 0.3.15 SHA d3c3dedb8120, CI 48908944556 screenshots artifact 16588716314 inspected. Legacy hero card, full-width power, centered artwork 180:248.4 canvas, Android accent, circular gear, neutral dimmed background, compact expanded layout, system volume and real route picker. Simulator volume read-only; physical iOS uses MPVolumeView. No fake media/mic or firmware volume controls. Geometry assertions added; simulator comparison pending.
+## Current round 3/20 pending CI
+- iOS 0.2.7 build 10: battery indicator matches Android compact 36x18 / external percentage style; actual level fill instead of fixed 75% icon, unknown state and accessible last-read time. Mac main 365d081a0697 target-scoped polling reference. Reset poll state on selection changes, throttle manual and automatic attempts, avoid background discovery from polling, reject mismatched characteristic callbacks and power-task battery events. Added pure Swift polling and fill tests. No physical BLE test; simulator capture pending.
 ## Remaining
 - Validate simulator and real speaker auto-host wake, power retry and gestures; BLE ACK is not proof of power.
 - Verify original PNG network path and cache behavior on device; automatic retry/backoff and UI comparison remain.
