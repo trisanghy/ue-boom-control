@@ -407,12 +407,12 @@ class MainActivity : Activity() {
                 hero.addBlock(label(if(updated==null)"Chưa có dữ liệu BLE" else "Lần đọc gần nhất: $updated",11f,0xffb6c7ca.toInt()),4)
                 if(latest!=null && now-latest.at>BatteryAnalytics.MAX_GAP)hero.addBlock(label("Dữ liệu đã cũ, nhấn Đọc pin để cập nhật.",11f,accent),4)
                 body.addBlock(hero,0)
-                val metrics=row()
+                val metrics=row().apply{gravity=Gravity.TOP}
                 val left=card();left.addBlock(label("Còn lại",12f,accent,true),0);left.addBlock(label(batteryDuration(forecast.remainingHours),16f,Color.WHITE,true),6)
                 left.addBlock(label(if(forecast.remainingHours==null)"Cần mẫu pin ở mức sử dụng tương tự" else "Ước tính theo cách sử dụng hiện tại",10f,0xffb6c7ca.toInt()),4)
                 val right=card();right.addBlock(label("Đến 100%",12f,accent,true),0);right.addBlock(label(if(estimate.charging && percent==100)"Đã đầy" else batteryDuration(forecast.chargeHours),16f,Color.WHITE,true),6)
                 right.addBlock(label(if(estimate.charging)"Đang tăng pin · suy luận" else "Nếu bắt đầu sạc với tốc độ đã quan sát",10f,0xffb6c7ca.toInt()),4)
-                metrics.addWeight(left);metrics.addWeight(right,8);body.addBlock(metrics,8)
+                metrics.addView(left,LinearLayout.LayoutParams(0,-1,1f));metrics.addView(right,LinearLayout.LayoutParams(0,-1,1f).apply{leftMargin=dp(8)});body.addBlock(metrics,8)
                 settingToggle(body,"Ghi pin khi chạy nền","backgroundBattery",true,"Chỉ đọc loa BLE đã xác minh, khoảng 5 phút/lần"){refreshScheduleService()}
                 body.addBlock(label("Lịch sử pin",15f,Color.WHITE,true),14)
                 val ranges=row()
@@ -477,8 +477,8 @@ class MainActivity : Activity() {
         val progressMessage=label("Đang tìm bản APK mới nhất…",12f,accent)
         words.addBlock(progressMessage,5);loading.addWeight(words,12);panel.addBlock(loading,0)
         panel.addBlock(label("Phiên bản hiện tại: "+packageManager.getPackageInfo(packageName,0).versionName,11f,0xffb6c7ca.toInt()),10)
-        val progress=AlertDialog.Builder(this).setTitle("Cập nhật BOOM Control").setView(panel).setCancelable(false).create()
-        showThemedDialog(progress,compact=true)
+        val progress=AlertDialog.Builder(this).setCancelable(false).create()
+        showCompactUpdateDialog(progress,panel)
         maintenanceWorker.execute{
             val result=runCatching{ApkUpdater.download(this){message->main.post{if(!destroyed && progress.isShowing)progressMessage.text=message}}}
             main.post{
@@ -487,14 +487,36 @@ class MainActivity : Activity() {
                 progress.dismiss()
                 if(result.isSuccess){
                     val file=result.getOrNull()
-                    if(file==null){updateStatus="Đang dùng bản mới nhất";showThemedDialog(AlertDialog.Builder(this).setTitle("Cập nhật").setMessage(updateStatus).setPositiveButton("Xong",null).create(),compact=true)}
+                    if(file==null){updateStatus="Đang dùng bản mới nhất";showUpdateResult("Cập nhật",updateStatus)}
                     else{updateStatus="Đã tải bản cập nhật";installDownloaded()}
                 }else{
                     updateStatus="Không thể cập nhật"
-                    showThemedDialog(AlertDialog.Builder(this).setTitle(updateStatus).setMessage(result.exceptionOrNull()?.message ?: "Lỗi tải APK").setPositiveButton("Xong",null).create(),compact=true)
+                    showUpdateResult(updateStatus,result.exceptionOrNull()?.message ?: "Lỗi tải APK")
                 }
             }
         }
+    }
+    private fun showCompactUpdateDialog(dialog:AlertDialog,content:View){
+        // Replace the platform AlertDialog layout (including its empty message/button panels).
+        // The content is the only measured child; the compact background has no bitmap minimum size.
+        showThemedDialog(dialog,compact=true)
+        if(!dialog.isShowing)return
+        dialog.setContentView(content)
+        val window=dialog.window ?: return
+        window.decorView.minimumHeight=0
+        window.setLayout(minOf((resources.displayMetrics.widthPixels*0.84f).toInt(),dp(340)),android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        content.requestLayout()
+    }
+    private fun showUpdateResult(heading:String,message:String){
+        val dialog=AlertDialog.Builder(this).create()
+        val panel=column().apply{setPadding(dp(18),dp(16),dp(18),dp(12))}
+        panel.addBlock(label(heading,19f,Color.WHITE,true),0)
+        panel.addBlock(label(message,14f,Color.WHITE),8)
+        val actions=row().apply{gravity=Gravity.END}
+        actions.addView(button("Xong",true){dialog.dismiss()},LinearLayout.LayoutParams(dp(84),dp(42)))
+        panel.addBlock(actions,14)
+        val scroll=ScrollView(this).apply{isFillViewport=false;addView(panel)}
+        showCompactUpdateDialog(dialog,scroll)
     }
     private fun installDownloaded(){
         if(Build.VERSION.SDK_INT>=26 && !packageManager.canRequestPackageInstalls()){
@@ -1395,7 +1417,7 @@ class MainActivity : Activity() {
         media.addBlock(mediaHeading,0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);attachSpectrum(media);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.26  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.27  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -2443,7 +2465,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.26",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.27",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
