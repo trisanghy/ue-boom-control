@@ -23,3 +23,5 @@ Lab.3: physical report of SPP read ret -1. Rechecked APK DEX SPPConnection.openS
 
 
 Lab.4: APK signing continuity. The previous LAB workflow used a new ephemeral Gradle debug key per runner, so previously installed lab.2/lab.3 cannot be upgraded without the original private key. Keep the LAB application ID unchanged. A one-time disposable test key bootstrap is cached on the LAB branch; future builds must restore the same key or a matching BOOM_LAB_KEYSTORE_BASE64 repository secret. Never silently regenerate after loss. Pin mobile/android/lab-signer.sha256 to the successful bootstrap certificate; the workflow verifies the APK signature and uploads the public fingerprint and checksums, never the private key. Cache is not durable production key storage. No normal release publication.
+
+Lab.5: identity/rename menu remains available while Bluetooth is busy. One explicit queued operation waits up to 60 seconds for the serialized connection, ahead of passive battery/volume reads; canceled on pause or speaker change. BLE failure falls back to SPP; verified model gate and rename readback remain unchanged. Public signing fingerprint pinned from successful lab.4 CI #5.

@@ -82,7 +82,9 @@ jobs:
           gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
           mkdir -p ../../dist/lab
           signer="$SDK/build-tools/35.0.0/apksigner"
-          apk="../../dist/lab/BOOM-Control-0.4.35-lab.4.apk"
+          version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          test -n "$version"
+          apk="../../dist/lab/BOOM-Control-$version.apk"
           "$signer" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk" app/build/outputs/apk/debug/app-debug.apk
           "$signer" verify --verbose --print-certs "$apk" | tee ../../dist/lab/SIGNING.txt
           actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' ../../dist/lab/SIGNING.txt | head -n 1 | tr -d '\r: ' | tr 'A-F' 'a-f')
