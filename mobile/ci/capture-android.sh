@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 out=dist/screenshots/android
 mkdir -p "$out"
-trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "Capture failed (line $LINENO, status $rc)" >&2; adb exec-out screencap -p > "$out/failure-screen.png" || true; adb logcat -d -t 1000 > "$out/failure-logcat.txt" || true; fi' EXIT
+trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "Capture failed (line $LINENO, status $rc)" >&2; adb exec-out screencap -p > "$out/failure-screen.png" || true; adb logcat -b crash -d > "$out/failure-crash.txt" || true; adb logcat -b main -b system -d -t 4000 > "$out/failure-logcat.txt" || true; fi' EXIT
 pkg=com.trisanghy.ueboomcontrol
 adb wait-for-device
 adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
@@ -53,10 +53,11 @@ PY
     sleep 2
   done
   adb exec-out screencap -p > "$out/failure-screen.png" || true
-  adb logcat -d -t 1000 > "$out/failure-logcat.txt" || true
+  adb logcat -b crash -d > "$out/failure-crash.txt" || true; adb logcat -b main -b system -d -t 4000 > "$out/failure-logcat.txt" || true
   echo "App UI not visible after retries" >&2
   return 1
 }
+adb logcat -b crash -c || true
 adb shell am start -W -n "$pkg/.MainActivity"
 sleep 3
 capture() {

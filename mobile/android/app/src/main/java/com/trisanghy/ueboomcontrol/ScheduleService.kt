@@ -37,7 +37,7 @@ class ScheduleService:Service(){
         manager.createNotificationChannel(NotificationChannel("boom-schedule","Hẹn giờ BOOM",NotificationManager.IMPORTANCE_LOW))
         val launch=PendingIntent.getActivity(this,92,Intent(this,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val note=Notification.Builder(this,"boom-schedule").setSmallIcon(R.drawable.ic_boom).setContentTitle("BOOM Control").setContentText("Hẹn giờ đang hoạt động").setContentIntent(launch).setOngoing(true).build()
-        startForeground(91,note)
+        try{startForeground(91,note)}catch(e:Exception){android.util.Log.e("BOOM","Schedule foreground permission",e);stopSelf();return}
         main.post(poll)
     }
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
