@@ -34,6 +34,15 @@ class BatteryAnalyticsTest{
         assertEquals(0,BatteryAnalytics.graphLink(a,next(1,99)))
         assertEquals(0,BatteryAnalytics.graphLink(a,next(0,60)))
     }
+    @Test fun provisionalForecastFromShortObservedTrends(){
+        val charging=points(listOf(60,63))
+        val forecast=BatteryAnalytics.forecast(charging,1,12,charging.last().at)
+        assertNotNull(forecast.chargeHours);assertTrue(forecast.provisional)
+        val draining=points(listOf(60,59,58))
+        assertNotNull(BatteryAnalytics.forecast(draining,1,12,draining.last().at).remainingHours)
+        assertNull(BatteryAnalytics.forecast(draining,1,31,draining.last().at).remainingHours)
+        assertNull(BatteryAnalytics.forecast(draining,1,12,draining.last().at+BatteryAnalytics.MAX_GAP+1).remainingHours)
+    }
     @Test fun noInventedEstimateFromOneReading(){
         val samples=points(listOf(55))
         assertNull(BatteryAnalytics.estimate(samples,1,12,samples.last().at).remainingHours)

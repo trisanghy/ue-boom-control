@@ -4,7 +4,31 @@ internal data class BatterySample(val at:Long,val percent:Int,val mode:Int,val v
 internal data class BatteryCharge(val start:Long,val end:Long,val startPercent:Int,val endPercent:Int,val active:Boolean)
 internal data class BatteryEstimate(val remainingHours:Double?,val chargeHours:Double?,val charging:Boolean)
 
+internal data class BatteryForecast(val remainingHours:Double?,val chargeHours:Double?,val provisional:Boolean)
+
 internal object BatteryAnalytics{
+    // Forecast is deliberately separate from measured history and charge detection.
+    fun forecast(samples:List<BatterySample>,mode:Int,volume:Int,now:Long):BatteryForecast{
+        val latest=samples.lastOrNull() ?: return BatteryForecast(null,null,false)
+        if(now-latest.at !in 0..MAX_GAP)return BatteryForecast(null,null,false)
+        val measured=estimate(samples,mode,volume,now)
+        val recent=samples.filter{it.at>=now-24*HOUR.toLong()}
+        var up=0.0;var upHours=0.0;var down=0.0;var downHours=0.0
+        for((a,b) in recent.zipWithNext()){
+            val delta=b.percent-a.percent
+            val elapsed=b.at-a.at
+            if(elapsed !in 300000L..MAX_GAP || graphLink(a,b)!=1)continue
+            val hours=elapsed/HOUR
+            if(delta>0 && delta/hours in 2.0..100.0){up+=delta;upHours+=hours}
+            if(delta<0 && mode>=0 && a.mode==mode && b.mode==mode &&
+                (mode==0 || (volume>=0 && a.volume>=0 && b.volume>=0 && kotlin.math.abs(a.volume-volume)<=5 && kotlin.math.abs(b.volume-volume)<=5)) &&
+                -delta/hours in 0.5..20.0){down-=delta;downHours+=hours}
+        }
+        val charge=measured.chargeHours ?: if(latest.percent==100)0.0 else if(up>=2 && upHours>0)(100-latest.percent)*upHours/up else null
+        val remaining=measured.remainingHours ?: if(latest.percent==0)0.0 else if(!measured.charging && down>=2 && downHours>0)latest.percent*downHours/down else null
+        fun valid(v:Double?)=v?.takeIf{it.isFinite() && it in 0.0..240.0}
+        return BatteryForecast(valid(remaining),valid(charge),(remaining!=null && measured.remainingHours==null)||(charge!=null && measured.chargeHours==null))
+    }
     const val MAX_GAP=15*60000L
     // Visualization only: 0 = gap, 1 = observed close segment, 2 = short uncertain gap.
     // Never use this interpolation to estimate charge sessions or runtime.

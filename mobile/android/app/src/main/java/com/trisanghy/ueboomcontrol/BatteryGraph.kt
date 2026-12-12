@@ -10,7 +10,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal class BatteryGraph(context:Context,private val samples:List<BatterySample>,private val from:Long,private val to:Long,private val accent:Int):View(context){
+internal class BatteryGraph(context:Context,private val samples:List<BatterySample>,private val from:Long,private val to:Long,private val accent:Int,private val forecast:BatteryForecast):View(context){
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     private fun dp(n:Float)=n*resources.displayMetrics.density
     override fun onDraw(canvas:Canvas){
@@ -24,13 +24,25 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.RIGHT;canvas.drawText("$p%",left-dp(4f),y+dp(3f),paint)
         }
         val span=(to-from).coerceAtLeast(1)
-        fun x(t:Long)=left+(right-left)*((t-from).toDouble()/span).toFloat().coerceIn(0f,1f)
+        val latest=samples.maxByOrNull{it.at}
+        val forecasts=listOfNotNull(forecast.remainingHours?.takeIf{it>0},forecast.chargeHours?.takeIf{it>0})
+        val futureHours=forecasts.maxOrNull() ?: 0.0
+        val historyRight=if(futureHours>0 && latest!=null)left+(right-left)*0.67f else right
+        fun x(t:Long)=left+(historyRight-left)*((t-from).toDouble()/span).toFloat().coerceIn(0f,1f)
         fun y(p:Int)=bottom-(bottom-top)*p/100f
         val format=SimpleDateFormat(if(span>48*3600000L)"dd/MM" else "HH:mm",Locale.getDefault())
         paint.textAlign=Paint.Align.CENTER
         for(i in 0..2){
             val t=from+span*i/2
-            canvas.drawText(format.format(Date(t)),x(t).coerceIn(left,right-dp(12f)),height-dp(6f),paint)
+            canvas.drawText(if(i==2 && futureHours>0)"Hiện tại" else format.format(Date(t)),x(t).coerceIn(left,right-dp(12f)),height-dp(6f),paint)
+        }
+        if(futureHours>0 && latest!=null){
+            paint.color=0x16ffffff;canvas.drawRect(historyRight,top,right,bottom,paint)
+            paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.RIGHT
+            canvas.drawText("Dự báo",right,height-dp(6f),paint)
+            val hoursLabel=if(futureHours<1)"+"+(futureHours*60).toInt()+"p" else "+"+String.format(Locale.ROOT,"%.1fh",futureHours)
+            canvas.drawText(hoursLabel,right,top+dp(10f),paint)
+            paint.textAlign=Paint.Align.CENTER
         }
         if(samples.isEmpty()){
             paint.color=0xffb6c7ca.toInt();canvas.drawText("Chưa có mẫu pin trong khoảng này",(left+right)/2,(top+bottom)/2,paint);return
@@ -50,5 +62,18 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         }
         paint.pathEffect=null;paint.style=Paint.Style.FILL;paint.alpha=255
         for(sample in ordered)canvas.drawCircle(x(sample.at),y(sample.percent),dp(2f),paint)
+        if(latest!=null && futureHours>0){
+            paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.8f);paint.alpha=105
+            paint.pathEffect=android.graphics.DashPathEffect(floatArrayOf(dp(4f),dp(3f)),0f)
+            fun project(hours:Double?,target:Int){
+                if(hours==null || hours<=0)return
+                val end=historyRight+(right-historyRight)*(hours/futureHours).toFloat()
+                val startX=x(latest.at);val startY=y(latest.percent)
+                val endY=y(target);val mid=(startX+end)/2f
+                canvas.drawPath(Path().apply{moveTo(startX,startY);cubicTo(mid,startY,mid,endY,end,endY)},paint)
+            }
+            project(forecast.remainingHours,0);project(forecast.chargeHours,100)
+            paint.pathEffect=null;paint.alpha=255;paint.style=Paint.Style.FILL
+        }
     }
 }

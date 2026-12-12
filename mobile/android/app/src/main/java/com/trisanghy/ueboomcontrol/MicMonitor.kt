@@ -29,6 +29,9 @@ internal class MicMonitor(context:Context){
             var record:AudioRecord?=null
             var track:AudioTrack?=null
             var error=""
+            var echo:android.media.audiofx.AcousticEchoCanceler?=null
+            var noise:android.media.audiofx.NoiseSuppressor?=null
+            var gain:android.media.audiofx.AutomaticGainControl?=null
             try{
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 val output=audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull{
@@ -41,15 +44,18 @@ internal class MicMonitor(context:Context){
                 check(inMin>0 && outMin>0){"Không hỗ trợ định dạng mic"}
                 val formatIn=AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
                 val formatOut=AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
-                val rec=AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION).setAudioFormat(formatIn).setBufferSizeInBytes(maxOf(inMin,1920)).build()
+                val rec=AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION).setAudioFormat(formatIn).setBufferSizeInBytes(maxOf(inMin,3840)).build()
                 record=rec
-                val player=AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()).setAudioFormat(formatOut).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(maxOf(outMin,1920)).setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build()
+                echo=runCatching{if(android.media.audiofx.AcousticEchoCanceler.isAvailable())android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.apply{enabled=true} else null}.getOrNull()
+                noise=runCatching{if(android.media.audiofx.NoiseSuppressor.isAvailable())android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.apply{enabled=true} else null}.getOrNull()
+                gain=runCatching{if(android.media.audiofx.AutomaticGainControl.isAvailable())android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId)?.apply{enabled=false} else null}.getOrNull()
+                val player=AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()).setAudioFormat(formatOut).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(maxOf(outMin,7680)).setPerformanceMode(AudioTrack.PERFORMANCE_MODE_NONE).build()
                 track=player
                 check(rec.state==AudioRecord.STATE_INITIALIZED && player.state==AudioTrack.STATE_INITIALIZED){"Không mở được luồng âm thanh"}
                 check(rec.setPreferredDevice(input) && player.setPreferredDevice(output)){"Không chọn được đường âm thanh Bluetooth"}
                 if(!active())return@synchronized
                 // Send silence first, confirm actual route before recording.
-                val samples=ShortArray(480)
+                val samples=ShortArray(960)
                 player.play()
                 val until=SystemClock.elapsedRealtime()+900
                 while(active() && player.routedDevice?.id!=output.id && SystemClock.elapsedRealtime()<until){
@@ -64,21 +70,35 @@ internal class MicMonitor(context:Context){
                 if(!active())return@synchronized
                 check(rec.routedDevice?.id==input.id){"Không xác nhận được mic điện thoại"}
                 report(2,"")
+                var prevIn=0f;var prevOut=0f
+                val attenuation=if(echo?.enabled==true)0.55f else 0.32f
                 while(active()){
                     if(player.routedDevice?.id!=output.id)error("Đã mất kết nối loa; mic đã tắt")
                     if(rec.routedDevice?.id!=input.id)error("Đường mic đã đổi; mic đã tắt")
-                    val n=rec.read(samples,0,samples.size,AudioRecord.READ_NON_BLOCKING)
+                    val n=rec.read(samples,0,samples.size,AudioRecord.READ_BLOCKING)
                     if(n<0)error("Luồng mic bị gián đoạn")
                     if(n==0){Thread.sleep(2);continue}
                     if(!active())break
                     if(player.routedDevice?.id!=output.id)error("Đã mất kết nối loa; mic đã tắt")
-                    val written=player.write(samples,0,n,AudioTrack.WRITE_NON_BLOCKING)
-                    if(written<0)error("Luồng phát bị gián đoạn")
-                    // Drop backlog instead of accumulating delay.
+                    // High-pass DC/rumble and attenuate before Bluetooth encoding. No AGC boost.
+                    for(i in 0 until n){
+                        val inputSample=samples[i].toFloat()
+                        val filtered=inputSample-prevIn+0.9896f*prevOut
+                        prevIn=inputSample;prevOut=filtered
+                        samples[i]=(filtered*attenuation).toInt().coerceIn(-18000,18000).toShort()
+                    }
+                    var offset=0
+                    val deadline=SystemClock.elapsedRealtime()+40
+                    while(offset<n && active() && SystemClock.elapsedRealtime()<deadline){
+                        val written=player.write(samples,offset,n-offset,AudioTrack.WRITE_NON_BLOCKING)
+                        if(written<0)error("Luồng phát bị gián đoạn")
+                        if(written==0)Thread.sleep(2) else offset+=written
+                    }
+                    // Bounded queue: never replay old samples after congestion.
                 }
             }catch(e:Exception){error=e.message ?: "Không thể truyền micro"}
             finally{
-                runCatching{record?.stop()};runCatching{record?.release()}
+                runCatching{record?.stop()};runCatching{echo?.release()};runCatching{noise?.release()};runCatching{gain?.release()};runCatching{record?.release()}
                 runCatching{track?.pause()};runCatching{track?.flush()};runCatching{track?.release()}
                 if(generation.get()==token){running=false;report(0,error)}
             }
