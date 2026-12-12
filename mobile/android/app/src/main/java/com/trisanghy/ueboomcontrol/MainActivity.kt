@@ -410,6 +410,7 @@ class MainActivity : Activity() {
                 val right=card();right.addBlock(label("Đến 100%",12f,accent,true),0);right.addBlock(label(if(estimate.charging && percent==100)"Đã đầy" else batteryDuration(estimate.chargeHours),16f,Color.WHITE,true),6)
                 right.addBlock(label(if(estimate.charging)"Đang tăng pin · suy luận" else "Nếu bắt đầu sạc với tốc độ đã quan sát",10f,0xffb6c7ca.toInt()),4)
                 metrics.addWeight(left);metrics.addWeight(right,8);body.addBlock(metrics,8)
+                settingToggle(body,"Ghi pin khi chạy nền","backgroundBattery",true,"Chỉ đọc loa BLE đã xác minh, khoảng 5 phút/lần"){refreshScheduleService()}
                 body.addBlock(label("Lịch sử pin",15f,Color.WHITE,true),14)
                 val ranges=row()
                 for((hours,title) in listOf(6 to "6 giờ",24 to "24 giờ",168 to "7 ngày")){
@@ -558,6 +559,7 @@ class MainActivity : Activity() {
         if(scheduleListDialog?.isShowing!=true)return
         body.removeAllViews()
         body.addBlock(label("Lịch lưu trên thiết bị · chạy nền khi Android cho phép.",11f,0xffb6c7ca.toInt()),0)
+        prefs.getString("lastScheduleResult",null)?.let{body.addBlock(label(it,11f,accent),4)}
         if(schedules.isEmpty())body.addBlock(label("Chưa có hẹn giờ. Nhấn Thêm để tạo lịch.",14f,accent),12)
         for(item in schedules.sortedBy{it.at}){
             val tile=column().apply{setPadding(dp(12),dp(10),dp(12),dp(10));background=bg(0x18ffffff,14)}
@@ -594,12 +596,16 @@ class MainActivity : Activity() {
     }
     private fun refreshScheduleService(){
         if(!foreground)return
-        if(schedules.none{it.enabled}){runCatching{stopService(Intent(this,ScheduleService::class.java))};return}
+        val monitor=prefs.getBoolean("backgroundBattery",true) && classic!=null && batteryLinkedBle()!=null
+        if(schedules.none{it.enabled} && !monitor){if(!ScheduleService.running)runCatching{stopService(Intent(this,ScheduleService::class.java))};return}
         if(Build.VERSION.SDK_INT>=31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)return
         runCatching{startForegroundService(Intent(this,ScheduleService::class.java))}.onFailure{feedback("Không khởi động được lịch nền: "+it.message)}
     }
     private fun requestSchedulePermissions(){
         if(schedules.none{it.enabled})return
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED && !prefs.getBoolean("askedScheduleNotifications",false)){
+            prefs.edit().putBoolean("askedScheduleNotifications",true).apply();requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),44);return
+        }
         val pm=getSystemService(PowerManager::class.java)
         if(!pm.isIgnoringBatteryOptimizations(packageName) && !prefs.getBoolean("askedScheduleBattery",false)){
             prefs.edit().putBoolean("askedScheduleBattery",true).apply()
@@ -689,7 +695,7 @@ class MainActivity : Activity() {
             })
         }
         body.addBlock(label("Lặp lại",12f,accent,true),12);body.addBlock(repeatButton,4)
-        body.addBlock(label("Chỉ thực hiện trên loa đã chọn khi tạo lịch. Tác vụ nhạc cần phiên phát đang có.",11f,0xffb6c7ca.toInt()),12)
+        body.addBlock(label("Thực hiện trên loa đã chọn khi tạo lịch, nếu loa vẫn là loa đang được điều khiển. Tác vụ nhạc cần phiên phát đang có.",11f,0xffb6c7ca.toInt()),12)
         val errorLabel=label("",12f,0xfff7b7a8.toInt());body.addBlock(errorLabel,6)
         val dialog=AlertDialog.Builder(this).setTitle(if(existing==null)"Thêm hẹn giờ" else "Sửa hẹn giờ").setView(scroll).setNegativeButton("Hủy",null).setPositiveButton("Lưu",null).create()
         showThemedDialog(dialog)
@@ -704,7 +710,7 @@ class MainActivity : Activity() {
         }
     }
     private fun dispatchSchedule(item:BoomSchedule):Boolean{
-        if(classic?.address!=item.address || !powerReady() || connectionBusy() || themedDialogs.isNotEmpty())return false
+        if(classic?.address!=item.address || !powerReady() || connectionBusy())return false
         val connected=routedToSpeaker() || freshVolumeEvidence()
         when(item.action){
             "on"->{if(!connected){if(linkedBle()==null)return false;requestPower(true)}}
@@ -742,11 +748,38 @@ class MainActivity : Activity() {
         }
         if(changed)saveSchedules()
     }
+    private var lastBackgroundAction=0L
+    private var lastBackgroundSample=0L
+    private fun reconcileBackground(){
+        val address=classic?.address ?: return
+        val timestamp=prefs.getLong("backgroundBatteryAt."+address,0L)
+        if(timestamp>lastBackgroundSample){
+            lastBackgroundSample=timestamp
+            val value=prefs.getInt("backgroundBatteryValue."+address,-1)
+            if(value in 0..100 && System.currentTimeMillis()-timestamp in 0..BatteryAnalytics.MAX_GAP && (pinUpdated==0L || SystemClock.elapsedRealtime()-pinUpdated>300000L)){
+                batteryValue=value;sync()
+                if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
+            }
+        }
+        val actionAt=prefs.getLong("lastServiceActionAt",0L)
+        if(actionAt>lastBackgroundAction && !ScheduleService.running){
+            lastBackgroundAction=actionAt
+            if(prefs.getString("lastServiceAddress",null)==address && System.currentTimeMillis()-actionAt in 0..120000L){
+                routeCheckedAt=0
+                val action=prefs.getString("lastServiceAction","")
+                if(action=="off"){recordPowerSent(false);volumeVerified=false}
+                else if(action=="on"){powerRequestedOff=false;volumeVerified=false}
+                if(routedToSpeaker() && !connectionBusy() && action!="off")direct("Đọc âm lượng"){readVolume(it)}
+                sync()
+            }
+        }
+    }
     private val comfortPoll=object:Runnable{
         override fun run(){
             if(destroyed || !foreground)return
             paintSleep()
             val now=SystemClock.elapsedRealtime()
+            reconcileBackground()
             val ready=classic!=null && powerReady() && !busy && !gattBusy && !liveVolume && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence())
             pollSchedules()
             val idleMinutes=prefs.getInt("idleMinutes",0)
@@ -1136,7 +1169,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onResume(){super.onResume();foreground=true;ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){foreground=false;ScheduleService.uiBusy=connectionBusy();ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
+    override fun onPause(){foreground=false;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private var legacyScroll:ScrollView?=null
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;if(immersive)renderExpanded() else {if(micState!=0)stopMic();renderLegacy()};applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderLegacy() {
@@ -1203,7 +1236,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.14  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.15  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1440,6 +1473,7 @@ class MainActivity : Activity() {
     }
     override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
+        if(code==44){refreshScheduleService();requestSchedulePermissions();return}
         if(code==43){
             val requested=micPermissionPending;micPermissionPending=false
             if(requested && results.firstOrNull()==PackageManager.PERMISSION_GRANTED){
@@ -1957,7 +1991,7 @@ class MainActivity : Activity() {
             if(gatt!==g)return@post
             if(c.uuid!=batteryId)return@post
             val v=value?.singleOrNull()?.toInt()?.and(255)
-            if(s==BluetoothGatt.GATT_SUCCESS && v!=null && v<=100){batteryValue=v;pinUpdated=SystemClock.elapsedRealtime();if(classic!=null){prefs.edit().putString(batteryLinkKey(),g.device.address).apply();recordBatterySample(v)};finishBle("Pin loa: $v% (BLE)")}
+            if(s==BluetoothGatt.GATT_SUCCESS && v!=null && v<=100){batteryValue=v;pinUpdated=SystemClock.elapsedRealtime();if(classic!=null){prefs.edit().putString(batteryLinkKey(),g.device.address).apply();recordBatterySample(v);refreshScheduleService()};finishBle("Pin loa: $v% (BLE)")}
             else finishBle("Đọc pin BLE thất bại ($s). Dùng nút Loa đọc pin.")
         }}
         override fun onCharacteristicRead(g:BluetoothGatt,c:BluetoothGattCharacteristic,s:Int){receiveBattery(g,c,c.value?.clone(),s)}
@@ -1969,7 +2003,7 @@ class MainActivity : Activity() {
         }}
     }
     private fun connectBle(d:BluetoothDevice,task:BleTask=BleTask.VERIFY,attempt:Int=0,identityConfirmed:Boolean=false){
-        if(destroyed || busy)return
+        if(destroyed || busy || ScheduleService.running)return
         if(attempt==0 && (gattBusy || activePower!=null || queuedPower!=null)){feedback("Loa đang xử lý lệnh khác.");return}
         stopScan();closeGatt();bleTask=task;if(task==BleTask.WAKE || task==BleTask.OFF){activePower=task==BleTask.WAKE;stopHolds()};bleAttempt=attempt;bleSubmitted=false;batteryIdentityConfirmed=identityConfirmed || d.address==classic?.address || d.address==linkedBle()?.address || (task==BleTask.BATTERY && d.address==batteryLinkedBle()?.address);bleName=d.name ?: "BOOM 3";gattBusy=true
         note("Đang kết nối BLE…");sync();bleTrace("Connect ${d.address.takeLast(5)} task=$task attempt=$attempt")
@@ -1983,7 +2017,7 @@ class MainActivity : Activity() {
         main.postDelayed({if(gatt===g && gattBusy && gattDeadlineToken==token){if(bleSubmitted)recordPowerSent(bleTask==BleTask.WAKE);finishBle("BLE hết thời gian phản hồi; không tự gửi lại.")}},9000)
     }
     private fun readBattery()=withPermission {
-        if(busy || gattBusy){feedback("Đang xử lý Bluetooth, thử lại sau.");return@withPermission}
+        if(ScheduleService.running || busy || gattBusy){feedback("Đang xử lý Bluetooth, thử lại sau.");return@withPermission}
         feedback("Đang đọc pin loa…")
         val d=batteryLinkedBle()
         if(d!=null)connectBle(d,BleTask.BATTERY,identityConfirmed=true)else scan(forBattery=true)
@@ -2041,6 +2075,21 @@ class MainActivity : Activity() {
     private fun openProjectLink(url:String){
         runCatching{startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)))}.onFailure{feedback("Không mở được liên kết.")}
     }
+    private fun quickControlsSettings(){
+        showChoices("Điều khiển nhanh","Chọn loa trong ứng dụng trước khi điều khiển từ màn hình chính.",listOf(
+            Choice("Thêm widget","Bật/tắt loa từ màn hình chính"){
+                val manager=android.appwidget.AppWidgetManager.getInstance(this)
+                if(manager.isRequestPinAppWidgetSupported)manager.requestPinAppWidget(ComponentName(this,BoomWidget::class.java),null,null)
+                else showThemedDialog(AlertDialog.Builder(this).setTitle("Widget").setMessage("Nhấn giữ màn hình chính, chọn Tiện ích và thêm BOOM Control.").setPositiveButton("Xong",null).create())
+            },
+            Choice("Thêm nút Quick Settings","Bật/tắt loa từ bảng cài đặt nhanh"){
+                if(Build.VERSION.SDK_INT>=33){
+                    runCatching{getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(ComponentName(this,BoomTile::class.java),"BOOM Control",android.graphics.drawable.Icon.createWithResource(this,R.drawable.boom_power),mainExecutor){result->feedback(if(result==2 || result==1)"Nút BOOM đã được thêm." else "Chưa thêm nút BOOM.")}}
+                        .onFailure{feedback("Mở bảng cài đặt nhanh, chọn chỉnh sửa và thêm BOOM Control.")}
+                }else showThemedDialog(AlertDialog.Builder(this).setTitle("Quick Settings").setMessage("Mở bảng cài đặt nhanh, chọn chỉnh sửa và kéo BOOM Control vào.").setPositiveButton("Xong",null).create())
+            }
+        ))
+    }
     private fun settings(scrollOffset:Int=0){
         val box=column().apply{setPadding(dp(14),0,dp(14),dp(14))}
         val scroll=ScrollView(this).apply{addView(box);isVerticalScrollBarEnabled=false}
@@ -2078,6 +2127,7 @@ class MainActivity : Activity() {
             ))
         }
         settingAction(speaker,"Quản lý pin","Lịch sử và ước tính thời lượng"){batteryDashboard()}
+        settingAction(speaker,"Điều khiển nhanh","Widget và Quick Settings"){quickControlsSettings()}
         settingAction(speaker,"Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)}
         settingAction(speaker,"Âm báo loa",when(soundRequest){true->"Đã gửi bật";false->"Đã gửi tắt";null->"Chưa xác định"}){
             showChoices("Âm báo loa",choices=listOf(Choice("Bật âm báo",selected=soundRequest==true){speakerCommand("Bật âm báo",Protocol.soundSetting(true),Protocol.testSound,true)},Choice("Tắt âm báo",selected=soundRequest==false){speakerCommand("Tắt âm báo",Protocol.soundSetting(false),setting=false)},Choice("Thử âm báo"){speakerCommand("Thử âm báo loa",Protocol.testSound)}))
@@ -2085,7 +2135,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.14",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.15",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
@@ -2132,7 +2182,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
     }
     override fun onDestroy(){
-        destroyed=true;ScheduleService.uiForeground=false;ScheduleService.uiBusy=false;stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);runCatching{audio.unregisterAudioDeviceCallback(routeCallback)};artworkWorker.shutdownNow();mediaWorker.shutdownNow();maintenanceWorker.shutdownNow();batteryWorker.execute{batteryHistory.close()};batteryWorker.shutdown();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
+        destroyed=true;ScheduleService.uiForeground=false;ScheduleService.uiBusy=busy || gattBusy || liveVolume;Handler(Looper.getMainLooper()).postDelayed({if(!ScheduleService.uiForeground)ScheduleService.uiBusy=false},1500);stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);runCatching{audio.unregisterAudioDeviceCallback(routeCallback)};artworkWorker.shutdownNow();mediaWorker.shutdownNow();maintenanceWorker.shutdownNow();batteryWorker.execute{batteryHistory.close()};batteryWorker.shutdown();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
     }
     private fun appearance(){
         val scroll=ScrollView(this)
