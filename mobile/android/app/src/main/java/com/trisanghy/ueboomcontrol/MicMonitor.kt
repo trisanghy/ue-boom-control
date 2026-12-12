@@ -15,6 +15,7 @@ internal class MicMonitor(context:Context){
     private val audio=context.getSystemService(AudioManager::class.java)
     private val main=Handler(Looper.getMainLooper())
     private val generation=AtomicInteger()
+    private val serial=Any()
     @Volatile private var running=false
     fun stop(){running=false;generation.incrementAndGet()}
     @SuppressLint("MissingPermission")
@@ -23,7 +24,8 @@ internal class MicMonitor(context:Context){
         val token=generation.incrementAndGet();running=true
         fun active()=running && generation.get()==token
         fun report(state:Int,message:String){main.post{if(generation.get()==token)callback(state,message)}}
-        Thread({
+        Thread({ synchronized(serial){
+            if(!active())return@synchronized
             var record:AudioRecord?=null
             var track:AudioTrack?=null
             var error=""
@@ -45,7 +47,7 @@ internal class MicMonitor(context:Context){
                 track=player
                 check(rec.state==AudioRecord.STATE_INITIALIZED && player.state==AudioTrack.STATE_INITIALIZED){"Không mở được luồng âm thanh"}
                 check(rec.setPreferredDevice(input) && player.setPreferredDevice(output)){"Không chọn được đường âm thanh Bluetooth"}
-                if(!active())return@Thread
+                if(!active())return@synchronized
                 // Send silence first, confirm actual route before recording.
                 val samples=ShortArray(480)
                 player.play()
@@ -54,9 +56,13 @@ internal class MicMonitor(context:Context){
                     player.write(samples,0,samples.size,AudioTrack.WRITE_NON_BLOCKING);Thread.sleep(10)
                 }
                 check(player.routedDevice?.id==output.id){"Android chưa định tuyến âm thanh đến loa"}
-                if(!active())return@Thread
+                if(!active())return@synchronized
                 rec.startRecording()
                 check(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING){"Không bật được mic"}
+                val inputDeadline=SystemClock.elapsedRealtime()+600
+                while(active() && rec.routedDevice==null && SystemClock.elapsedRealtime()<inputDeadline)Thread.sleep(10)
+                if(!active())return@synchronized
+                check(rec.routedDevice?.id==input.id){"Không xác nhận được mic điện thoại"}
                 report(2,"")
                 while(active()){
                     if(player.routedDevice?.id!=output.id)error("Đã mất kết nối loa; mic đã tắt")
@@ -64,7 +70,8 @@ internal class MicMonitor(context:Context){
                     val n=rec.read(samples,0,samples.size,AudioRecord.READ_NON_BLOCKING)
                     if(n<0)error("Luồng mic bị gián đoạn")
                     if(n==0){Thread.sleep(2);continue}
-                    if(!active() || player.routedDevice?.id!=output.id)break
+                    if(!active())break
+                    if(player.routedDevice?.id!=output.id)error("Đã mất kết nối loa; mic đã tắt")
                     val written=player.write(samples,0,n,AudioTrack.WRITE_NON_BLOCKING)
                     if(written<0)error("Luồng phát bị gián đoạn")
                     // Drop backlog instead of accumulating delay.
@@ -75,6 +82,6 @@ internal class MicMonitor(context:Context){
                 runCatching{track?.pause()};runCatching{track?.flush()};runCatching{track?.release()}
                 if(generation.get()==token){running=false;report(0,error)}
             }
-        },"BoomMicMonitor").start()
+        }},"BoomMicMonitor").start()
     }
 }

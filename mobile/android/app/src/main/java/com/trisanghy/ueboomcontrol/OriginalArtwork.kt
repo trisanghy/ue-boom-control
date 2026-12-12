@@ -32,16 +32,19 @@ internal class OriginalArtwork(private val context:Context){
     private var selected=""
     private var image:Bitmap?=null
     private var failure=false
+    private var forceDownload=false
+    private var retryAfter=0L
     private var closed=false
     fun current(id:String):Bitmap?=if(selected==id)image else null
     fun description(id:String):String=current(id)?.let{"${it.width} × ${it.height} px (PNG gốc)"} ?: if(selected==id && failure)"Dùng ảnh dự phòng; tải lại khi có mạng" else "Đang dùng ảnh dự phòng"
-    fun retry(id:String){if(selected==id){generation++;task?.cancel(true);connection?.disconnect();task=null;failure=false}}
+    fun retry(id:String){if(selected==id){generation++;task?.cancel(true);task=null;failure=false;forceDownload=true;retryAfter=0}}
     fun load(id:String,deliver:(Bitmap)->Unit){
         if(closed)return
         val entry=entries[id] ?: return
-        if(selected==id && (image!=null || task!=null))return
-        if(selected!=id){generation++;task?.cancel(true);connection?.disconnect();task=null;selected=id;image=null;failure=false}
-        if(failure)return
+        if(selected==id && (task!=null || (image!=null && !forceDownload)))return
+        if(selected!=id){generation++;task?.cancel(true);task=null;selected=id;image=null;failure=false;forceDownload=false;retryAfter=0}
+        if(failure && android.os.SystemClock.elapsedRealtime()<retryAfter)return
+        val bypass=forceDownload;forceDownload=false
         val token=++generation
         task=worker.submit{
             val result=runCatching{
@@ -49,7 +52,7 @@ internal class OriginalArtwork(private val context:Context){
                 directory.mkdirs()
                 val file=File(directory,"$revision-$id.png")
                 val atomic=AtomicFile(file)
-                val existing=runCatching{if(file.length()==entry.bytes.toLong())atomic.readFully() else null}.getOrNull()
+                val existing=runCatching{if(!bypass)atomic.readFully() else null}.getOrNull()
                 val original=if(existing!=null && valid(existing,entry))existing else download(entry,token)
                 check(valid(original,entry)){"PNG hash mismatch"}
                 val bitmap=BitmapFactory.decodeByteArray(original,0,original.size) ?: throw IOException("PNG decode failed")
@@ -70,7 +73,7 @@ internal class OriginalArtwork(private val context:Context){
                     }
                 }
             }
-            if(result.isFailure)main.post{if(!closed && generation==token){task=null;failure=true}}
+            if(result.isFailure)main.post{if(!closed && generation==token){task=null;failure=true;retryAfter=android.os.SystemClock.elapsedRealtime()+60000}}
         }
     }
     private fun valid(bytes:ByteArray,e:Entry):Boolean{

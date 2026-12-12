@@ -101,6 +101,17 @@ class ProtocolTest {
         assertEquals(18,result)
         assertEquals(1,writes)
     }
+    @Test fun cancelledAfterAbsoluteFallbackNeverWritesLegacy() {
+        var target=25
+        var reads=0
+        val writes=mutableListOf<Int>()
+        val result=Protocol.trackVolume(18,{target},{reads++;if(reads==4)target=-1;18},{writes.add(it[2].toInt() and 255)},{})
+        assertEquals(18,result)
+        assertEquals(listOf(0xbb,0x8d),writes)
+    }
+    @Test(expected=java.io.IOException::class) fun rejectedVolumeAckIsNotSuccess() {
+        Protocol.volumeWrite(ByteArrayInputStream(byteArrayOf(5,0,0,1,0x8d.toByte(),1)),ByteArrayOutputStream(),Protocol.writeVolume(16))
+    }
     @Test fun macSoundPackets() {
         assertArrayEquals(byteArrayOf(2,1,0x6b),Protocol.announceBattery)
         assertArrayEquals(byteArrayOf(3,1,0x65,1),Protocol.soundSetting(true))

@@ -53,7 +53,12 @@ internal object Protocol {
             val fallback=requestedFallback.coerceIn(0,31)
             if(fallback==current)return current
             write(writeVolume(fallback));pause(200);actual=read()
-            if(actual==current){write(legacyVolume(fallback));pause(200);actual=read()}
+            if(actual==current){
+                val latest=desired()
+                if(latest<0 || latest==current)return current
+                if(latest!=fallback){continue}
+                write(legacyVolume(fallback));pause(200);actual=read()
+            }
             if(actual!=fallback)throw IOException("Chưa xác nhận mức âm lượng: $actual/$fallback")
             current=actual;confirmed(current)
         }
@@ -95,7 +100,7 @@ internal object Protocol {
         try {
             while(System.nanoTime()<deadline) {
                 val f=timedFrame(input,deadline)
-                if(f.size==6 && f[1]==0.toByte() && f[2]==0.toByte() && f[3]==packet[1] && f[4]==packet[2]) return
+                if(f.size==6 && f[1]==0.toByte() && f[2]==0.toByte() && f[3]==packet[1] && f[4]==packet[2]){if(f[5]!=0.toByte())throw IOException("Loa từ chối lệnh âm lượng");return}
             }
         } catch(_:java.net.SocketTimeoutException) {
             // No blind write retry: the caller checks the physical level first.
