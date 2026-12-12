@@ -27,7 +27,7 @@ class ScheduleService:Service(){
         private var queuedUiAt=0L
         fun takeUiCommand(address:String):Boolean?{
             if(queuedUiPower==null)return null
-            if(queuedUiAddress!=address || SystemClock.elapsedRealtime()-queuedUiAt>15000L){queuedUiPower=null;queuedUiAddress=null;return null}
+            if(queuedUiAddress!=address || SystemClock.elapsedRealtime()-queuedUiAt>60000L){queuedUiPower=null;queuedUiAddress=null;return null}
             val result=queuedUiPower;queuedUiPower=null;queuedUiAddress=null
             return result
         }
@@ -67,7 +67,7 @@ class ScheduleService:Service(){
         if(intent?.action==QuickControls.ON || intent?.action==QuickControls.OFF){
             val address=prefs.getString("classicAddress",null)
             if(uiForeground && address!=null){queuedUiAddress=address;queuedUiPower=intent.action==QuickControls.ON;queuedUiAt=SystemClock.elapsedRealtime()}
-            else if(quickAction==null && !running)quickAction=if(intent.action==QuickControls.ON)"on" else "off"
+            else if(quickAction==null)quickAction=if(intent.action==QuickControls.ON)"on" else "off"
         }
         if(intent?.action==null || intent.action==ALARM)armedAt=0L
         tick()
@@ -84,8 +84,11 @@ class ScheduleService:Service(){
         val monitor=monitorAddress()
         val now=System.currentTimeMillis()
         val selected=prefs.getString("classicAddress",null)
+        if(!uiForeground && selected!=null)takeUiCommand(selected)?.let{quickAction=if(it)"on" else "off"}
+        QuickControls.refreshIfChanged(this)
+        val quickPending=QuickControls.pending(this)
         val next=enabled.minByOrNull{it.at}
-        if(next==null && monitor==null && quickAction==null && !running){alarm.cancel(pending);armedAt=0;stopSelf();return}
+        if(next==null && monitor==null && quickAction==null && quickPending==null && !running){alarm.cancel(pending);armedAt=0;stopSelf();return}
         val nextSchedule=next?.at?.let{if(it>now)it else now+30000L}
         val lastObserved=monitor?.let{prefs.getLong("lastObservedBatteryAt."+it,0L)} ?: 0L
         val lastSample=maxOf(lastBatteryAttempt,lastObserved)
@@ -105,10 +108,11 @@ class ScheduleService:Service(){
         val command=quickAction
         if(command!=null){
             quickAction=null
-            if(selected!=null && hasPermission()){
+            if(selected!=null && hasPermission() && quickPending?.address==selected && quickPending.on==(command=="on")){
                 dispatch(BoomSchedule("quick",selected,"BOOM",command,0,now,"once",true))
                 return
             }
+            if(selected!=null)QuickControls.fail(this,selected,command=="on")
             prefs.edit().putString("lastScheduleResult","Chọn loa và cấp quyền Bluetooth trước.").apply()
         }
         // A schedule for an unselected speaker must not block a due schedule for the selected one.
@@ -141,6 +145,10 @@ class ScheduleService:Service(){
             val edit=prefs.edit().putString("lastScheduleResult",if(result.isSuccess)"Đã gửi: "+item.action else "Lệnh chưa thực hiện: "+(result.exceptionOrNull()?.message ?: "Lỗi kết nối"))
             if(result.isSuccess)edit.putLong("lastServiceActionAt",System.currentTimeMillis()).putString("lastServiceAddress",item.address).putString("lastServiceAction",item.action)
             edit.apply()
+            if(item.id=="quick"){
+                if(result.isSuccess)QuickControls.markSent(this,item.address,item.action=="on")
+                else QuickControls.fail(this,item.address,item.action=="on")
+            }
         }
     }
     private fun runBackground(action:String,address:String,task:()->Unit){

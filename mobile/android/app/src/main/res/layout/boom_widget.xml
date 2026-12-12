@@ -1,7 +1,20 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp" android:background="@drawable/boom_widget_bg">
-<TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="BOOM Control" android:textStyle="bold" android:textColor="#FFFFFFFF" android:textSize="16sp"/>
-<TextView android:id="@+id/widget_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#FFB6CDC8" android:textSize="12sp"/>
-<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="5dp">
-<TextView android:id="@+id/widget_on" android:layout_width="0dp" android:layout_weight="1" android:layout_height="44dp" android:gravity="center" android:text="Bật loa" android:textColor="#FFFFFFFF" android:background="#305B52"/>
-<TextView android:id="@+id/widget_off" android:layout_width="0dp" android:layout_weight="1" android:layout_height="44dp" android:layout_marginStart="6dp" android:gravity="center" android:text="Tắt loa" android:textColor="#FFFFFFFF" android:background="#384444"/>
-</LinearLayout></LinearLayout>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/widget_background" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/boom_widget_bg" android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="8dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+            <ImageView android:id="@+id/widget_speaker" android:layout_width="28dp" android:layout_height="42dp" android:scaleType="fitCenter" android:src="@drawable/ic_boom" android:contentDescription="Mở BOOM Control"/>
+            <LinearLayout android:id="@+id/widget_names" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:paddingStart="6dp" android:paddingEnd="3dp">
+                <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:text="BOOM" android:textColor="#FFFFFFFF" android:textStyle="bold" android:textSize="13sp"/>
+                <TextView android:id="@+id/widget_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textColor="#FFB6CDC8" android:textSize="10sp"/>
+            </LinearLayout>
+            <TextView android:id="@+id/widget_battery" android:layout_width="wrap_content" android:layout_height="34dp" android:paddingStart="3dp" android:paddingEnd="5dp" android:gravity="center" android:text="—%" android:textColor="#FFB6CDC8" android:textStyle="bold" android:textSize="12sp"/>
+            <ImageView android:id="@+id/widget_inline_play" android:layout_width="36dp" android:layout_height="36dp" android:layout_marginEnd="4dp" android:padding="9dp" android:background="@drawable/widget_button_bg" android:src="@drawable/widget_play" android:visibility="gone"/>
+            <ImageView android:id="@+id/widget_power" android:layout_width="36dp" android:layout_height="36dp" android:padding="7dp" android:background="@drawable/widget_button_bg" android:src="@drawable/boom_power" android:contentDescription="Bật hoặc tắt loa"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/widget_media" android:layout_width="match_parent" android:layout_height="36dp" android:layout_marginTop="6dp" android:gravity="center" android:orientation="horizontal">
+            <ImageView android:id="@+id/widget_previous" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:padding="9dp" android:background="@drawable/widget_button_bg" android:src="@drawable/widget_previous" android:contentDescription="Bài trước"/>
+            <ImageView android:id="@+id/widget_play" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginStart="4dp" android:layout_marginEnd="4dp" android:padding="8dp" android:background="@drawable/widget_button_bg" android:src="@drawable/widget_play" android:contentDescription="Phát hoặc tạm dừng"/>
+            <ImageView android:id="@+id/widget_next" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:padding="9dp" android:background="@drawable/widget_button_bg" android:src="@drawable/widget_next" android:contentDescription="Bài tiếp"/>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

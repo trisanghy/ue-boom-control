@@ -399,6 +399,7 @@ class MainActivity : Activity() {
     private fun recordPowerSent(on:Boolean){
         val now=SystemClock.elapsedRealtime()
         val token=++powerEpoch
+        classic?.address?.let{QuickControls.markSent(this,it,on)}
         volumeVerified=false;lastVolumeEvidenceAt=0
         powerRequestedOff=!on;offRequestedAt=if(on)0 else now
         offSettled=false;offDisconnectedAt=0;offRouteSeen=!on && (offRouteSeen || routedToSpeaker())
@@ -458,7 +459,8 @@ class MainActivity : Activity() {
     private fun recordBatterySample(percent:Int){
         val address=classic?.address ?: return
         val sample=BatterySample(System.currentTimeMillis(),percent,batteryMode(),if(volumeVerified)volume ?: -1 else -1)
-        prefs.edit().putLong("lastObservedBatteryAt."+address,sample.at).apply()
+        prefs.edit().putLong("lastObservedBatteryAt."+address,sample.at).putLong("widgetBatteryAt."+address,sample.at).putInt("widgetBatteryValue."+address,percent).apply()
+        QuickControls.refreshIfChanged(this)
         batteryWorker.execute{
             runCatching{batteryHistory.add(address,sample)}.onFailure{android.util.Log.e("BOOM","Battery history write",it)}
             main.post{if(!destroyed && batteryDialog?.isShowing==true && classic?.address==address)refreshBatteryDashboard()}
@@ -1576,6 +1578,7 @@ class MainActivity : Activity() {
         icon(playButton,if(mediaExpectedPlaying ?: playing)"pause" else "play",Color.WHITE,if(immersive)26 else 22)
         if(coverIdentity!=mediaSnapshot.coverKey || coverBitmap!==mediaSnapshot.cover){coverIdentity=mediaSnapshot.coverKey;coverBitmap=mediaSnapshot.cover}
         applyCoverBackdrop();updateTrackTint(mediaSnapshot.tint);updateMusicMotion(playing)
+        QuickControls.refreshIfChanged(this)
         if(!immersive)return
         val compact=mediaSnapshot.granted && controller==null
         val visibility=if(compact)View.GONE else View.VISIBLE
@@ -1689,6 +1692,8 @@ class MainActivity : Activity() {
         powerButton.isEnabled=powerReady()
         scheduleWakeUi()
         speakerArt.isEnabled=true
+        classic?.address?.let{address->if(prefs.getString("widgetName."+address,null)!=displayName())prefs.edit().putString("widgetName."+address,displayName()).apply()}
+        QuickControls.refreshIfChanged(this)
     }
     private var feedbackGeneration=0
     private fun feedback(message:String){if(destroyed)return;lastDetail=message;if(::detail.isInitialized)detail.text=message;val token=++feedbackGeneration;if(immersive && micState==0){micStateLabel?.text=message;main.postDelayed({if(!destroyed && feedbackGeneration==token && micState==0)micStateLabel?.text=""},3800)}}
@@ -2543,7 +2548,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.34",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.35",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Kiểm tra và tải bản cập nhật",updateStatus){checkRelease(true)}
@@ -2622,7 +2627,7 @@ class MainActivity : Activity() {
                     isClickable=true
                     setOnClickListener{
                         finishId=item.id
-                        prefs.edit().putString("speakerFinishID",finishId).apply()
+                        prefs.edit().putString("speakerFinishID",finishId).apply();QuickControls.refreshIfChanged(this)
                         dialog.dismiss()
                         render();refreshDialogTheme()
                         val previous=settingsDialog
