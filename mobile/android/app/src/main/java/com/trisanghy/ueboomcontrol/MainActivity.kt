@@ -458,7 +458,7 @@ class MainActivity : Activity() {
     private lateinit var speakerArt:ImageView
     private lateinit var artPlus:View
     private lateinit var artMinus:View
-    private val batteryPoll=object:Runnable { override fun run(){ if(destroyed || !foreground)return;sync();autoBattery();main.postDelayed(this,15000) } }
+    private val batteryPoll=object:Runnable { override fun run(){ if(destroyed || !foreground)return;sync();if(!labMaybeIdentify())autoBattery();main.postDelayed(this,15000) } }
     private val liveStart=Runnable { liveScheduled=false;startLiveVolume() }
     private var volume: Int? = null
     private var lastNonzero: Int? = null
@@ -672,6 +672,14 @@ class MainActivity : Activity() {
     }
     // Use the existing serialized RFCOMM worker, deadline and permission guard.
     // Identity operations return null so they never update the volume state.
+    private val labAutoAttempts=mutableSetOf<String>()
+    private fun labMaybeIdentify():Boolean{
+        val device=classic ?: return false
+        if(connectionBusy() || !freshVolumeEvidence() || labAutoAttempts.contains(device.address))return false
+        labAutoAttempts.add(device.address)
+        labReadIdentity()
+        return true
+    }
     private fun labReadIdentity(){
         val device=classic ?: run{feedback("Chọn loa trước.");return}
         if(connectionBusy()){feedback("Loa đang xử lý Bluetooth.");return}
@@ -1868,7 +1876,7 @@ class MainActivity : Activity() {
         if(micState!=0)stopMic()
         pendingWake=false;stopScan();prefs.edit().remove(linkKey()).remove(batteryLinkKey()).apply()
         closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;batteryRetryAfter=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;activePower=null;queuedPower=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;classic=null;soundRequest=null;volumeVerified=false;volume=null;lastNonzero=null
-        prefs.edit().remove("classicAddress").remove("bleAddress").apply();sync();refreshScheduleService();QuickControls.refresh(this);note("Đã xóa lựa chọn.")
+        prefs.edit().remove("classicAddress").remove("bleAddress").apply();render();sync();refreshScheduleService();QuickControls.refresh(this);note("Đã xóa lựa chọn.")
     }
     private fun chooseClassic() {
         if(connectionBusy()){feedback("Loa đang xử lý, chưa thể đổi lựa chọn.");return}
@@ -1880,7 +1888,7 @@ class MainActivity : Activity() {
                 idleSince=0;lowBatteryWarned=false;paintSleep()
                 if(micState!=0)stopMic()
                 pendingWake=false;closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;batteryRetryAfter=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;volumeVerified=false;soundRequest=null;classic=device
-                prefs.edit().putString("classicAddress",device.address).remove("bleAddress").apply();volume=null;lastNonzero=null;sync();refreshScheduleService();QuickControls.refresh(this);direct("Đọc âm lượng"){readVolume(it)}
+                prefs.edit().putString("classicAddress",device.address).remove("bleAddress").apply();volume=null;lastNonzero=null;labAutoAttempts.remove(device.address);render();sync();refreshScheduleService();QuickControls.refresh(this);direct("Đọc âm lượng"){readVolume(it)}
             }
         }}
         showChoices("Loa đã ghép đôi",if(list.isEmpty())"Chưa tìm thấy loa BOOM đã ghép đôi." else "Chọn đúng loa của bạn.",choices+Choice("Mở Bluetooth","Thêm loa mới"){startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))})

@@ -1,4 +1,4 @@
-name: BOOM Control LAB Android
+name: BOOM Control LAB
 on:
   push:
     branches: [experiment/ue-boom-lab]
@@ -39,3 +39,34 @@ jobs:
           name: BOOM-Control-LAB-test-results
           path: mobile/android/app/build/test-results/
           if-no-files-found: ignore
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate local artwork
+        run: |
+          python3 -m venv /tmp/boom-lab-art
+          /tmp/boom-lab-art/bin/pip install Pillow==11.3.0
+          /tmp/boom-lab-art/bin/python mobile/prepare-artwork.py
+          python3 mobile/ios/prepare-original-metadata.py
+      - name: Test BLE identity decoder
+        run: |
+          swiftc mobile/ios/Sources/LabBLEIdentity.swift mobile/ios/LabTests/main.swift -o /tmp/boom-lab-tests
+          /tmp/boom-lab-tests
+      - name: Build unsigned IPA
+        working-directory: mobile/ios
+        run: |
+          brew install xcodegen
+          python3 make-icon.py
+          xcodegen generate
+          xcodebuild -project UEBoom.xcodeproj -scheme UEBoom -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir -p package/Payload
+          cp -R build/Build/Products/Release-iphoneos/UEBoom.app package/Payload/
+          cd package
+          zip -qry BOOM-Control-LAB-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BOOM-Control-LAB-iOS-unsigned
+          path: mobile/ios/package/BOOM-Control-LAB-unsigned.ipa
+          if-no-files-found: error

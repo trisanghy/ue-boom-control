@@ -10,9 +10,11 @@ existing BOOM 3 finishes; these are existing illustrative artwork, not official 
 The 40 UTF-8-byte cap is a conservative lab limit, not the manufacturer limit.
 No original manufacturer images or decompiled code committed.
 Not yet implemented: CPP transport/commands,
-advertisement model parsing, BLE ADK4/ADK3 color reads, macOS and iOS integration,
+advertisement model parsing, Android/macOS BLE ADK4/ADK3 color reads, macOS integration,
 EQ/PartyUp/Magic Button/firmware/other feature commands. These need verified
 transport/framing and physical testing. iOS Legacy SPP access is not assumed.
 Lab must not publish an update to the normal mobile branch.
 
 Android: import exact APK SHA-256 018e9d6159311034327780480ee3798a7cdf31c5e7d174b6c496bf2254410e76 through Settings or identity menu. 71 original entries, private app storage only. Existing 20 custom artworks remain available. Image hotspots disabled while original image geometry is uncalibrated; standard volume control remains. No release publication; independent package ID.
+
+iOS lab: explicit BLE identity read (ADK4 then ADK3; little-endian), name read, color lookup and artwork selection. No iOS SPP write. Independent bundle ID and unsigned IPA CI. Android attempts identity once per selected speaker after confirmed volume, and supports manual retry.

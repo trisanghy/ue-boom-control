@@ -98,7 +98,41 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     private func recordPower(_ on: Bool) { intent.record(on, now: now) }
     private var logs: [String] = []
-    private enum Task { case verify, battery, power(Bool) }
+    private enum Task { case verify, battery, power(Bool), identity }
+    @Published private(set) var identityDescription = "Chưa đọc model/màu"
+    @Published private(set) var detectedArtworkID: String?
+    private let labColor4 = CBUUID(string: "54F7F292-7EBB-4267-83C2-8E6EE7E881FF")
+    private let labColor3 = CBUUID(string: "2A24")
+    private let labName = CBUUID(string: "2A00")
+    private var labReads: [CBCharacteristic] = []
+    private var labReading: CBCharacteristic?
+    private var labCode: Int?
+    private var labRealName: String?
+    func readIdentity() {
+        guard foreground, !writing, !scanning, draining == nil, !powerBusy, central.state == .poweredOn, let p = savedDevice() else {
+            note = "Chọn loa BLE đã xác minh và thử lại."; return
+        }
+        begin(p, task: .identity)
+    }
+    private func nextLabRead(_ p: CBPeripheral) {
+        if labCode != nil { labReads.removeAll { $0.uuid == labColor4 || $0.uuid == labColor3 } }
+        if !labReads.isEmpty {
+            let c = labReads.removeFirst()
+            labReading = c; p.readValue(for: c); return
+        }
+        let info = labCode.flatMap { LabBLEIdentity.catalog[$0] }
+        if let code = labCode, let item = info {
+            identityDescription = item.model + " · " + item.color + " · 0x" + String(code, radix: 16)
+            detectedArtworkID = item.artwork
+            UserDefaults.standard.set(code, forKey: "labColor." + p.identifier.uuidString)
+        }
+        if let value = labRealName {
+            name = value
+            UserDefaults.standard.set(value, forKey: "labName." + p.identifier.uuidString)
+            UserDefaults.standard.set(value, forKey: "verifiedBoomName")
+        }
+        finish(info != nil ? identityDescription : (labRealName != nil ? "Đã đọc tên thật; chưa nhận diện màu" : "Không đọc được model/màu qua BLE"))
+    }
     private var task: Task = .verify
     private var central: CBCentralManager!
     private var target: CBPeripheral?
@@ -219,7 +253,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         UserDefaults.standard.removeObject(forKey: savedPeripheralKey)
         UserDefaults.standard.removeObject(forKey: "verifiedBoomName")
         batteryPoll = BatteryPollPolicy(); batteryUpdatedAt = nil
-        ready = false; battery = nil; name = "BOOM 3"; status = "Chưa chọn loa"
+        ready = false; battery = nil; name = "BOOM 3"; status = "Chưa chọn loa"; identityDescription = "Chưa đọc model/màu"; detectedArtworkID = nil
     }
     func connect(_ p: CBPeripheral) {
         guard !writing, draining == nil, queuedPower == nil else { note = "Đang xử lý BLE."; return }
@@ -232,6 +266,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         target = p; submitted = false; writing = true
         if case .power(let on) = task { powerInFlight = on } else { powerInFlight = nil }
         power = nil; batteryChar = nil; pendingServices = []; discoveryComplete = false
+        labReads = []; labReading = nil; labCode = nil; labRealName = nil
         ownsConnection = p.state != .connected
         p.delegate = self
         status = "Đang kết nối BLE"; note = "Đang xác minh dịch vụ 61FE…"
@@ -250,6 +285,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         operationToken = UUID(); let p = target; let close = ownsConnection
         target = nil; ownsConnection = false; submitted = false; writing = false; powerInFlight = nil
         power = nil; batteryChar = nil; pendingServices = []; discoveryComplete = false
+        labReads = []; labReading = nil; labCode = nil; labRealName = nil
         ready = central.state == .poweredOn && savedID != nil
         status = ready ? "BLE đã xác minh" : "Chưa chọn loa"
         note = message; trace(message)
@@ -305,6 +341,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
                 trace("GATT \(c.uuid.uuidString)/\(c.properties.rawValue)")
                 if c.uuid == powerUUID && (c.properties.contains(.write) || c.properties.contains(.writeWithoutResponse)) { power = c }
                 if c.uuid == batteryUUID && c.properties.contains(.read) { batteryChar = c }
+                if c.properties.contains(.read), [labColor4, labColor3, labName].contains(c.uuid) { labReads.append(c) }
             }
         }
         guard pendingServices.isEmpty else { return }
@@ -314,15 +351,21 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             guard verified || (savedID == peripheral.identifier && batteryChar != nil) else { finish("Không xác minh được loa UE."); return }
         } else if !verified { finish("Không có GATT nguồn UE."); return }
         if verified {
-            if savedID != peripheral.identifier { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); intent.reset(); matchedAudioRoute = false }
+            if savedID != peripheral.identifier { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); intent.reset(); matchedAudioRoute = false; identityDescription = "Chưa đọc model/màu"; detectedArtworkID = nil }
             let same = savedID == peripheral.identifier
             UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: savedPeripheralKey)
             let cleanName = advertisedNames[peripheral.identifier] ?? peripheral.name?.trimmingCharacters(in: .controlCharacters.union(.whitespacesAndNewlines)) ?? ""
-            name = cleanName.isEmpty ? (same ? name : "BOOM 3") : cleanName
+            name = UserDefaults.standard.string(forKey: "labName." + peripheral.identifier.uuidString) ?? (cleanName.isEmpty ? (same ? name : "BOOM 3") : cleanName)
             UserDefaults.standard.set(name, forKey: "verifiedBoomName")
             ready = true
         }
         switch task {
+        case .identity:
+            labReads.sort { a, b in
+                let order = [labColor4, labColor3, labName]
+                return (order.firstIndex(of: a.uuid) ?? 3) < (order.firstIndex(of: b.uuid) ?? 3)
+            }
+            nextLabRead(peripheral)
         case .verify, .battery:
             guard let c = batteryChar else { finish("BLE đã xác minh nhưng không có đặc tính pin."); return }
             peripheral.readValue(for: c)
@@ -363,7 +406,16 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         refreshBattery()
     }
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard target === peripheral, characteristic === batteryChar else { return }
+        guard target === peripheral else { return }
+        if case .identity = task {
+            guard characteristic === labReading else { return }
+            if error == nil, let value = characteristic.value {
+                if characteristic.uuid == labName { labRealName = LabBLEIdentity.name(value) }
+                else { labCode = LabBLEIdentity.code(value) }
+            }
+            nextLabRead(peripheral); return
+        }
+        guard characteristic === batteryChar else { return }
         if case .power = task { return }
         if error == nil, let value = characteristic.value, value.count == 1, let v = value.first, v <= 100 {
             battery = Int(v); batteryUpdatedAt = Date(); batteryPoll.markSuccess(target: peripheral.identifier, now: Date()); finish("Pin loa: \(v)% (BLE)")
@@ -410,6 +462,7 @@ private struct PressFeedback: ButtonStyle {
 struct Home: View {
     @StateObject private var ble = BoomBLE()
     @AppStorage("speakerFinishID") private var finishID = "tropical"
+    @AppStorage("labAutoColor") private var labAutoColor = true
     @AppStorage("speakerImagePercent") private var size = 125
     @AppStorage("autoBattery") private var autoBattery = true
     @AppStorage("batteryPercentInside") private var batteryInside = true
@@ -680,7 +733,12 @@ struct Home: View {
     private var settingsContent: some View {
         VStack(spacing: 12) {
             section("Kết nối")
-            card { action("Chọn loa", detail: ble.hasSelection ? ble.name : "Chưa chọn") { openDevices() } }
+            card {
+                action("Chọn loa", detail: ble.hasSelection ? ble.name : "Chưa chọn") { openDevices() }
+                action("Đọc model, màu, tên thật (LAB)", detail: ble.identityDescription) { ble.readIdentity() }
+                Toggle("Tự chọn màu loa", isOn: $labAutoColor)
+                Text("iOS chỉ đọc BLE; đổi tên SPP chưa được hỗ trợ.").font(.caption).foregroundStyle(.secondary)
+            }
             section("Giao diện loa")
             card {
                 action("Mẫu loa", detail: finish.name) { sheet = .appearance }
@@ -738,7 +796,7 @@ struct Home: View {
     private var appearanceContent: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 95), spacing: 10)], spacing: 10) {
             ForEach(SpeakerFinish.all) { item in
-                Button { tap(); finishID = item.id } label: {
+                Button { tap(); labAutoColor = false; finishID = item.id } label: {
                     VStack(spacing: 6) {
                         Image("speaker-" + item.id + "-thumb").resizable().scaledToFit().frame(height: 100)
                         Text(item.name).font(.caption).lineLimit(2).multilineTextAlignment(.center)
@@ -823,6 +881,8 @@ struct Home: View {
         .onReceive(routePoll) { _ in if scenePhase == .active { updateRoute() } }
         .onReceive(poll) { _ in if scenePhase == .active { ble.tick(); if autoBattery && sheet == nil { ble.pollBattery() } } }
         .onChange(of: ble.name) { _ in updateRoute() }
+        .onChange(of: ble.detectedArtworkID) { id in if labAutoColor, let id = id { finishID = id } }
+        .onChange(of: labAutoColor) { enabled in if enabled, let id = ble.detectedArtworkID { finishID = id } }
         .onChange(of: ble.ready) { _ in updateRoute() }
         .onChange(of: scenePhase) { phase in
             if phase == .background { ble.setForeground(false) }
