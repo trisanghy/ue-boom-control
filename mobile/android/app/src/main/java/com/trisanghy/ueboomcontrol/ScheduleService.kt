@@ -20,6 +20,17 @@ class ScheduleService:Service(){
         @Volatile var uiForeground=false
         @Volatile var uiBusy=false
         @Volatile var running=false
+        const val REFRESH="com.trisanghy.ueboomcontrol.REFRESH_SCHEDULE"
+        private const val ALARM="com.trisanghy.ueboomcontrol.SCHEDULE_ALARM"
+        private var queuedUiAddress:String?=null
+        private var queuedUiPower:Boolean?=null
+        private var queuedUiAt=0L
+        fun takeUiCommand(address:String):Boolean?{
+            if(queuedUiPower==null)return null
+            if(queuedUiAddress!=address || SystemClock.elapsedRealtime()-queuedUiAt>15000L){queuedUiPower=null;queuedUiAddress=null;return null}
+            val result=queuedUiPower;queuedUiPower=null;queuedUiAddress=null
+            return result
+        }
     }
     private val main=Handler(Looper.getMainLooper())
     private val worker=Executors.newSingleThreadExecutor()
@@ -28,7 +39,7 @@ class ScheduleService:Service(){
     private val adapter get()=getSystemService(BluetoothManager::class.java).adapter
     private val audio get()=getSystemService(AudioManager::class.java)
     private val alarm get()=getSystemService(AlarmManager::class.java)
-    private val pending by lazy{PendingIntent.getForegroundService(this,91,Intent(this,ScheduleService::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)}
+    private val pending by lazy{PendingIntent.getForegroundService(this,91,Intent(this,ScheduleService::class.java).setAction(ALARM),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)}
     private var armedAt=0L
     private var armedExact=false
     private var lastBatteryAttempt=0L
@@ -54,9 +65,11 @@ class ScheduleService:Service(){
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
         if(!ready){stopSelf();return START_NOT_STICKY}
         if(intent?.action==QuickControls.ON || intent?.action==QuickControls.OFF){
-            if(quickAction==null && !running)quickAction=if(intent.action==QuickControls.ON)"on" else "off"
+            val address=prefs.getString("classicAddress",null)
+            if(uiForeground && address!=null){queuedUiAddress=address;queuedUiPower=intent.action==QuickControls.ON;queuedUiAt=SystemClock.elapsedRealtime()}
+            else if(quickAction==null && !running)quickAction=if(intent.action==QuickControls.ON)"on" else "off"
         }
-        if(intent?.action==null)armedAt=0L
+        if(intent?.action==null || intent.action==ALARM)armedAt=0L
         tick()
         return START_STICKY
     }
@@ -74,18 +87,20 @@ class ScheduleService:Service(){
         val next=enabled.minByOrNull{it.at}
         if(next==null && monitor==null && quickAction==null && !running){alarm.cancel(pending);armedAt=0;stopSelf();return}
         val nextSchedule=next?.at?.let{if(it>now)it else now+30000L}
-        val batteryAt=if(monitor!=null)maxOf(now+30000L,lastBatteryAttempt+300000L) else null
+        val lastObserved=monitor?.let{prefs.getLong("lastObservedBatteryAt."+it,0L)} ?: 0L
+        val lastSample=maxOf(lastBatteryAttempt,lastObserved)
+        val batteryAt=if(monitor!=null && !uiForeground)maxOf(now+30000L,lastSample+300000L) else null
         val trigger=listOfNotNull(nextSchedule,batteryAt).minOrNull()
         if(trigger!=null){
             val exact=nextSchedule==trigger && (Build.VERSION.SDK_INT<31 || alarm.canScheduleExactAlarms())
-            if(armedAt<=now || kotlin.math.abs(trigger-armedAt)>30000L || armedExact!=exact){
+            if(armedAt<=now || (if(exact)trigger!=armedAt else kotlin.math.abs(trigger-armedAt)>30000L) || armedExact!=exact){
                 runCatching{
                     if(exact)alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,pending)
                     else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,pending)
                     armedAt=trigger;armedExact=exact
                 }.onFailure{android.util.Log.w("BOOM","Alarm scheduling",it)}
             }
-        }
+        }else if(armedAt!=0L){alarm.cancel(pending);armedAt=0L}
         if(uiForeground || uiBusy || running)return
         val command=quickAction
         if(command!=null){
@@ -115,7 +130,7 @@ class ScheduleService:Service(){
             armedAt=0L
             if(!expired){dispatch(eligible);return}
         }
-        if(monitor!=null && now-lastBatteryAttempt>=300000L){
+        if(monitor!=null && now-lastSample>=300000L){
             lastBatteryAttempt=now
             runBackground("battery",monitor){sampleBattery(monitor)}
         }
@@ -176,7 +191,7 @@ class ScheduleService:Service(){
             val route=QuickControls.connected(this,address)
             val mode=if(route && audio.isMusicActive)1 else -1
             history.add(address,BatterySample(at,p,mode,-1))
-            prefs.edit().putLong("backgroundBatteryAt."+address,at).putInt("backgroundBatteryValue."+address,p).apply()
+            prefs.edit().putLong("backgroundBatteryAt."+address,at).putInt("backgroundBatteryValue."+address,p).putLong("lastObservedBatteryAt."+address,at).apply()
         }finally{runCatching{g.disconnect();g.close()}}
     }
     private fun hasPermission()=if(Build.VERSION.SDK_INT>=31)checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED else true

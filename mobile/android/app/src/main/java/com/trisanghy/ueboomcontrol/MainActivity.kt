@@ -276,7 +276,7 @@ class MainActivity : Activity() {
         override fun onAudioDevicesAdded(added:Array<out android.media.AudioDeviceInfo>){routeChanged()}
         override fun onAudioDevicesRemoved(removed:Array<out android.media.AudioDeviceInfo>){routeChanged()}
     }
-    private fun routeChanged(){routeCheckedAt=0;if(!destroyed && foreground && ::powerButton.isInitialized){if(micState!=0 && !routedToSpeaker())stopMic("Đã mất kết nối loa.");sync()}}
+    private fun routeChanged(){routeCheckedAt=0;if(!destroyed && foreground && ::powerButton.isInitialized){if(micState!=0 && !routedToSpeaker())stopMic("Đã mất kết nối loa.");sync();QuickControls.refresh(this)}}
 
     private fun freshVolumeEvidence()=volumeVerified && PowerPolicy.fresh(lastVolumeEvidenceAt,SystemClock.elapsedRealtime())
     private fun wantsOff()=PowerPolicy.wantsOff(powerRequestedOff,routedToSpeaker() || freshVolumeEvidence() || liveVolume,wakeRequestedAt,SystemClock.elapsedRealtime())
@@ -358,6 +358,7 @@ class MainActivity : Activity() {
     private fun recordBatterySample(percent:Int){
         val address=classic?.address ?: return
         val sample=BatterySample(System.currentTimeMillis(),percent,batteryMode(),if(volumeVerified)volume ?: -1 else -1)
+        prefs.edit().putLong("lastObservedBatteryAt."+address,sample.at).apply()
         batteryWorker.execute{
             runCatching{batteryHistory.add(address,sample)}.onFailure{android.util.Log.e("BOOM","Battery history write",it)}
             main.post{if(!destroyed && batteryDialog?.isShowing==true && classic?.address==address)refreshBatteryDashboard()}
@@ -599,7 +600,7 @@ class MainActivity : Activity() {
         val monitor=prefs.getBoolean("backgroundBattery",true) && classic!=null && batteryLinkedBle()!=null
         if(schedules.none{it.enabled} && !monitor){if(!ScheduleService.running)runCatching{stopService(Intent(this,ScheduleService::class.java))};return}
         if(Build.VERSION.SDK_INT>=31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)return
-        runCatching{startForegroundService(Intent(this,ScheduleService::class.java))}.onFailure{feedback("Không khởi động được lịch nền: "+it.message)}
+        runCatching{startForegroundService(Intent(this,ScheduleService::class.java).setAction(ScheduleService.REFRESH))}.onFailure{feedback("Không khởi động được lịch nền: "+it.message)}
     }
     private fun requestSchedulePermissions(){
         if(schedules.none{it.enabled})return
@@ -752,6 +753,7 @@ class MainActivity : Activity() {
     private var lastBackgroundSample=0L
     private fun reconcileBackground(){
         val address=classic?.address ?: return
+        if(powerReady() && !connectionBusy())ScheduleService.takeUiCommand(address)?.let{requestPower(it)}
         val timestamp=prefs.getLong("backgroundBatteryAt."+address,0L)
         if(timestamp>lastBackgroundSample){
             lastBackgroundSample=timestamp
@@ -828,20 +830,68 @@ class MainActivity : Activity() {
         val color=if(prefs.getBoolean("coverBackground",true))value else null
         if(color!=lastTrackTint){lastTrackTint=color;backdropDimmed=null;if(::heroPanel.isInitialized)updateBackdrop(!wantsOff() || activePower==false)}
     }
+    private var musicAnimator:android.animation.ValueAnimator?=null
+    private var musicVisualizer:android.media.audiofx.Visualizer?=null
+    private var visualizerAttempted=false
+    private var lastSpectrumAt=0L
+    private var averageEnergy=0f
     private fun updateMusicMotion(playing:Boolean){
         if(!::speakerArt.isInitialized)return
-        val enabled=playing && foreground && immersive && prefs.getBoolean("musicMotion",false) && android.animation.ValueAnimator.areAnimatorsEnabled()
-        if(enabled && musicAnimator?.isRunning!=true){
+        val enabled=playing && foreground && immersive && micState==0 && prefs.getBoolean("musicMotion",false) && android.animation.ValueAnimator.areAnimatorsEnabled()
+        if(!enabled){stopMusicMotion();return}
+        if(!visualizerAttempted && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
+            visualizerAttempted=true
+            var effect:android.media.audiofx.Visualizer?=null
+            try{
+                val v=android.media.audiofx.Visualizer(0);effect=v
+                val range=android.media.audiofx.Visualizer.getCaptureSizeRange()
+                v.captureSize=256.coerceIn(range[0],range[1])
+                averageEnergy=0f;lastSpectrumAt=SystemClock.elapsedRealtime()
+                val result=v.setDataCaptureListener(object:android.media.audiofx.Visualizer.OnDataCaptureListener{
+                    override fun onWaveFormDataCapture(effect:android.media.audiofx.Visualizer?,wave:ByteArray?,rate:Int){}
+                    override fun onFftDataCapture(effect:android.media.audiofx.Visualizer?,fft:ByteArray?,rate:Int){
+                        val samples=fft ?: return
+                        if(samples.size<8)return
+                        // Compute only low-frequency energy; no audio is stored or transmitted.
+                        val end=minOf(24,samples.size-1)
+                        var energy=0.0;var bins=0
+                        var i=2
+                        while(i+1<=end){val re=samples[i].toInt();val im=samples[i+1].toInt();energy+=re*re+im*im;bins++;i+=2}
+                        val amplitude=kotlin.math.sqrt(energy/maxOf(bins,1)).toFloat()
+                        main.post{
+                            if(musicVisualizer!==v || !foreground || !immersive || micState!=0 || destroyed)return@post
+                            lastSpectrumAt=SystemClock.elapsedRealtime()
+                            averageEnergy=if(averageEnergy==0f)amplitude else averageEnergy*0.86f+amplitude*0.14f
+                            val pulse=if(amplitude<3f)0f else ((amplitude-averageEnergy*0.55f)/(averageEnergy+12f)).coerceIn(0f,1f)
+                            speakerArt.animate().translationY(-dp(4)*pulse).setDuration(90).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+                        }
+                    }
+                },minOf(12000,android.media.audiofx.Visualizer.getMaxCaptureRate()),false,true)
+                require(result==android.media.audiofx.Visualizer.SUCCESS)
+                musicVisualizer=v
+                require(v.setEnabled(true)==android.media.audiofx.Visualizer.SUCCESS)
+                musicAnimator?.cancel();musicAnimator=null
+            }catch(e:Exception){runCatching{effect?.release()};musicVisualizer=null;android.util.Log.i("BOOM","Audio spectrum not supported",e)}
+        }
+        if(musicVisualizer!=null){
+            if(SystemClock.elapsedRealtime()-lastSpectrumAt<4000L)return
+            runCatching{musicVisualizer?.release()};musicVisualizer=null
+        }
+        // Unsupported output capture falls back to the original gentle motion.
+        if(musicAnimator?.isRunning!=true){
             val target=speakerArt
             musicAnimator=android.animation.ValueAnimator.ofFloat(0f,1f).apply{
                 duration=1200;repeatCount=android.animation.ValueAnimator.INFINITE;repeatMode=android.animation.ValueAnimator.REVERSE
-                addUpdateListener{a->target.translationY=-dp(2)*(a.animatedValue as Float)}
+                addUpdateListener{anim->target.translationY=-dp(2)*(anim.animatedValue as Float)}
                 start()
             }
-        }else if(!enabled)stopMusicMotion()
+        }
     }
-    private var musicAnimator:android.animation.ValueAnimator?=null
-    private fun stopMusicMotion(){musicAnimator?.cancel();musicAnimator=null;if(::speakerArt.isInitialized)speakerArt.translationY=0f}
+    private fun stopMusicMotion(){
+        runCatching{musicVisualizer?.release()};musicVisualizer=null;visualizerAttempted=false
+        musicAnimator?.cancel();musicAnimator=null
+        if(::speakerArt.isInitialized){speakerArt.animate().cancel();speakerArt.translationY=0f}
+    }
 
     private var switchingDashboard=false
     private lateinit var dashboardContent:LinearLayout
@@ -1236,7 +1286,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.15  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.16  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1474,6 +1524,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
         if(code==44){refreshScheduleService();requestSchedulePermissions();return}
+        if(code==45){stopMusicMotion();updateMedia();return}
         if(code==43){
             val requested=micPermissionPending;micPermissionPending=false
             if(requested && results.firstOrNull()==PackageManager.PERMISSION_GRANTED){
@@ -1524,7 +1575,7 @@ class MainActivity : Activity() {
         if(micState!=0)stopMic()
         pendingWake=false;stopScan();prefs.edit().remove(linkKey()).remove(batteryLinkKey()).apply()
         closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;activePower=null;queuedPower=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;classic=null;soundRequest=null;volumeVerified=false;volume=null;lastNonzero=null
-        prefs.edit().remove("classicAddress").remove("bleAddress").apply();sync();note("Đã xóa lựa chọn.")
+        prefs.edit().remove("classicAddress").remove("bleAddress").apply();sync();refreshScheduleService();QuickControls.refresh(this);note("Đã xóa lựa chọn.")
     }
     private fun chooseClassic() {
         if(connectionBusy()){feedback("Loa đang xử lý, chưa thể đổi lựa chọn.");return}
@@ -1536,7 +1587,7 @@ class MainActivity : Activity() {
                 idleSince=0;lowBatteryWarned=false;paintSleep()
                 if(micState!=0)stopMic()
                 pendingWake=false;closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;volumeVerified=false;soundRequest=null;classic=device
-                prefs.edit().putString("classicAddress",device.address).remove("bleAddress").apply();volume=null;lastNonzero=null;sync();direct("Đọc âm lượng"){readVolume(it)}
+                prefs.edit().putString("classicAddress",device.address).remove("bleAddress").apply();volume=null;lastNonzero=null;sync();refreshScheduleService();QuickControls.refresh(this);direct("Đọc âm lượng"){readVolume(it)}
             }
         }}
         showChoices("Loa đã ghép đôi",if(list.isEmpty())"Chưa tìm thấy loa BOOM đã ghép đôi." else "Chọn đúng loa của bạn.",choices+Choice("Mở Bluetooth","Thêm loa mới"){startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))})
@@ -2103,7 +2154,10 @@ class MainActivity : Activity() {
         settingToggle(display,"Full màn hoàn toàn","hideSystemBars",false,"Ẩn thanh trạng thái và điều hướng"){applyFullscreen()}
         settingToggle(display,"% pin trong biểu tượng","batteryPercentInside",true){sync()}
         settingToggle(display,"Rung khi ấn","tapHaptic",true)
-        settingToggle(display,"Chuyển động khi phát nhạc","musicMotion",false,"Chuyển động nhẹ theo trạng thái phát; không thu âm"){updateMedia()}
+        settingToggle(display,"Chuyển động theo nhạc","musicMotion",false,"Theo tín hiệu âm thanh nếu được cấp quyền; không lưu âm thanh"){enabled->
+            if(enabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
+            else{stopMusicMotion();updateMedia()}
+        }
         settingToggle(display,"Nền ảnh cover","coverBackground",true,"Làm mờ ảnh bìa đang phát; tắt để dùng màu loa"){applyCoverBackdrop();updateTrackTint(mediaSnapshot.tint)}
         settingToggle(display,"Thu gọn khi chưa phát nhạc","compactEmptyMedia",true){paintMedia()}
         settingToggle(display,"Đổi vị trí micro và nguồn","swapMainButtons",false){render()}
@@ -2135,7 +2189,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.15",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.16",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}

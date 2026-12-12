@@ -23,7 +23,7 @@ internal object QuickControls{
     fun refresh(context:Context){
         val manager=AppWidgetManager.getInstance(context)
         for(id in manager.getAppWidgetIds(ComponentName(context,BoomWidget::class.java)))BoomWidget.update(context,manager,id)
-        TileService.requestListeningState(context,ComponentName(context,BoomTile::class.java))
+        runCatching{TileService.requestListeningState(context,ComponentName(context,BoomTile::class.java))}
     }
 }
 class BoomWidget:AppWidgetProvider(){

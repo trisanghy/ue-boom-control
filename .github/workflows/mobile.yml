@@ -93,18 +93,18 @@ jobs:
           set -eu
           mkdir -p ../../dist/android
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$signer" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out ../../dist/android/BOOM-Control-0.4.15.apk app/build/outputs/apk/debug/app-debug.apk
-          "$signer" verify --verbose --print-certs ../../dist/android/BOOM-Control-0.4.15.apk | tee ../../dist/android/SIGNING.txt
+          "$signer" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out ../../dist/android/BOOM-Control-0.4.16.apk app/build/outputs/apk/debug/app-debug.apk
+          "$signer" verify --verbose --print-certs ../../dist/android/BOOM-Control-0.4.16.apk | tee ../../dist/android/SIGNING.txt
           actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' ../../dist/android/SIGNING.txt | head -n 1 | tr -d '\r: ' | tr 'A-F' 'a-f')
           expected=$(tr -d '\r: \n' < "$RUNNER_TEMP/boom-cert.sha256" | tr 'A-F' 'a-f')
           echo "APK signer digest: $actual; expected: $expected"
           test -n "$actual" && test "$actual" = "$expected"
-          cp ../../dist/android/BOOM-Control-0.4.15.apk app/build/outputs/apk/debug/app-debug.apk
+          cp ../../dist/android/BOOM-Control-0.4.16.apk app/build/outputs/apk/debug/app-debug.apk
           cd ../../dist/android
           sha256sum *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: BOOM-Control-Android-0.4.15
+          name: BOOM-Control-Android-0.4.16
           path: dist/android/
           if-no-files-found: error
       - name: Publish verified Android update
