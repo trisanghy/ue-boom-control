@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 out=dist/screenshots/android
 mkdir -p "$out"
+trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "Capture failed (line $LINENO, status $rc)" >&2; adb exec-out screencap -p > "$out/failure-screen.png" || true; adb logcat -d -t 1000 > "$out/failure-logcat.txt" || true; fi' EXIT
 pkg=com.trisanghy.ueboomcontrol
 adb wait-for-device
 adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
@@ -100,7 +101,13 @@ adb shell input tap "$x" "$y"
 sleep 2
 dump_app_ui "$out/settings.xml"
 grep -F 'Cài đặt' "$out/settings.xml" >/dev/null
-grep -F 'Giao diện loa' "$out/settings.xml" >/dev/null
+python3 - "$out/settings.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+nodes=list(ET.parse(sys.argv[1]).iter("node"))
+assert any(n.get("text","").strip().casefold()=="giao diện loa" for n in nodes), "Missing appearance settings section"
+assert any(n.get("content-desc")=="Đổi giao diện loa" for n in nodes), "Missing appearance selector"
+assert any(n.get("content-desc")=="Kích thước hình loa" for n in nodes), "Missing size selector"
+PY
 capture 04-settings
 dump_app_ui "$out/ui.xml"
 read -r x y < <(python3 - "$out/ui.xml" <<'PY'
@@ -116,5 +123,28 @@ PY
 adb shell input tap "$x" "$y"
 sleep 2
 capture 05-appearance
-rm "$out/ui.xml" "$out/settings.xml" "$out/foreground.xml"
+grep -F '20 giao diện loa' "$out/foreground.xml" >/dev/null
+adb shell input keyevent 4
+sleep 1
+dump_app_ui "$out/size-settings.xml"
+read -r x y < <(python3 - "$out/size-settings.xml" <<'PY'
+import re,sys,xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if node.get("content-desc")=="Kích thước hình loa":
+        a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds")))
+        print((a+c)//2,(b+d)//2)
+        break
+else: raise SystemExit("Size selector missing")
+PY
+)
+adb shell input tap "$x" "$y"
+sleep 2
+capture 06-size-popup
+python3 - "$out/foreground.xml" <<'PY'
+import sys,xml.etree.ElementTree as ET
+texts=[n.get("text","") for n in ET.parse(sys.argv[1]).iter("node")]
+assert "Kích thước hình loa" in texts, "Size popup missing"
+assert any("125%" in t for t in texts), "Size option missing"
+PY
+rm "$out/ui.xml" "$out/settings.xml" "$out/foreground.xml" "$out/size-settings.xml"
 printf 'Source: %s\nActual Android emulator; no physical speaker connected.\n' "$(git rev-parse HEAD)" > "$out/BUILD.txt"
