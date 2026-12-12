@@ -465,7 +465,7 @@ class MainActivity : Activity() {
     override fun onResume(){super.onResume();foreground=true;applyFullscreen();if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn()}
     override fun onPause(){foreground=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private var legacyScroll:ScrollView?=null
-    private fun render(){micButton=null;micStateLabel=null;if(immersive)renderExpanded() else {if(micState!=0)stopMic();renderLegacy()};applyFullscreen();requestOriginalArtwork()}
+    private fun render(){micButton=null;micStateLabel=null;if(immersive)renderExpanded() else {if(micState!=0)stopMic();renderLegacy()};applyFullscreen();updateDialogBlur();requestOriginalArtwork()}
     private fun renderLegacy() {
         window.statusBarColor=base
         stopHolds();holdStops.clear();soundButtons.clear()
@@ -561,7 +561,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"},6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.3.12  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.3.13  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         setContentView(backdropRoot); sync()
     }
 
@@ -784,17 +784,56 @@ class MainActivity : Activity() {
             else note("Cần quyền thiết bị lân cận để kết nối loa.")
         }
     }
+    private data class Choice(val title:String,val subtitle:String="",val selected:Boolean=false,val enabled:Boolean=true,val action:()->Unit)
+    private fun choiceRow(choice:Choice):LinearLayout=column().apply{
+        setPadding(dp(14),dp(12),dp(14),dp(12));minimumHeight=dp(54)
+        background=GradientDrawable().apply{cornerRadius=dp(14).toFloat();setColor(if(choice.selected)translucent(accent,0.16f) else 0x15ffffff);setStroke(dp(1),if(choice.selected)translucent(accent,0.65f) else 0x12ffffff)}
+        addBlock(label((if(choice.selected)"✓  " else "")+choice.title,15f,if(choice.selected)accent else Color.WHITE,true),0)
+        if(choice.subtitle.isNotEmpty())addBlock(label(choice.subtitle,12f,0xffb6c7ca.toInt()),4)
+        isEnabled=choice.enabled;alpha=if(choice.enabled)1f else 0.45f
+        setOnClickListener{tapHaptic(this);choice.action()};installPressFeedback(this)
+    }
+    private fun showChoices(heading:String,description:String="",choices:List<Choice>){
+        val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
+        val scroll=ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(box)}
+        val dialog=AlertDialog.Builder(this).setTitle(heading).setView(scroll).setNegativeButton("Đóng",null).create()
+        if(description.isNotEmpty())box.addBlock(label(description,12f,0xffb6c7ca.toInt()),0)
+        for(choice in choices)box.addBlock(choiceRow(choice.copy(action={dialog.dismiss();choice.action()})),8)
+        showThemedDialog(dialog)
+    }
+    private fun connectionBusy()=busy || gattBusy || activePower!=null || queuedPower!=null || waitingForWake() || liveVolume
     private fun choose() = withPermission {
-        AlertDialog.Builder(this).setTitle("Chọn kết nối").setItems(arrayOf("Classic — âm lượng trực tiếp","BLE — nguồn và pin","Mở Cài đặt Bluetooth","Ngắt và xóa lựa chọn")) { _,which ->
-            when(which){0->chooseClassic();1->scan();2->startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS));3->{pendingWake=false;prefs.edit().remove(linkKey()).remove(batteryLinkKey()).apply();closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;activePower=null;queuedPower=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null; classic=null;soundRequest=null;volumeVerified=false; volume=null; lastNonzero=null;prefs.edit().remove("classicAddress").remove("bleAddress").apply(); sync(); note("Đã xóa lựa chọn.")}}
-        }.show()
+        showChoices("Kết nối loa",classic?.name?.let{"Loa đang chọn: $it"} ?: "Chọn loa đã ghép đôi để bắt đầu.",listOf(
+            Choice("Chọn loa đã ghép đôi","Điều khiển âm lượng và liên kết loa",classic!=null,!connectionBusy()){chooseClassic()},
+            Choice("Tìm loa BLE","Kết nối nguồn và pin",linkedBle()!=null,!connectionBusy()){scan()},
+            Choice("Mở Bluetooth","Ghép đôi hoặc kết nối âm thanh"){startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))},
+            Choice("Xóa loa đã lưu","Chỉ xóa lựa chọn trong ứng dụng",false,!connectionBusy() && classic!=null){confirmForget()}
+        ))
+    }
+    private fun confirmForget(){
+        showChoices("Xóa loa đã lưu?","Bạn có thể chọn lại loa bất kỳ lúc nào.",listOf(
+            Choice("Xóa lựa chọn","Không hủy ghép đôi Bluetooth"){if(!connectionBusy())forgetSelection()}
+        ))
+    }
+    private fun forgetSelection(){
+        if(micState!=0)stopMic()
+        pendingWake=false;stopScan();prefs.edit().remove(linkKey()).remove(batteryLinkKey()).apply()
+        closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;activePower=null;queuedPower=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;classic=null;soundRequest=null;volumeVerified=false;volume=null;lastNonzero=null
+        prefs.edit().remove("classicAddress").remove("bleAddress").apply();sync();note("Đã xóa lựa chọn.")
     }
     private fun chooseClassic() {
-        val list=adapter.bondedDevices.filter { it.name?.contains("boom",true)==true }.sortedBy { it.name }
-        if(list.isEmpty()){ note("Chưa có loa BOOM đã ghép đôi."); startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); return }
-        AlertDialog.Builder(this).setTitle("Loa đã ghép đôi").setItems(list.map { (it.name ?: "BOOM")+" · "+it.address.takeLast(5) }.toTypedArray()) { _,i ->
-            pendingWake=false;closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;volumeVerified=false;soundRequest=null; classic=list[i]; prefs.edit().putString("classicAddress",list[i].address).remove("bleAddress").apply(); volume=null; lastNonzero=null; sync(); direct("Đọc âm lượng"){ s->readVolume(s) }
-        }.show()
+        if(connectionBusy()){feedback("Loa đang xử lý, chưa thể đổi lựa chọn.");return}
+        val list=runCatching{adapter.bondedDevices.filter{d->d.name?.let{it.contains("boom",true)||it.contains("ultimate ears",true)}==true || d==classic}.sortedWith(compareByDescending<BluetoothDevice>{it==classic}.thenBy{it.name ?: ""})}.getOrDefault(emptyList())
+        val choices=list.map{device->Choice(device.name ?: "BOOM",if(device==classic)"Đang chọn · "+device.address.takeLast(5) else "Đã ghép đôi · "+device.address.takeLast(5),device==classic){
+            if(connectionBusy()){feedback("Loa đang xử lý, chưa thể đổi lựa chọn.")}
+            else if(device==classic){feedback("Loa này đã được chọn.");if(volume==null)direct("Đọc âm lượng"){readVolume(it)}}
+            else{
+                if(micState!=0)stopMic()
+                pendingWake=false;closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;volumeVerified=false;soundRequest=null;classic=device
+                prefs.edit().putString("classicAddress",device.address).remove("bleAddress").apply();volume=null;lastNonzero=null;sync();direct("Đọc âm lượng"){readVolume(it)}
+            }
+        }}
+        showChoices("Loa đã ghép đôi",if(list.isEmpty())"Chưa tìm thấy loa BOOM đã ghép đôi." else "Chọn đúng loa của bạn.",choices+Choice("Mở Bluetooth","Thêm loa mới"){startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))})
     }
     private fun direct(action:String, completion:((Int?)->Unit)?=null, task:(BluetoothSocket)->Int?) {
         val device=classic ?: run{feedback("Chọn loa trước khi thực hiện.");completion?.invoke(null);return}
@@ -1065,38 +1104,68 @@ class MainActivity : Activity() {
     }
     private fun stopScan() { val cb=scanCallback;scanCallback=null;if(cb!=null)runCatching{scanner?.stopScan(cb)};scanner=null }
     private fun scan(wake:Boolean=false, forBattery:Boolean=false) {
-        if(busy || gattBusy)return
+        if(connectionBusy()){feedback("Loa đang xử lý Bluetooth.");return}
         stopScan()
         val selected=classic
         if(selected==null){note("Chọn loa Classic đã ghép đôi trước khi liên kết BLE.");chooseClassic();return}
         val task=if(wake)BleTask.WAKE else if(forBattery)BleTask.BATTERY else BleTask.VERIFY
         val found=linkedMapOf<String,BleCandidate>()
         val rows=mutableListOf<BleCandidate>()
-        val items=ArrayAdapter<String>(this,android.R.layout.simple_list_item_1)
-        val dialog=AlertDialog.Builder(this).setTitle("Đang tìm loa BLE…").setAdapter(items){ _,i ->
-            val hit=rows.getOrNull(i) ?: return@setAdapter
-            if(!hit.connectable){note("Thiết bị không quảng bá khả năng kết nối.");return@setAdapter}
-            AlertDialog.Builder(this).setTitle("Xác minh loa BLE").setMessage("Chỉ chọn đúng loa của bạn. App kiểm tra GATT nguồn UE trước khi lưu hoặc gửi lệnh.")
-                .setPositiveButton("Kết nối"){ _,_->connectBle(hit.device,task,identityConfirmed=hit.strong)}.setNegativeButton("Hủy",null).show()
-        }.setNegativeButton("Đóng",null).create()
-        fun refreshRows(){
-            rows.clear();rows.addAll(found.values.sortedWith(compareByDescending<BleCandidate>{it.strong}.thenByDescending{it.hints.isNotEmpty()}.thenByDescending{it.rssi ?: -127}))
-            items.clear()
-            items.addAll(rows.map{c-> (c.name.ifEmpty{"BLE không tên"})+" · "+c.device.address.takeLast(5)+(if(c.strong)" · Khớp loa" else "")+(if(c.hints.isNotEmpty())" · "+c.hints else "")+(c.rssi?.let{" · ${it} dBm"} ?: "")+(if(!c.connectable)" · Không kết nối" else "")})
+        var showAll=false
+        val box=column().apply{setPadding(dp(16),dp(6),dp(16),dp(12))}
+        val scanStatus=label("Đang tìm loa của bạn…",12f,0xffb6c7ca.toInt())
+        val toggle=Switch(this).apply{text="Hiện thiết bị BLE khác";textSize=13f}
+        val listView=ListView(this).apply{divider=null;dividerHeight=dp(6);isVerticalScrollBarEnabled=false;setPadding(0,dp(4),0,dp(4))}
+        box.addBlock(scanStatus,0);box.addBlock(toggle,4)
+        box.addView(listView,LinearLayout.LayoutParams(-1,dp(340)))
+        val dialog=AlertDialog.Builder(this).setTitle("Tìm loa BLE").setView(box).setNegativeButton("Đóng",null).create()
+        fun isLikely(c:BleCandidate)=c.strong || c.name.contains("boom",true) || c.name.contains("ultimate ears",true) || c.hints.contains("Logitech") || c.hints.contains("61FE") || c.hints.contains("FE9F")
+        val items=object:BaseAdapter(){
+            override fun getCount()=rows.size
+            override fun getItem(position:Int)=rows[position]
+            override fun getItemId(position:Int)=rows[position].device.address.hashCode().toLong()
+            override fun hasStableIds()=true
+            override fun isEnabled(position:Int)=rows[position].connectable
+            override fun getView(position:Int,convertView:View?,parent:ViewGroup):View{
+                val hit=getItem(position)
+                val heading=hit.name.trim().ifEmpty{if(hit.strong)selected.name ?: "Loa đã lưu" else "Thiết bị không tên"}
+                val subtitle=listOfNotNull(if(hit.strong)"Khớp loa" else null,if(hit.hints.contains("Đã lưu"))"Đã lưu" else null,hit.device.address.takeLast(5),hit.rssi?.let{"$it dBm"},if(!hit.connectable)"Không kết nối" else null).joinToString(" · ")
+                return choiceRow(Choice(heading,subtitle,hit.strong,hit.connectable){}).apply{
+                    isClickable=false;isFocusable=false;setOnTouchListener(null);setOnClickListener(null)
+                }
+            }
         }
+        listView.adapter=items
+        listView.setOnItemClickListener{_,_,position,_->
+            val hit=rows.getOrNull(position) ?: return@setOnItemClickListener
+            if(!hit.connectable)return@setOnItemClickListener
+            dialog.dismiss()
+            if(hit.strong)connectBle(hit.device,task,identityConfirmed=true)
+            else showChoices("Xác minh loa BLE","Chỉ chọn đúng loa của bạn. Ứng dụng kiểm tra dịch vụ nguồn UE trước khi lưu.",listOf(Choice("Xác minh "+hit.name.ifBlank{"thiết bị"},"Kiểm tra GATT nguồn UE"){connectBle(hit.device,task,identityConfirmed=false)}))
+        }
+        var scanningNow=true
+        fun refreshRows(){
+            val first=listView.firstVisiblePosition;val firstId=rows.getOrNull(first)?.device?.address;val offset=listView.getChildAt(0)?.top ?: 0
+            rows.clear();rows.addAll(found.values.filter{showAll || (it.connectable && isLikely(it))}.sortedWith(compareByDescending<BleCandidate>{it.strong}.thenByDescending{it.hints.contains("Đã lưu")}.thenByDescending{it.connectable}.thenByDescending{it.rssi ?: -127}))
+            items.notifyDataSetChanged()
+            if(firstId!=null && first>0){val next=rows.indexOfFirst{it.device.address==firstId};if(next>=0)listView.setSelectionFromTop(next,offset)}
+            scanStatus.text=(if(scanningNow)"Đang tìm" else "Đã quét")+" · "+rows.size+" thiết bị"+if(rows.isEmpty())" · Thử bật loa bằng nút vật lý" else ""
+        }
+        toggle.setOnCheckedChangeListener{_,checked->showAll=checked;refreshRows()}
         var lastRefresh=0L
+        val refreshTask=Runnable{if(scanDialog===dialog){lastRefresh=SystemClock.elapsedRealtime();refreshRows()}}
         fun add(c:BleCandidate){
             val old=found[c.device.address]
-            found[c.device.address]=if(old==null)c else c.copy(name=c.name.ifEmpty{old.name},hints=c.hints.ifEmpty{old.hints},strong=c.strong || old.strong,rssi=c.rssi ?: old.rssi)
+            found[c.device.address]=if(old==null)c else c.copy(name=c.name.trim().ifEmpty{old.name},hints=listOf(old.hints,c.hints).filter{it.isNotEmpty()}.distinct().joinToString("/"),strong=c.strong || old.strong,rssi=c.rssi ?: old.rssi)
             val now=SystemClock.elapsedRealtime()
-            if(old==null || now-lastRefresh>=700){lastRefresh=now;refreshRows()}
+            if(now-lastRefresh>=700){main.removeCallbacks(refreshTask);lastRefresh=now;refreshRows()}else if(scanDialog===dialog){main.removeCallbacks(refreshTask);main.postDelayed(refreshTask,700-(now-lastRefresh))}
         }
         (if(forBattery)batteryLinkedBle() else linkedBle())?.let {add(BleCandidate(it,it.name ?: "Loa đã xác minh","Đã lưu",null,true,true))}
         runCatching {getSystemService(BluetoothManager::class.java).getConnectedDevices(BluetoothProfile.GATT).forEach{d->
             val exact=d.address==selected?.address || (!d.name.isNullOrBlank() && d.name.equals(selected?.name,true))
             add(BleCandidate(d,d.name ?: "","GATT đang kết nối",null,exact,true))
         }}
-        scanDialog=dialog;dialog.setOnDismissListener{stopScan();scanDialog=null};dialog.show()
+        scanDialog=dialog;showThemedDialog(dialog){main.removeCallbacks(refreshTask);stopScan();if(scanDialog===dialog)scanDialog=null};refreshRows()
         val sc=adapter.bluetoothLeScanner
         if(sc==null){dialog.dismiss();note("BLE chưa sẵn sàng.");return}
         scanner=sc
@@ -1117,19 +1186,19 @@ class MainActivity : Activity() {
                 if(!found.containsKey(d.address))bleTrace("Scan ${d.address.takeLast(5)} $n $hints RSSI=${result.rssi} connectable=${result.isConnectable}")
                 add(BleCandidate(d,n,hints,result.rssi,strong,result.isConnectable))
             }}
-            override fun onScanFailed(code:Int){main.post{if(scanCallback===this){stopScan();dialog.setTitle("Quét thất bại ($code)");bleTrace("Scan error $code")}}}
+            override fun onScanFailed(code:Int){main.post{if(scanCallback===this){stopScan();scanningNow=false;refreshRows();scanStatus.text="Quét thất bại ($code)";bleTrace("Scan error $code")}}}
         }
         scanCallback=cb
         try{sc.startScan(null,ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).setReportDelay(0).build(),cb)}
-        catch(e:Exception){stopScan();dialog.setTitle("Không thể quét BLE");bleTrace("Scan exception ${e.message}")}
+        catch(e:Exception){stopScan();scanningNow=false;refreshRows();scanStatus.text="Không thể quét BLE";bleTrace("Scan exception ${e.message}")}
         main.postDelayed({
             if(scanCallback!==cb)return@postDelayed
             val matches=found.values.filter{it.strong && it.connectable}
-            refreshRows();stopScan()
+            scanningNow=false;refreshRows();stopScan()
             if((wake || forBattery) && selected!=null && classic==selected && matches.size==1){
                 dialog.dismiss();connectBle(matches.single().device,task,identityConfirmed=true)
             }else{
-                dialog.setTitle("Chọn loa BLE · ${found.size} thiết bị")
+                dialog.setTitle("Chọn loa BLE")
                 note(if(matches.size>1)"Có nhiều BLE khớp; cần chọn đúng loa." else "Quét xong. Nếu không thấy loa, bật Bluetooth Standby hoặc tắt/bật loa bằng nút vật lý rồi quét lại.")
             }
         },60000)
@@ -1219,7 +1288,7 @@ class MainActivity : Activity() {
     private fun powerDialog(){
         if(!powerReady())return
         if(classic==null){choose();return}
-        AlertDialog.Builder(this).setTitle("Nguồn loa").setItems(arrayOf("Gửi lệnh bật loa","Gửi lệnh tắt loa")){_,i->requestPower(i==0)}.show()
+        showChoices("Nguồn loa",choices=listOf(Choice("Bật loa"){requestPower(true)},Choice("Tắt loa"){requestPower(false)}))
     }
     private fun validHost(value:String?):String? {
         val v=value?.trim()?.uppercase() ?: return null
@@ -1247,7 +1316,7 @@ class MainActivity : Activity() {
         box.addBlock(actions,4)
         box.addBlock(label("Không dùng MAC của loa hoặc Wi-Fi. Nếu dùng MAC máy tính đã ghép đôi, loa có thể kết nối lại máy đó.",12f,0xffb6c7ca.toInt()))
         val dialog=AlertDialog.Builder(this).setTitle("Thiết lập bật loa một lần").setView(box).setNegativeButton("Hủy",null).setPositiveButton("Lưu và bật",null).create()
-        dialog.setOnDismissListener{hostDialogOpen=false};dialog.show()
+        showThemedDialog(dialog){hostDialogOpen=false}
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
             val value=validHost(input.text.toString())
             if(value==null){input.error="Cần MAC Bluetooth host hợp lệ";return@setOnClickListener}
@@ -1281,6 +1350,7 @@ class MainActivity : Activity() {
         val box=column().apply{setPadding(dp(20),dp(10),dp(20),0)}
         val scroll=ScrollView(this).apply{addView(box);isVerticalScrollBarEnabled=false}
         box.addBlock(button("Chọn loa"){choose()},0)
+        box.addBlock(label("Loa: "+(classic?.name ?: "Chưa chọn"),12f,0xffb6c7ca.toInt()),4)
         box.addBlock(label("Giao diện loa",16f,bold=true),0)
         box.addBlock(button("20 mẫu • "+finish.name){appearance()}.apply{contentDescription="Đổi giao diện loa"})
         box.addBlock(label("Ảnh gốc: "+originalArtwork.description(finish.id),12f,0xffb6c7ca.toInt()),2)
@@ -1295,16 +1365,20 @@ class MainActivity : Activity() {
         box.addBlock(Switch(this).apply{text="Rung khi ấn";isChecked=prefs.getBoolean("tapHaptic",true);setOnCheckedChangeListener{v,checked->prefs.edit().putBoolean("tapHaptic",checked).apply();if(checked)tapHaptic(v)}})
         box.addBlock(Switch(this).apply{text="Tự cập nhật pin BLE";isChecked=prefs.getBoolean("autoBattery",true);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("autoBattery",checked).apply()}})
         box.addBlock(Switch(this).apply{text="Gửi âm lượng trong lúc kéo";isChecked=prefs.getBoolean("liveSlider",true);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("liveSlider",checked).apply()}})
-        box.addBlock(button("Chẩn đoán BLE"){AlertDialog.Builder(this).setTitle("Nhật ký BLE").setMessage(bleLog.joinToString("\n").ifEmpty{"Chưa có dữ liệu"}).setPositiveButton("Sao chép"){_,_->getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("BLE",bleLog.joinToString("\n")))}.setNegativeButton("Đóng",null).show()})
-        box.addBlock(Switch(this).apply{text="Dùng MAC host thủ công (dự phòng)";isChecked=prefs.getBoolean("manualPowerHost",false);setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("manualPowerHost",checked).apply()}})
-        box.addBlock(label("MAC Bluetooth thiết bị chủ (không cần ở chế độ tự động)",14f))
+        box.addBlock(button("Chẩn đoán BLE"){showThemedDialog(AlertDialog.Builder(this).setTitle("Nhật ký BLE").setMessage(bleLog.joinToString("\n").ifEmpty{"Chưa có dữ liệu"}).setPositiveButton("Sao chép"){_,_->getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("BLE",bleLog.joinToString("\n")))}.setNegativeButton("Đóng",null).create())})
+        val advanced=column()
+        val manual=prefs.getBoolean("manualPowerHost",false)
+        box.addBlock(Switch(this).apply{text="Thiết lập MAC thủ công (nâng cao)";isChecked=manual;setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("manualPowerHost",checked).apply();advanced.visibility=if(checked)View.VISIBLE else View.GONE}})
+        advanced.visibility=if(manual)View.VISIBLE else View.GONE
+        advanced.addBlock(label("MAC Bluetooth thiết bị chủ",14f))
         val host=EditText(this).apply{setSingleLine();hint="AA:BB:CC:DD:EE:FF";setText(hostAddress() ?: "")}
-        box.addBlock(host,4)
+        advanced.addBlock(host,4)
         val hostActions=row();hostActions.addWeight(button("Tự điền"){withPermission{val value=hostAddress();if(value!=null){host.setText(value);feedback("Đã điền địa chỉ Bluetooth")}else feedback("Android không cho đọc MAC; hãy sao chép từ thông tin thiết bị.")}})
         hostActions.addWeight(button("Dán"){val clip=getSystemService(android.content.ClipboardManager::class.java).primaryClip;val value=validHost(clip?.getItemAt(0)?.coerceToText(this)?.toString());if(value!=null)host.setText(value)else feedback("Clipboard chưa có MAC Bluetooth hợp lệ")},6)
-        box.addBlock(hostActions,4)
-        box.addBlock(button("Mở thông tin điện thoại"){startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))},4)
-        box.addBlock(label("Tự lấy khi hệ thống cho phép; nếu bị chặn chỉ cần dán một lần. Không dùng MAC của loa hoặc Wi-Fi.",12f,0xffb6c7ca.toInt()))
+        advanced.addBlock(hostActions,4)
+        advanced.addBlock(button("Mở thông tin điện thoại"){startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))},4)
+        advanced.addBlock(label("Không dùng MAC của loa hoặc Wi-Fi.",12f,0xffb6c7ca.toInt()))
+        box.addBlock(advanced,0)
         box.addBlock(button("Đồng bộ âm lượng"){direct("Đọc âm lượng"){readVolume(it)}})
         box.addBlock(button("Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)})
         val sound=row();sound.addWeight(button("Bật âm báo"){speakerCommand("Bật âm báo",Protocol.soundSetting(true),Protocol.testSound,true)});sound.addWeight(button("Tắt âm báo"){speakerCommand("Tắt âm báo",Protocol.soundSetting(false),setting=false)},6);box.addBlock(sound)
@@ -1316,16 +1390,20 @@ class MainActivity : Activity() {
         val dialog=AlertDialog.Builder(this).setTitle("Cài đặt").setView(scroll).setPositiveButton("Lưu"){_,_->val value=validHost(host.text.toString());if(value!=null)prefs.edit().putString("host",value).apply() else if(host.text.isBlank())prefs.edit().remove("host").apply() else feedback("MAC không hợp lệ; chưa lưu")}.setNegativeButton("Đóng",null).create()
         showThemedDialog(dialog)
     }
-    private fun showThemedDialog(dialog:AlertDialog){
-        val root=backdropRoot
-        if(Build.VERSION.SDK_INT>=31)root.setRenderEffect(RenderEffect.createBlurEffect(dp(18).toFloat(),dp(18).toFloat(),Shader.TileMode.CLAMP))
-        dialog.setOnDismissListener{if(Build.VERSION.SDK_INT>=31)root.setRenderEffect(null)}
+    private val themedDialogs=mutableSetOf<AlertDialog>()
+    private fun updateDialogBlur(){
+        if(Build.VERSION.SDK_INT>=31 && ::backdropRoot.isInitialized)backdropRoot.setRenderEffect(if(themedDialogs.isEmpty())null else RenderEffect.createBlurEffect(dp(18).toFloat(),dp(18).toFloat(),Shader.TileMode.CLAMP))
+    }
+    private fun showThemedDialog(dialog:AlertDialog,onDismiss:()->Unit={}){
+        if(destroyed)return
+        themedDialogs.add(dialog);updateDialogBlur()
+        dialog.setOnDismissListener{themedDialogs.remove(dialog);updateDialogBlur();onDismiss()}
         dialog.show()
         val w=dialog.window ?: return
         w.setGravity(Gravity.CENTER)
-        w.setLayout((resources.displayMetrics.widthPixels*0.92f).toInt(),-2)
+        w.setLayout(minOf((resources.displayMetrics.widthPixels*0.92f).toInt(),dp(480)),-2)
         w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        w.setDimAmount(0.38f)
+        w.setDimAmount(0.30f)
         val shape=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(mix(themeFabric,0xff142027.toInt(),0.58f),mix(themeCap,0xff12171d.toInt(),0.72f))).apply{cornerRadius=dp(24).toFloat();setStroke(dp(1),translucent(accent,0.55f))}
         val art=android.graphics.drawable.BitmapDrawable(resources,backdropBitmap).apply{gravity=Gravity.FILL;alpha=105}
         val clipped=android.graphics.drawable.LayerDrawable(arrayOf(shape,art,GradientDrawable().apply{setColor(0x66000000);cornerRadius=dp(24).toFloat()}))
@@ -1333,9 +1411,10 @@ class MainActivity : Activity() {
         w.decorView.clipToOutline=true
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(accent)
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
     }
     override fun onDestroy(){
-        destroyed=true;micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);contentResolver.unregisterContentObserver(audioObserver);stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
+        destroyed=true;themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);contentResolver.unregisterContentObserver(audioObserver);stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
     }
     private fun appearance(){
         val scroll=ScrollView(this)
