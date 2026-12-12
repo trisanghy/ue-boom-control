@@ -17,4 +17,11 @@ class VolumeRecoveryPolicyTest {
         assertTrue(VolumeRecoveryPolicy.shouldProbe(10,true))
         assertEquals(30000L,VolumeRecoveryPolicy.delay(10))
     }
+    @Test fun recoveryAlternatesOnlyKnownSocketModes(){
+        assertFalse(VolumeRecoveryPolicy.compatibilityMode(false,0,0))
+        assertTrue(VolumeRecoveryPolicy.compatibilityMode(false,1,0))
+        assertFalse(VolumeRecoveryPolicy.compatibilityMode(false,2,0))
+        assertTrue(VolumeRecoveryPolicy.compatibilityMode(true,0,0))
+        assertFalse(VolumeRecoveryPolicy.compatibilityMode(true,0,1))
+    }
 }
