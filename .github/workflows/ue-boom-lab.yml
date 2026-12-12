@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: boom-lab-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   android:
     runs-on: ubuntu-24.04
@@ -23,6 +26,51 @@ jobs:
           python3 -m venv /tmp/boom-lab-art
           /tmp/boom-lab-art/bin/pip install Pillow==11.3.0
           /tmp/boom-lab-art/bin/python mobile/prepare-artwork.py
+      - name: Restore LAB disposable signing key
+        id: lab-key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/boom-lab-test-v1.keystore
+          key: boom-lab-test-signing-v1
+      - name: Configure fixed LAB signing identity
+        env:
+          BOOM_LAB_KEYSTORE_BASE64: ${{ secrets.BOOM_LAB_KEYSTORE_BASE64 }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -p "$HOME/.android"
+          key="$HOME/.android/boom-lab-test-v1.keystore"
+          if [ -n "$BOOM_LAB_KEYSTORE_BASE64" ]; then
+            printf '%s' "$BOOM_LAB_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/lab-secret.keystore"
+            if [ -s "$key" ]; then
+              keytool -exportcert -keystore "$key" -storepass android -alias androiddebugkey > "$RUNNER_TEMP/lab-cache.der"
+              keytool -exportcert -keystore "$RUNNER_TEMP/lab-secret.keystore" -storepass android -alias androiddebugkey > "$RUNNER_TEMP/lab-secret.der"
+              cmp "$RUNNER_TEMP/lab-cache.der" "$RUNNER_TEMP/lab-secret.der" || { echo "::error::LAB secret does not match existing signing identity"; exit 1; }
+            fi
+            cp "$RUNNER_TEMP/lab-secret.keystore" "$HOME/.android/debug.keystore"
+          elif [ -s "$key" ]; then
+            cp "$key" "$HOME/.android/debug.keystore"
+          elif grep -q 'versionName = "0.4.35-lab.4"' mobile/android/app/build.gradle.kts && [ ! -s mobile/android/lab-signer.sha256 ]; then
+            echo "::warning::One-time LAB signing bootstrap. Earlier ephemeral lab builds cannot be upgraded in place."
+            keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=BOOM LAB Test,O=BOOM Control,C=US" -storetype JKS
+            cp "$key" "$HOME/.android/debug.keystore"
+          else
+            echo "::error::Original LAB signing key missing. Restore the original key or matching repository secret. Never generate a replacement automatically."
+            exit 1
+          fi
+          keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/lab-cert.sha256"
+          if [ -s mobile/android/lab-signer.sha256 ]; then
+            cmp mobile/android/lab-signer.sha256 "$RUNNER_TEMP/lab-cert.sha256" || { echo "::error::LAB signer fingerprint mismatch"; exit 1; }
+          fi
+          echo "LAB certificate SHA256: $(cat "$RUNNER_TEMP/lab-cert.sha256")"
+      - name: Save LAB disposable test key
+        if: steps.lab-key.outputs.cache-hit != 'true' && env.BOOM_LAB_KEYSTORE_BASE64 == ''
+        uses: actions/cache/save@v4
+        env:
+          BOOM_LAB_KEYSTORE_BASE64: ${{ secrets.BOOM_LAB_KEYSTORE_BASE64 }}
+        with:
+          path: ~/.android/boom-lab-test-v1.keystore
+          key: boom-lab-test-signing-v1
       - name: Test and build separate lab APK
         working-directory: mobile/android
         run: |
@@ -32,10 +80,20 @@ jobs:
           export ANDROID_HOME="$SDK"
           "$MANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
           gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+          mkdir -p ../../dist/lab
+          signer="$SDK/build-tools/35.0.0/apksigner"
+          apk="../../dist/lab/BOOM-Control-0.4.35-lab.4.apk"
+          "$signer" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk" app/build/outputs/apk/debug/app-debug.apk
+          "$signer" verify --verbose --print-certs "$apk" | tee ../../dist/lab/SIGNING.txt
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' ../../dist/lab/SIGNING.txt | head -n 1 | tr -d '\r: ' | tr 'A-F' 'a-f')
+          expected=$(cat "$RUNNER_TEMP/lab-cert.sha256")
+          test -n "$actual" && test "$actual" = "$expected"
+          cp "$RUNNER_TEMP/lab-cert.sha256" ../../dist/lab/CERTIFICATE-SHA256.txt
+          (cd ../../dist/lab && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: BOOM-Control-LAB-Android
-          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          path: dist/lab/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
