@@ -6,6 +6,16 @@ internal data class BatteryEstimate(val remainingHours:Double?,val chargeHours:D
 
 internal object BatteryAnalytics{
     const val MAX_GAP=15*60000L
+    // Visualization only: 0 = gap, 1 = observed close segment, 2 = short uncertain gap.
+    // Never use this interpolation to estimate charge sessions or runtime.
+    fun graphLink(a:BatterySample,b:BatterySample):Int{
+        val elapsed=b.at-a.at
+        if(elapsed !in 1..60*60000L || a.percent !in 0..100 || b.percent !in 0..100)return 0
+        val delta=b.percent-a.percent
+        val hours=elapsed/3600000.0
+        if(delta>100*hours+3 || -delta>15*hours+3)return 0
+        return if(elapsed<=MAX_GAP)1 else 2
+    }
     private const val HOUR=3600000.0
     private const val WEEK=7*24*3600000L
     private fun contiguous(a:BatterySample,b:BatterySample)=b.at>a.at && b.at-a.at<=MAX_GAP

@@ -422,7 +422,7 @@ class MainActivity : Activity() {
                 val graph=BatteryGraph(this,data.filter{it.at>=from},from,now,accent)
                 graph.contentDescription="Biểu đồ phần trăm pin theo thời gian"
                 body.addView(graph,LinearLayout.LayoutParams(-1,dp(188)).apply{topMargin=dp(8)})
-                body.addBlock(label("Các khoảng mất kết nối không được nội suy. Chỉ lưu mẫu pin đọc thành công.",10f,0xffb6c7ca.toInt()),4)
+                body.addBlock(label("Đường cong nối mẫu gần nhau; nét đứt là khoảng thiếu mẫu ngắn. Khoảng dài hoặc bất thường để trống. Chỉ lưu dữ liệu đọc thành công.",10f,0xffb6c7ca.toInt()),4)
                 body.addBlock(label("5 lần sạc gần nhất",15f,Color.WHITE,true),14)
                 if(sessions.isEmpty())body.addBlock(label("Chưa quan sát được phiên sạc đủ dữ liệu.",12f,0xffb6c7ca.toInt()),6)
                 for(session in sessions.take(5)){
@@ -466,10 +466,19 @@ class MainActivity : Activity() {
         if(destroyed || updateChecking)return
         if(!manual)return
         updateChecking=true
-        val progress=android.app.ProgressDialog(this).apply{setTitle("Cập nhật BOOM Control");setMessage("Đang tìm bản APK mới nhất…");setCancelable(false)}
-        progress.show()
+        val panel=column().apply{setPadding(dp(18),dp(8),dp(18),dp(18))}
+        val loading=row().apply{setPadding(dp(12),dp(12),dp(12),dp(12));background=bg(0x0effffff,16)}
+        val spinner=ProgressBar(this).apply{isIndeterminate=true;indeterminateTintList=ColorStateList.valueOf(accent)}
+        loading.addView(spinner,LinearLayout.LayoutParams(dp(30),dp(30)))
+        val words=column()
+        words.addBlock(label("Đang kiểm tra phiên bản",15f,Color.WHITE,true),0)
+        val progressMessage=label("Đang tìm bản APK mới nhất…",12f,accent)
+        words.addBlock(progressMessage,5);loading.addWeight(words,12);panel.addBlock(loading,0)
+        panel.addBlock(label("Phiên bản hiện tại: "+packageManager.getPackageInfo(packageName,0).versionName,11f,0xffb6c7ca.toInt()),10)
+        val progress=AlertDialog.Builder(this).setTitle("Cập nhật BOOM Control").setView(panel).setCancelable(false).create()
+        showThemedDialog(progress)
         maintenanceWorker.execute{
-            val result=runCatching{ApkUpdater.download(this){message->main.post{if(!destroyed)progress.setMessage(message)}}}
+            val result=runCatching{ApkUpdater.download(this){message->main.post{if(!destroyed && progress.isShowing)progressMessage.text=message}}}
             main.post{
                 updateChecking=false
                 if(destroyed)return@post
@@ -624,6 +633,77 @@ class MainActivity : Activity() {
         refreshScheduleList()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{editSchedule(null)}
     }
+    private fun showScheduleDate(initial:java.util.Calendar,selected:(Int,Int,Int)->Unit){
+        val today=java.util.Calendar.getInstance().apply{set(java.util.Calendar.HOUR_OF_DAY,0);set(java.util.Calendar.MINUTE,0);set(java.util.Calendar.SECOND,0);set(java.util.Calendar.MILLISECOND,0)}
+        val chosen=(initial.clone() as java.util.Calendar).apply{set(java.util.Calendar.HOUR_OF_DAY,0);set(java.util.Calendar.MINUTE,0);set(java.util.Calendar.SECOND,0);set(java.util.Calendar.MILLISECOND,0);if(before(today))timeInMillis=today.timeInMillis}
+        val month=(chosen.clone() as java.util.Calendar).apply{set(java.util.Calendar.DAY_OF_MONTH,1)}
+        val firstMonth=(today.clone() as java.util.Calendar).apply{set(java.util.Calendar.DAY_OF_MONTH,1)}
+        val panel=column().apply{setPadding(dp(12),dp(4),dp(12),dp(12))}
+        val preview=label("",20f,Color.WHITE,true).apply{gravity=Gravity.CENTER}
+        panel.addBlock(preview,0)
+        val nav=row()
+        val previous=button("‹"){}
+        val next=button("›"){}
+        val heading=label("",15f,accent,true).apply{gravity=Gravity.CENTER}
+        nav.addView(previous,LinearLayout.LayoutParams(dp(42),dp(42)));nav.addWeight(heading);nav.addView(next,LinearLayout.LayoutParams(dp(42),dp(42)));panel.addBlock(nav,10)
+        val weekdays=row()
+        for(day in listOf("T2","T3","T4","T5","T6","T7","CN"))weekdays.addWeight(label(day,11f,accent,true).apply{gravity=Gravity.CENTER})
+        panel.addBlock(weekdays,10)
+        val grid=column();panel.addBlock(grid,4)
+        fun redraw(){
+            preview.text=java.text.SimpleDateFormat("dd/MM/yyyy",java.util.Locale("vi","VN")).format(chosen.time)
+            heading.text="Tháng "+(month.get(java.util.Calendar.MONTH)+1)+"/"+month.get(java.util.Calendar.YEAR)
+            previous.isEnabled=month.after(firstMonth);previous.alpha=if(previous.isEnabled)1f else 0.35f
+            grid.removeAllViews()
+            val offset=(month.get(java.util.Calendar.DAY_OF_WEEK)+5)%7
+            val days=month.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+            for(week in 0..5){
+                val line=row()
+                for(col in 0..6){
+                    val day=week*7+col-offset+1
+                    val cell=label(if(day in 1..days)day.toString() else "",13f).apply{gravity=Gravity.CENTER;minHeight=dp(39)}
+                    if(day in 1..days){
+                        val date=(month.clone() as java.util.Calendar).apply{set(java.util.Calendar.DAY_OF_MONTH,day)}
+                        val valid=!date.before(today);val active=date.timeInMillis==chosen.timeInMillis
+                        cell.setTextColor(if(active)base else if(valid)Color.WHITE else 0x60ffffff)
+                        cell.background=bg(if(active)accent else Color.TRANSPARENT,18)
+                        cell.contentDescription=java.text.SimpleDateFormat("dd/MM/yyyy",java.util.Locale("vi","VN")).format(date.time)
+                        cell.isEnabled=valid
+                        if(valid)cell.setOnClickListener{tapHaptic(cell);chosen.timeInMillis=date.timeInMillis;redraw()}
+                    }
+                    line.addView(cell,LinearLayout.LayoutParams(0,dp(39),1f))
+                }
+                grid.addBlock(line,2)
+            }
+        }
+        previous.setOnClickListener{if(month.after(firstMonth)){month.add(java.util.Calendar.MONTH,-1);redraw()}}
+        next.setOnClickListener{month.add(java.util.Calendar.MONTH,1);redraw()}
+        redraw()
+        val scroll=ScrollView(this).apply{addView(panel);isVerticalScrollBarEnabled=false}
+        showThemedDialog(AlertDialog.Builder(this).setTitle("Chọn ngày").setView(scroll).setNegativeButton("Hủy",null).setPositiveButton("Xong"){_,_->selected(chosen.get(java.util.Calendar.YEAR),chosen.get(java.util.Calendar.MONTH),chosen.get(java.util.Calendar.DAY_OF_MONTH))}.create())
+    }
+    private fun showScheduleTime(initial:java.util.Calendar,selected:(Int,Int)->Unit){
+        val panel=column().apply{setPadding(dp(18),dp(4),dp(18),dp(16))}
+        val preview=label("",36f,Color.WHITE,true).apply{gravity=Gravity.CENTER}
+        panel.addBlock(preview,0)
+        panel.addBlock(label("Giờ 24h · cuộn để chọn giờ và phút",12f,accent).apply{gravity=Gravity.CENTER},6)
+        fun wheel(maximum:Int,start:Int,description:String)=NumberPicker(this).apply{
+            minValue=0;maxValue=maximum;value=start;wrapSelectorWheel=true;contentDescription=description
+            setFormatter{String.format(java.util.Locale.ROOT,"%02d",it)}
+            if(Build.VERSION.SDK_INT>=29){setTextColor(Color.WHITE);setSelectionDividerHeight(dp(1))}
+            descendantFocusability=ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            for(i in 0 until childCount)(getChildAt(i) as? EditText)?.setTextColor(Color.WHITE)
+        }
+        val hour=wheel(23,initial.get(java.util.Calendar.HOUR_OF_DAY),"Giờ")
+        val minute=wheel(59,initial.get(java.util.Calendar.MINUTE),"Phút")
+        fun refresh(){preview.text=String.format(java.util.Locale.ROOT,"%02d:%02d",hour.value,minute.value)}
+        hour.setOnValueChangedListener{_,_,_->refresh()};minute.setOnValueChangedListener{_,_,_->refresh()}
+        val clocks=row().apply{gravity=Gravity.CENTER;setPadding(dp(8),dp(8),dp(8),dp(8));background=bg(0x0effffff,18)}
+        clocks.addView(hour,LinearLayout.LayoutParams(0,dp(150),1f))
+        clocks.addView(label(":",24f,accent,true).apply{gravity=Gravity.CENTER},LinearLayout.LayoutParams(dp(20),-2))
+        clocks.addView(minute,LinearLayout.LayoutParams(0,dp(150),1f));panel.addBlock(clocks,12);refresh()
+        showThemedDialog(AlertDialog.Builder(this).setTitle("Chọn giờ").setView(panel).setNegativeButton("Hủy",null).setPositiveButton("Xong"){_,_->selected(hour.value,minute.value)}.create())
+    }
     private fun editSchedule(existing:BoomSchedule?){
         val selected=classic
         if(existing==null && selected==null){feedback("Chọn loa trước khi tạo lịch.");return}
@@ -665,16 +745,10 @@ class MainActivity : Activity() {
         }
         refreshDateTime()
         dateButton.setOnClickListener{
-            val picker=android.app.DatePickerDialog(this,{_,year,month,day->
-                cal.set(year,month,day);refreshDateTime()
-            },cal.get(java.util.Calendar.YEAR),cal.get(java.util.Calendar.MONTH),cal.get(java.util.Calendar.DAY_OF_MONTH))
-            picker.datePicker.minDate=System.currentTimeMillis()-86400000L;showThemedDialog(picker)
+            showScheduleDate(cal){year,month,day->cal.set(year,month,day);refreshDateTime()}
         }
         timeButton.setOnClickListener{
-            val picker=android.app.TimePickerDialog(this,{_,hour,minute->
-                cal.set(java.util.Calendar.HOUR_OF_DAY,hour);cal.set(java.util.Calendar.MINUTE,minute);refreshDateTime()
-            },cal.get(java.util.Calendar.HOUR_OF_DAY),cal.get(java.util.Calendar.MINUTE),true)
-            showThemedDialog(picker)
+            showScheduleTime(cal){hour,minute->cal.set(java.util.Calendar.HOUR_OF_DAY,hour);cal.set(java.util.Calendar.MINUTE,minute);refreshDateTime()}
         }
         body.addBlock(label("Ngày và giờ",12f,accent,true),12)
         val dateRow=row();dateRow.addWeight(dateButton);dateRow.addWeight(timeButton,8);body.addBlock(dateRow,4)
@@ -800,7 +874,7 @@ class MainActivity : Activity() {
         }
     }
     private fun buttonSize(base:Int)=dp((base*prefs.getInt("controlScale",100).coerceIn(90,120)/100f).roundToInt())
-    private fun scheduleIcon():Button=button(""){sleepChoices()}.apply{icon(this,"clock",Color.WHITE,17);minWidth=0;minimumWidth=0;minHeight=0;minimumHeight=0;setPadding(0,0,0,0);contentDescription="Hẹn giờ";background=bg(0x18ffffff,20)}
+    private fun scheduleIcon():Button=button(""){sleepChoices()}.apply{icon(this,"clock",Color.WHITE,20);minWidth=0;minimumWidth=0;minHeight=0;minimumHeight=0;setPadding(0,0,0,0);contentDescription="Hẹn giờ";background=bg(0x18ffffff,20)}
     private fun addTimerLabel(container:LinearLayout){
         timerLabel=label("",11f,accent,true).apply{gravity=Gravity.CENTER;visibility=View.GONE;setOnClickListener{sleepChoices()}}
         container.addBlock(timerLabel!!,0);paintSleep()
@@ -1185,7 +1259,7 @@ class MainActivity : Activity() {
         view.setCompoundDrawables(d,null,null,null);view.compoundDrawablePadding=if(inside)0 else dp(4)
     }
     private fun settingsIcon():Button=button(""){settings()}.apply{
-        contentDescription="Cài đặt";icon(this,"settings",Color.WHITE,17)
+        contentDescription="Cài đặt";icon(this,"settings",Color.WHITE,20)
         minWidth=0;minimumWidth=0;minHeight=0;minimumHeight=0;setPadding(0,0,0,0)
         background=bg(0x18ffffff,20)
     }
@@ -1286,7 +1360,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.16  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.17  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1542,7 +1616,7 @@ class MainActivity : Activity() {
     private data class Choice(val title:String,val subtitle:String="",val selected:Boolean=false,val enabled:Boolean=true,val action:()->Unit)
     private fun choiceRow(choice:Choice):LinearLayout=column().apply{
         setPadding(dp(14),dp(12),dp(14),dp(12));minimumHeight=dp(54)
-        background=GradientDrawable().apply{cornerRadius=dp(14).toFloat();setColor(if(choice.selected)translucent(accent,0.16f) else 0x15ffffff);setStroke(dp(1),if(choice.selected)translucent(accent,0.65f) else 0x12ffffff)}
+        background=GradientDrawable().apply{cornerRadius=dp(14).toFloat();setColor(if(choice.selected)translucent(accent,0.16f) else 0x0dffffff);setStroke(dp(1),if(choice.selected)translucent(accent,0.45f) else 0x0bffffff)}
         addBlock(label((if(choice.selected)"✓  " else "")+choice.title,15f,if(choice.selected)accent else Color.WHITE,true),0)
         if(choice.subtitle.isNotEmpty())addBlock(label(choice.subtitle,12f,0xffb6c7ca.toInt()),4)
         isEnabled=choice.enabled;alpha=if(choice.enabled)1f else 0.45f
@@ -2099,8 +2173,8 @@ class MainActivity : Activity() {
     private fun settingsSection(box:LinearLayout,heading:String):LinearLayout{
         box.addBlock(label(heading.uppercase(),11f,accent,true).apply{letterSpacing=0.09f},14)
         return column().apply{
-            setPadding(dp(10),dp(5),dp(10),dp(5))
-            background=GradientDrawable().apply{cornerRadius=dp(18).toFloat();setColor(0x10ffffff);setStroke(dp(1),0x18ffffff)}
+            setPadding(dp(7),dp(4),dp(7),dp(4))
+            background=GradientDrawable().apply{cornerRadius=dp(18).toFloat();setColor(0x06ffffff);setStroke(dp(1),0x10ffffff)}
             box.addBlock(this,6)
         }
     }
@@ -2109,7 +2183,7 @@ class MainActivity : Activity() {
         section.addBlock(v,5);return v
     }
     private fun settingToggle(section:LinearLayout,title:String,key:String,default:Boolean,subtitle:String="",changed:(Boolean)->Unit={}){
-        val line=row().apply{setPadding(dp(12),dp(7),dp(10),dp(7));minimumHeight=dp(52);background=bg(0x15ffffff,14)}
+        val line=row().apply{setPadding(dp(12),dp(7),dp(10),dp(7));minimumHeight=dp(52);background=bg(0x0dffffff,14)}
         val words=column()
         words.addBlock(label(title,14f,Color.WHITE,true),0)
         if(subtitle.isNotEmpty())words.addBlock(label(subtitle,11f,0xffb6c7ca.toInt()),3)
@@ -2189,7 +2263,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.16",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.17",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
@@ -2219,16 +2293,20 @@ class MainActivity : Activity() {
         w.setGravity(Gravity.CENTER)
         w.setLayout(minOf((resources.displayMetrics.widthPixels*0.92f).toInt(),dp(480)),-2)
         w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        w.setDimAmount(if(themedDialogs.size>1)0.12f else 0.25f)
+        w.setDimAmount(if(themedDialogs.size>1)0.08f else 0.18f)
         applyDialogTheme(dialog)
     }
     private fun refreshDialogTheme(){themedDialogs.toList().filter{it.isShowing}.forEach{applyDialogTheme(it)}}
     private fun applyDialogTheme(dialog:AlertDialog){
         val w=dialog.window ?: return
-        val shape=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(mix(themeFabric,0xff142027.toInt(),0.58f),mix(themeCap,0xff12171d.toInt(),0.72f))).apply{cornerRadius=dp(24).toFloat();setStroke(dp(1),translucent(accent,0.55f))}
-        val current=coverBitmap?.takeUnless{it.isRecycled}?.takeIf{prefs.getBoolean("coverBackground",true)} ?: backdropBitmap.takeIf{backdropKey==finish.id} ?: artworkCache.get(finish.id+"-backdrop")
-        val clipped=if(current==null)shape else android.graphics.drawable.LayerDrawable(arrayOf(shape,android.graphics.drawable.BitmapDrawable(resources,current).apply{gravity=Gravity.FILL;alpha=55},GradientDrawable().apply{setColor(0x44000000);cornerRadius=dp(24).toFloat()}))
+        val fabric=lastTrackTint?.let{mix(themeFabric,it,0.35f)} ?: themeFabric
+        val cap=lastTrackTint?.let{mix(themeCap,it,0.20f)} ?: themeCap
+        val shape=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(mix(fabric,0xff263139.toInt(),0.78f),mix(cap,0xff20272d.toInt(),0.84f))).apply{cornerRadius=dp(24).toFloat();setStroke(dp(1),translucent(accent,0.28f))}
+        // Keep the dialog visually soft using only the pre-blurred speaker artwork; never stretch a sharp cover.
+        val current=(backdropBitmap.takeIf{backdropKey==finish.id} ?: artworkCache.get(finish.id+"-backdrop"))?.takeUnless{it.isRecycled}
+        val clipped=if(current==null)shape else android.graphics.drawable.LayerDrawable(arrayOf(shape,android.graphics.drawable.BitmapDrawable(resources,current).apply{gravity=Gravity.FILL;alpha=26}))
         w.setBackgroundDrawable(clipped)
+        w.decorView.outlineProvider=object:ViewOutlineProvider(){override fun getOutline(view:View,outline:Outline){outline.setRoundRect(0,0,view.width,view.height,dp(24).toFloat())}}
         w.decorView.clipToOutline=true
         if(dialog is android.app.DatePickerDialog || dialog is android.app.TimePickerDialog){dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.text="Xong";dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.text="Hủy"}
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)

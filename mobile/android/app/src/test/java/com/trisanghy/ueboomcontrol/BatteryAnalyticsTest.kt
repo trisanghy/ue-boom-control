@@ -24,6 +24,16 @@ class BatteryAnalyticsTest{
         val samples=points(listOf(20,80),step=60)
         assertTrue(BatteryAnalytics.charges(samples,samples.last().at).isEmpty())
     }
+    @Test fun graphLinksOnlyPlausibleNearbyReadings(){
+        val a=BatterySample(start,60,1,12)
+        fun next(minutes:Int,percent:Int)=a.copy(at=start+minutes*60000L,percent=percent)
+        assertEquals(1,BatteryAnalytics.graphLink(a,next(5,59)))
+        assertEquals(2,BatteryAnalytics.graphLink(a,next(45,72)))
+        assertEquals(0,BatteryAnalytics.graphLink(a,next(90,62)))
+        assertEquals(0,BatteryAnalytics.graphLink(a,next(1,20)))
+        assertEquals(0,BatteryAnalytics.graphLink(a,next(1,99)))
+        assertEquals(0,BatteryAnalytics.graphLink(a,next(0,60)))
+    }
     @Test fun noInventedEstimateFromOneReading(){
         val samples=points(listOf(55))
         assertNull(BatteryAnalytics.estimate(samples,1,12,samples.last().at).remainingHours)
