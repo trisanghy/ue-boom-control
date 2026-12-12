@@ -12,17 +12,14 @@ for m in re.finditer(r'\.init\(id: "([^"]+)", name: "([^"]+)", localName: "([^"]
     entries[ident] = dict(id=ident,name=name,fabric=fabric,cap=cap)
 catalog = [entries[i] for i in ids]
 # The approved artwork revision lives in the original macOS repository.
-artwork_origin = "https://github.com/trisanghy/trisanghy.github.io.git"
-subprocess.run(["git","fetch","--depth=1",artwork_origin,revision],cwd=root,check=True)
-fetched_revision = subprocess.check_output(["git","rev-parse","FETCH_HEAD"],cwd=root,text=True).strip()
-if fetched_revision != revision:
-    raise RuntimeError(f"Artwork revision mismatch: {fetched_revision} != {revision}")
+# LAB: use the already checked-in approved originals, pinned to the clone base.
+revision = "c639f4d24279f1814cf36eef35a29a8272e4c686"
 ios = root/"mobile/ios/Sources/Assets.xcassets"
 android = root/"mobile/android/app/src/main/assets/speakers"
 android.mkdir(parents=True,exist_ok=True)
 for item in catalog:
     ident = item["id"]
-    data = subprocess.check_output(["git","show","FETCH_HEAD:ue-boom-control/assets/approved/v1/full/"+ident+".png"],cwd=root)
+    data = (root/"ue-boom-control/assets/approved/v1/full"/(ident+".png")).read_bytes()
     with Image.open(io.BytesIO(data)) as original:
         assert original.format == "PNG"
         item["originalWidth"], item["originalHeight"] = original.size

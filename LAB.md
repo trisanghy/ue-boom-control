@@ -9,8 +9,10 @@ Manual appearance remains available. Auto appearance only uses six known
 existing BOOM 3 finishes; these are existing illustrative artwork, not official assets.
 The 40 UTF-8-byte cap is a conservative lab limit, not the manufacturer limit.
 No original manufacturer images or decompiled code committed.
-Not yet implemented: actual official image import, CPP transport/commands,
+Not yet implemented: CPP transport/commands,
 advertisement model parsing, BLE ADK4/ADK3 color reads, macOS and iOS integration,
 EQ/PartyUp/Magic Button/firmware/other feature commands. These need verified
 transport/framing and physical testing. iOS Legacy SPP access is not assumed.
 Lab must not publish an update to the normal mobile branch.
+
+Android: import exact APK SHA-256 018e9d6159311034327780480ee3798a7cdf31c5e7d174b6c496bf2254410e76 through Settings or identity menu. 71 original entries, private app storage only. Existing 20 custom artworks remain available. Image hotspots disabled while original image geometry is uncalibrated; standard volume control remains. No release publication; independent package ID.

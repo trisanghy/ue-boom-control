@@ -106,10 +106,35 @@ class MainActivity : Activity() {
     private var cachedPreview:Bitmap?=null
     private var artworkGeneration=0
     private var artworkPendingId:String?=null
+    private val labArtwork by lazy{LabArtwork(this)}
+    private var labArtCode=-1
+    private var labBitmap:Bitmap?=null
+    private var labImporting=false
+    private var labArtGeneration=0
+    private fun wantedLabArtwork():Int? {
+        if(!prefs.getBoolean("lab.autoColor",true))return null
+        val code=deviceKey("lab.color.")?.let{prefs.getInt(it,-1)} ?: -1
+        return code.takeIf{labArtwork.has(it)}
+    }
     private fun requestOriginalArtwork(){
+        val local=wantedLabArtwork()
+        val token=++labArtGeneration
+        if(local!=null){
+            if(labArtCode==local && labBitmap!=null){if(::speakerArt.isInitialized)speakerArt.setImageBitmap(labBitmap);return}
+            artworkWorker.execute{
+                val bitmap=runCatching{labArtwork.load(local)}.getOrNull()
+                main.post{
+                    if(!destroyed && token==labArtGeneration && wantedLabArtwork()==local && bitmap!=null && ::speakerArt.isInitialized){
+                        labArtCode=local;labBitmap=bitmap;speakerArt.setImageBitmap(bitmap);sync()
+                    }
+                }
+            }
+            return
+        }
+        labArtCode=-1;labBitmap=null
         val selected=finish.id
         originalArtwork.load(selected){bitmap->
-            if(!destroyed && finish.id==selected && ::speakerArt.isInitialized){
+            if(!destroyed && finish.id==selected && wantedLabArtwork()==null && ::speakerArt.isInitialized){
                 speakerArt.setImageBitmap(bitmap);artFrame.post{if(!destroyed && finish.id==selected)layoutHotspots(artFrame)}
             }
         }
@@ -123,6 +148,7 @@ class MainActivity : Activity() {
     }
     private fun speakerBitmap(id:String,thumb:Boolean=false):Bitmap? {
         if(thumb)return artworkCache.get(id+"-thumb")
+        if(labArtCode==wantedLabArtwork() && labBitmap!=null)return labBitmap
         originalArtwork.current(id)?.let{return it}
         if(cachedPreviewId==id && cachedPreview!=null)return cachedPreview
         return artworkCache.get(id) ?: artworkCache.get(id+"-thumb")
@@ -142,7 +168,7 @@ class MainActivity : Activity() {
                 artworkPendingId=null;if(id!=finish.id)return@post
                 cachedPreviewId=id;cachedPreview=preview;backdropKey=id;backdropBitmap=backdrop
                 crossfadeImage(backdropArt,backdrop);refreshDialogTheme()
-                if(originalArtwork.current(id)==null){speakerArt.setImageBitmap(preview);artFrame.post{if(!destroyed && id==finish.id)layoutHotspots(artFrame)}}
+                if(originalArtwork.current(id)==null && wantedLabArtwork()==null){speakerArt.setImageBitmap(preview);artFrame.post{if(!destroyed && id==finish.id)layoutHotspots(artFrame)}}
             }
         }
     }
@@ -563,6 +589,7 @@ class MainActivity : Activity() {
     private var updateStatus="Kiểm tra phiên bản"
     private var pendingInstaller=false
     private fun checkRelease(manual:Boolean=false){
+        if(manual){feedback("Bản LAB cập nhật riêng từ GitHub Actions.");return}
         if(destroyed || updateChecking)return
         if(!manual)return
         updateChecking=true
@@ -656,9 +683,8 @@ class MainActivity : Activity() {
                 val item=LabIdentity.lookup(value)
                 prefs.edit().putInt("lab.color."+device.address,value).apply()
                 realName?.let{prefs.edit().putString("lab.name."+device.address,it).apply()}
-                if(item?.artwork!=null && prefs.getBoolean("lab.autoColor",true)){
-                    finishId=item.artwork
-                    prefs.edit().putString("speakerFinishID",finishId).apply()
+                if(prefs.getBoolean("lab.autoColor",true)){
+                    item?.artwork?.let{finishId=it;prefs.edit().putString("speakerFinishID",finishId).apply()}
                     render()
                 }
                 feedback((item?.let{it.model+" · "+it.color} ?: "Màu chưa biết")+" · 0x"+value.toString(16))
@@ -694,9 +720,30 @@ class MainActivity : Activity() {
         showChoices("Nhận diện loa · LAB",item?.let{it.model+" · "+it.color+" · 0x"+code.toString(16)} ?: "Chưa đọc model/màu từ loa.",listOf(
             Choice("Đọc model, màu và tên thật","Đọc trực tiếp từ loa đã chọn",false,!connectionBusy() && classic!=null){labReadIdentity()},
             Choice("Đổi tên thật","Ghi một lần, xác nhận bằng đọc lại",false,!connectionBusy() && classic!=null){labRename()},
-            Choice("Tự chọn màu","Áp dụng màu đã nhận diện nếu có ảnh tương ứng",prefs.getBoolean("lab.autoColor",true)){prefs.edit().putBoolean("lab.autoColor",!prefs.getBoolean("lab.autoColor",true)).apply();labIdentityMenu()},
+            Choice("Tự chọn màu","Áp dụng ảnh gốc nếu đã nhập APK",prefs.getBoolean("lab.autoColor",true)){prefs.edit().putBoolean("lab.autoColor",!prefs.getBoolean("lab.autoColor",true)).apply();render();labIdentityMenu()},
+            Choice("Nhập 71 ảnh loa từ APK hãng","Tệp UE BOOM 7.22.0.355 · chỉ lưu nội bộ",false,!labImporting){labPickApk()},
             Choice("Tên hiển thị riêng","Chỉ đổi trong ứng dụng"){renameSpeaker()}
         ))
+    }
+    private fun labPickApk(){
+        if(labImporting)return
+        val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)}
+        runCatching{startActivityForResult(intent,8421)}.onFailure{feedback("Không mở được trình chọn tệp.")}
+    }
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode!=8421 || resultCode!=RESULT_OK || labImporting)return
+        val uri=data?.data ?: return
+        labImporting=true;feedback("Đang kiểm tra APK và nhập ảnh…")
+        artworkWorker.execute{
+            val result=runCatching{labArtwork.importApk(uri)}
+            main.post{
+                if(destroyed)return@post
+                labImporting=false
+                result.onSuccess{count->labArtCode=-1;labBitmap=null;render();feedback("Đã nhập "+count+" mục ảnh gốc.")}
+                    .onFailure{feedback(it.message ?: "Không nhập được APK")}
+            }
+        }
     }
     private fun rememberedVolume():Int?=deviceKey("volume.")?.let{prefs.getInt(it,-1).takeIf{v->v in 1..31}}
     private fun rememberVolume(value:Int){
@@ -1712,7 +1759,7 @@ class MainActivity : Activity() {
         val artAlpha=if(dimmed)0.48f else 1f
         if(speakerArt.alpha!=artAlpha){speakerArt.alpha=artAlpha;speakerArt.colorFilter=if(dimmed)artDimFilter else null}
         else if(dimmed && speakerArt.colorFilter==null)speakerArt.colorFilter=artDimFilter
-        artPlus.visibility=if(classic!=null && !powerRequestedOff)View.VISIBLE else View.GONE;artMinus.visibility=artPlus.visibility
+        artPlus.visibility=if(classic!=null && !powerRequestedOff && wantedLabArtwork()==null)View.VISIBLE else View.GONE;artMinus.visibility=artPlus.visibility
         artPlus.isEnabled=classic!=null && !powerRequestedOff && activePower==null && queuedPower==null;artMinus.isEnabled=artPlus.isEnabled
         if(!draggingVolume){
             val target=desiredVolume.get()
@@ -2600,10 +2647,11 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.34",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control LAB  •  0.4.35-lab.1",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
-        settingAction(credits,"Kiểm tra và tải bản cập nhật",updateStatus){checkRelease(true)}
+        settingAction(credits,"Bản LAB độc lập","Cài từ GitHub Actions; không cập nhật từ bản chính"){openProjectLink("https://github.com/trisanghy/ue-boom-control/actions")}
+        settingAction(credits,"Nhập ảnh chính hãng","Nhập từ APK 7.22.0.355"){labPickApk()}
         settingAction(credits,"Liên kết dự án","Website · GitHub · Đóng góp · Chia sẻ"){
             showChoices("Liên kết dự án",choices=listOf(
                 Choice("Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")},

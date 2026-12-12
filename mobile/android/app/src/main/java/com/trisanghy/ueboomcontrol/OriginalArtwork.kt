@@ -83,7 +83,7 @@ internal class OriginalArtwork(private val context:Context){
         return hash==e.hash
     }
     private fun download(e:Entry,token:Int):ByteArray{
-        val url=URL("https://raw.githubusercontent.com/trisanghy/ue-boom-control/artwork-$revision/ue-boom-control/assets/approved/v1/full/${e.id}.png")
+        val url=URL("https://raw.githubusercontent.com/trisanghy/ue-boom-control/$revision/ue-boom-control/assets/approved/v1/full/${e.id}.png")
         val c=url.openConnection() as HttpURLConnection
         connection=c
         try{

@@ -1,0 +1,41 @@
+name: BOOM Control LAB Android
+on:
+  push:
+    branches: [experiment/ue-boom-lab]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Prepare local artwork
+        run: |
+          python3 -m venv /tmp/boom-lab-art
+          /tmp/boom-lab-art/bin/pip install Pillow==11.3.0
+          /tmp/boom-lab-art/bin/python mobile/prepare-artwork.py
+      - name: Test and build separate lab APK
+        working-directory: mobile/android
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BOOM-Control-LAB-Android
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BOOM-Control-LAB-test-results
+          path: mobile/android/app/build/test-results/
+          if-no-files-found: ignore
