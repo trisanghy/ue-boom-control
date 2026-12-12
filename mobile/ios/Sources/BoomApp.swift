@@ -303,6 +303,10 @@ struct Home: View {
     @AppStorage("batteryPercentInside") private var batteryInside = true
     @AppStorage("tapHaptic") private var haptic = true
     @AppStorage("hideSystemBars") private var hideBars = false
+    @State private var originalArtwork: UIImage?
+    @State private var originalID: String?
+    @State private var artworkFailed = false
+    @State private var artworkRetry = 0
     @State private var expanded = false
     @State private var route = ""
     @State private var outputVolume: Float = 0
@@ -366,7 +370,13 @@ struct Home: View {
         }
     }
     private var speaker: some View {
-        Image("speaker-" + finish.id).resizable().scaledToFit()
+        Group {
+            if originalID == finish.id, let image = originalArtwork {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else {
+                Image("speaker-" + finish.id).resizable().scaledToFit()
+            }
+        }
             .frame(maxWidth: CGFloat(size) * 2.0, maxHeight: expanded ? 330 : 270)
             .saturation(dimmed ? 0.2 : 1).opacity(dimmed ? 0.55 : 1)
             .frame(maxWidth: .infinity)
@@ -417,7 +427,7 @@ struct Home: View {
             if expanded { Spacer(minLength: 0) }
             audioPanel
             Text(ble.note).font(.caption).foregroundStyle(.secondary).lineLimit(3).frame(maxWidth: .infinity, alignment: .center)
-            if !expanded { Text("0.2.4 • BOOM Control").font(.caption2).foregroundStyle(.secondary) }
+            if !expanded { Text("0.2.5 • BOOM Control").font(.caption2).foregroundStyle(.secondary) }
         }.padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: 510).frame(maxWidth: .infinity)
     }
     private func section(_ title: String) -> some View { Text(title.uppercased()).font(.caption.weight(.semibold)).tracking(1).foregroundStyle(tint).frame(maxWidth: .infinity, alignment: .leading) }
@@ -441,6 +451,11 @@ struct Home: View {
             card {
                 action("Mẫu loa", detail: finish.name) { sheet = .appearance }
                 action("Kích thước hình loa", detail: "\(size)%") { sheet = .size }
+                if artworkFailed {
+                    action("Tải lại ảnh gốc", detail: "Đang dùng ảnh dự phòng") { artworkRetry += 1 }
+                } else if originalID == finish.id, let image = originalArtwork, let cg = image.cgImage {
+                    Text("PNG gốc: \(cg.width) × \(cg.height) px").font(.caption).foregroundStyle(.secondary)
+                }
                 Toggle("Full màn hoàn toàn", isOn: $hideBars)
                 Toggle("% pin trong biểu tượng", isOn: $batteryInside)
                 Toggle("Rung khi ấn", isOn: $haptic)
@@ -453,7 +468,7 @@ struct Home: View {
             }
             section("Giới thiệu")
             card {
-                Text("BOOM Control • 0.2.4").font(.headline)
+                Text("BOOM Control • 0.2.5").font(.headline)
                 Text("Phát triển bởi Nguyễn Trí Sang · trisanghy").font(.caption)
                 action("Website", detail: "trisanghy.github.io") { open("https://trisanghy.github.io/") }
                 action("GitHub") { open("https://github.com/trisanghy/ue-boom-control") }
@@ -540,6 +555,22 @@ struct Home: View {
             if args.contains("--capture-appearance") { sheet = .appearance }
             if args.contains("--capture-size") { sheet = .size }
             #endif
+        }
+        .task(id: finish.id + "-" + String(artworkRetry)) {
+            let id = finish.id
+            originalArtwork = nil; originalID = nil; artworkFailed = false
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--capture-") }) { return }
+            #endif
+            do {
+                let data = try await OriginalArtworkStore.shared.load(id)
+                try Task.checkCancellation()
+                guard id == finish.id, let image = UIImage(data: data) else { return }
+                originalArtwork = image; originalID = id
+            } catch {
+                guard !Task.isCancelled, id == finish.id else { return }
+                artworkFailed = true
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in updateRoute() }
         .onReceive(poll) { _ in if scenePhase == .active { updateRoute(); ble.tick(); if autoBattery && sheet == nil { ble.pollBattery() } } }

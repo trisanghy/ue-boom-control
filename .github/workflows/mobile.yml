@@ -147,6 +147,14 @@ jobs:
           python3 -m venv /tmp/boom-art-venv
           /tmp/boom-art-venv/bin/pip install Pillow==11.3.0
           /tmp/boom-art-venv/bin/python mobile/prepare-artwork.py
+      - name: Verify iOS original artwork metadata and integrity
+        run: |
+          set -eu
+          python3 prepare-original-metadata.py
+          root="$(git rev-parse --show-toplevel)"
+          git -C "$root" show FETCH_HEAD:ue-boom-control/assets/approved/v1/full/tropical.png > "$RUNNER_TEMP/boom-original.png"
+          swiftc Sources/ArtworkVerification.swift Sources/OriginalArtworkCatalog.swift Tests/main.swift -o "$RUNNER_TEMP/boom-artwork-test"
+          "$RUNNER_TEMP/boom-artwork-test" tropical "$RUNNER_TEMP/boom-original.png"
       - name: Generate app project and icon
         run: |
           set -eu
@@ -166,13 +174,13 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' package/Payload/UEBoom.app/Info.plist
           test -s package/Payload/UEBoom.app/UEBoom
           lipo package/Payload/UEBoom.app/UEBoom -verify_arch arm64
-          (cd package && zip -qry ../../../dist/ios/BOOM-Control-0.2.4-unsigned.ipa Payload)
+          (cd package && zip -qry ../../../dist/ios/BOOM-Control-0.2.5-unsigned.ipa Payload)
           cd ../../dist/ios
-          unzip -t BOOM-Control-0.2.4-unsigned.ipa
+          unzip -t BOOM-Control-0.2.5-unsigned.ipa
           shasum -a 256 *.ipa > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: BOOM-Control-iOS-0.2.4-unsigned
+          name: BOOM-Control-iOS-0.2.5-unsigned
           path: dist/ios/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
