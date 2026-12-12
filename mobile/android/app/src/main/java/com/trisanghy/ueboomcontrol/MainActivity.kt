@@ -985,17 +985,29 @@ class MainActivity : Activity() {
         return saved!=null && launchPlayerPackage(saved)
     }
 
+    private fun bindMediaOpenArea(view:View){
+        view.setOnClickListener{tapHaptic(view);openCurrentPlayer()}
+        view.isFocusable=true
+        view.contentDescription="Mở ứng dụng nguồn đang phát nhạc"
+        view.foreground=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x15ffffff),null,bg(Color.WHITE,12))
+    }
     private fun openCurrentPlayer(){
-        val controller=mediaController
-        val hasTrack=!mediaSnapshot.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()
-        if(!hasTrack || controller==null){
-            if(openDefaultPlayer())return
-            if(controller!=null && launchPlayerPackage(controller.packageName))return
-            feedback("Không tìm thấy ứng dụng phát nhạc mặc định.")
+        // Resolve the same live media session as the card, even when metadata is missing.
+        // Never silently launch an unrelated player when a source session exists.
+        val controller=runCatching{
+            val sessions=if(mediaAccessGranted())getSystemService(MediaSessionManager::class.java).getActiveSessions(mediaComponent) else emptyList()
+            val displayed=mediaSnapshot.controller
+            sessions.firstOrNull{it.sessionToken==displayed?.sessionToken && it.playbackState?.state==PlaybackState.STATE_PLAYING}
+                ?: sessions.firstOrNull{it.playbackState?.state==PlaybackState.STATE_PLAYING}
+                ?: sessions.firstOrNull{it.sessionToken==displayed?.sessionToken}
+                ?: sessions.firstOrNull()
+        }.getOrNull() ?: mediaSnapshot.controller
+        if(controller==null){
+            if(!openDefaultPlayer())feedback("Không tìm thấy ứng dụng phát nhạc mặc định.")
             return
         }
         if(runCatching{controller.sessionActivity?.let{it.send();true} ?: false}.getOrDefault(false))return
-        if(!launchPlayerPackage(controller.packageName) && !openDefaultPlayer())feedback("Không mở được ứng dụng phát nhạc này.")
+        if(!launchPlayerPackage(controller.packageName))feedback("Không mở được ứng dụng nguồn: "+controller.packageName)
     }
     
     private var swipeX=0f
@@ -1342,10 +1354,15 @@ class MainActivity : Activity() {
         refreshButton=button("Đồng bộ"){direct("Đọc âm lượng"){readVolume(it)}}
         hero.addBlock(controls,0);body.addBlock(hero,0)
         soundStatus=label("",11f)
-        val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
+        val media=card();musicPanel=media
+        bindMediaOpenArea(media)
+        val mediaHeading=row()
+        mediaHeading.addWeight(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f})
+        mediaHeading.addView(label("↗",18f,accent,true))
+        media.addBlock(mediaHeading,0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);attachSpectrum(media);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.18  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.19  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1398,7 +1415,12 @@ class MainActivity : Activity() {
         trackTitle=label("Chưa có bài hát",15f,bold=true).apply{setSingleLine(true);ellipsize=android.text.TextUtils.TruncateAt.MARQUEE;marqueeRepeatLimit=-1;isSelected=true}
         trackArtist=label("Mở ứng dụng phát nhạc",11f,0xffb6c7ca.toInt()).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         trackInfo.addBlock(trackTitle,0);trackInfo.addBlock(trackArtist,4);meta.addWeight(trackInfo)
-        meta.setOnClickListener{tapHaptic(meta);openCurrentPlayer()};media.setOnClickListener{tapHaptic(media);openCurrentPlayer()};installPressFeedback(meta)
+        meta.addView(label("↗",20f,accent,true).apply{gravity=Gravity.CENTER;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(dp(28),dp(40)))
+        bindMediaOpenArea(media)
+        bindMediaOpenArea(meta)
+        for(v in listOf(trackImage,trackTitle,trackArtist,trackInfo)){
+            v.setOnClickListener{tapHaptic(meta);openCurrentPlayer()}
+        }
         media.addBlock(meta,0);attachSpectrum(media)
         trackSeek=SeekBar(this).apply{max=1000;progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent);contentDescription="Tua bài hát";isEnabled=false
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
@@ -1500,7 +1522,8 @@ class MainActivity : Activity() {
                 swipeX=ev.rawX;swipeY=ev.rawY;swipeConsumed=false
                 val hotspot=within(artPlus,swipeX,swipeY) || within(artMinus,swipeX,swipeY)
                 val slider=within(volumeSlider,swipeX,swipeY) || (immersive && ::trackSeek.isInitialized && within(trackSeek,swipeX,swipeY))
-                swipeAllowed=!slider && !hotspot && (immersive || (legacyScroll?.scrollY ?: 0)<=dp(8))
+                val inMedia=::musicPanel.isInitialized && within(musicPanel,swipeX,swipeY)
+                swipeAllowed=!slider && !hotspot && !inMedia && (immersive || (legacyScroll?.scrollY ?: 0)<=dp(8))
             }
             MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_CANCEL->{swipeAllowed=false}
             MotionEvent.ACTION_MOVE->{
@@ -2248,7 +2271,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.18",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.19",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
