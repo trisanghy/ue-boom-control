@@ -277,7 +277,44 @@ class MainActivity : Activity() {
         override fun onAudioDevicesAdded(added:Array<out android.media.AudioDeviceInfo>){routeChanged()}
         override fun onAudioDevicesRemoved(removed:Array<out android.media.AudioDeviceInfo>){routeChanged()}
     }
-    private fun routeChanged(){routeCheckedAt=0;if(!destroyed && foreground && ::powerButton.isInitialized){if(micState!=0 && !routedToSpeaker())stopMic("Đã mất kết nối loa.");sync();QuickControls.refresh(this)}}
+    private var recoveryRoute=false
+    private var recoveryAddress:String?=null
+    private var recoveryFailures=0
+    private var recoveryDueAt=0L
+    @Volatile private var recoveryEpoch=0
+    // Owned exclusively by the serialized RFCOMM worker. Once an initial
+    // read succeeds, the transaction may contain writes and must not replay.
+    private var initialVolumeConfirmed=false
+    private fun resetVolumeRecovery(){
+        recoveryFailures=0;recoveryDueAt=SystemClock.elapsedRealtime()+500L
+        recoveryAddress=classic?.address;recoveryRoute=routedToSpeaker()
+    }
+    private fun autoVolumeRecovery(){
+        if(destroyed || !foreground || classic==null)return
+        val address=classic?.address
+        val connected=routedToSpeaker()
+        if(recoveryAddress!=address || connected!=recoveryRoute){
+            if(connected)volumeVerified=false
+            resetVolumeRecovery()
+        }
+        if(volumeVerified || powerRequestedOff || connectionBusy() || scanCallback!=null || scanDialog!=null ||
+            desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute || activePower!=null || wakeRequestedAt!=0L)return
+        if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return
+        if(Build.VERSION.SDK_INT<31 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return
+        if(adapter?.isEnabled!=true)return
+        val now=SystemClock.elapsedRealtime()
+        if(now<recoveryDueAt || !VolumeRecoveryPolicy.shouldProbe(recoveryFailures,connected))return
+        direct("Đọc âm lượng"){readVolume(it)}
+    }
+    private fun routeChanged(){
+        routeCheckedAt=0
+        if(!destroyed && foreground && ::powerButton.isInitialized){
+            val connected=routedToSpeaker()
+            if(connected && !recoveryRoute){volumeVerified=false;resetVolumeRecovery()}
+            if(micState!=0 && !connected)stopMic("Đã mất kết nối loa.")
+            sync();QuickControls.refresh(this)
+        }
+    }
 
     private fun freshVolumeEvidence()=volumeVerified && PowerPolicy.fresh(lastVolumeEvidenceAt,SystemClock.elapsedRealtime())
     private fun wantsOff()=PowerPolicy.wantsOff(powerRequestedOff,routedToSpeaker() || freshVolumeEvidence() || liveVolume,wakeRequestedAt,SystemClock.elapsedRealtime())
@@ -880,7 +917,7 @@ class MainActivity : Activity() {
             val now=SystemClock.elapsedRealtime()
             reconcileBackground()
             val ready=classic!=null && powerReady() && !busy && !gattBusy && !liveVolume && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence())
-            pollSchedules()
+            pollSchedules();autoVolumeRecovery()
             val idleMinutes=prefs.getInt("idleMinutes",0)
             val state=mediaSnapshot.state?.state
             val playing=state==PlaybackState.STATE_PLAYING
@@ -1341,11 +1378,11 @@ class MainActivity : Activity() {
         android.util.Log.i("BOOM","Dashboard rendered")
         runCatching{audio.registerAudioDeviceCallback(routeCallback,main)}.onFailure{android.util.Log.e("BOOM","Audio callback",it)}
         if(Build.VERSION.SDK_INT<31 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED) {
-            try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; sync(); if(classic!=null)direct("Đọc âm lượng"){ readVolume(it) } } catch(_:Exception){}
+            try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; sync() } catch(_:Exception){}
         }
     }
-    override fun onResume(){super.onResume();foreground=true;ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){foreground=false;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
+    override fun onResume(){super.onResume();foreground=true;ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
+    override fun onPause(){foreground=false;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private var legacyScroll:ScrollView?=null
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;if(immersive)renderExpanded() else {if(micState!=0)stopMic();renderLegacy()};applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderLegacy() {
@@ -1416,7 +1453,7 @@ class MainActivity : Activity() {
         media.addBlock(mediaHeading,0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);attachSpectrum(media);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.30  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.31  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1788,26 +1825,88 @@ class MainActivity : Activity() {
         }}
         showChoices("Loa đã ghép đôi",if(list.isEmpty())"Chưa tìm thấy loa BOOM đã ghép đôi." else "Chọn đúng loa của bạn.",choices+Choice("Mở Bluetooth","Thêm loa mới"){startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))})
     }
+    // Similar to macOS's refreshed service retry: wait for the SDP result,
+    // but keep a bounded deadline so a missing Android broadcast cannot stall.
+    private fun refreshRfcommService(device:BluetoothDevice){
+        val latch=java.util.concurrent.CountDownLatch(1)
+        val receiver=object:BroadcastReceiver(){
+            override fun onReceive(context:Context?,intent:Intent?){
+                if(intent?.action!=BluetoothDevice.ACTION_UUID)return
+                @Suppress("DEPRECATION")
+                val found=intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                if(found?.address==device.address)latch.countDown()
+            }
+        }
+        var registered=false
+        try{
+            val filter=IntentFilter(BluetoothDevice.ACTION_UUID)
+            if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,filter,Context.RECEIVER_EXPORTED) else registerReceiver(receiver,filter)
+            registered=true
+            if(device.fetchUuidsWithSdp())latch.await(1800,TimeUnit.MILLISECONDS)
+        }catch(e:InterruptedException){Thread.currentThread().interrupt();throw e}
+        catch(e:Exception){android.util.Log.d("BOOM","SDP refresh unavailable",e)}
+        finally{if(registered)runCatching{unregisterReceiver(receiver)}}
+    }
     private fun direct(action:String, completion:((Int?)->Unit)?=null, task:(BluetoothSocket)->Int?) {
         val device=classic ?: run{feedback("Chọn loa trước khi thực hiện.");completion?.invoke(null);return}
         if(ScheduleService.running || busy || gattBusy){feedback("Loa đang xử lý lệnh khác.");completion?.invoke(null);return}
         withPermission(onDenied={completion?.invoke(null);if(!destroyed)sync()}) {
             if(destroyed || classic!=device || ScheduleService.running || busy || gattBusy){completion?.invoke(null);return@withPermission}
+            val volumeOperation=action=="Đọc âm lượng" || action=="Đặt âm lượng"
+            val epoch=recoveryEpoch
             busy=true; sync(); note("$action…")
             worker.execute {
-                var s:BluetoothSocket?=null
-                var deadline:java.util.concurrent.ScheduledFuture<*>?=null
                 var result:Int?=null
+                var failed=false
                 var message="Đã gửi lệnh; chưa xác minh trạng thái vật lý."
-                try {
-                    val active=device.createRfcommSocketToServiceRecord(spp); s=active; socket=active
-                    deadline=timer.schedule({ try { active.close() } catch(_:Exception){} },if(action=="Tắt nguồn") 15 else if(action=="Đọc âm lượng") 8 else if(action=="Đặt âm lượng") 20 else 12,TimeUnit.SECONDS)
-                    adapter.cancelDiscovery(); active.connect()
-                    result=task(active)
-                    if(result!=null) message="Đã đọc lại mức âm lượng từ loa."
-                } catch(e:Exception){ message="Chưa xác nhận: "+(e.message ?: "lỗi kết nối") }
-                finally { deadline?.cancel(false); try { s?.close() } catch(_:Exception){}; socket=null }
-                main.post { if(!destroyed){ busy=false; if(classic==device){ if(result!=null){volume=result;volumeVerified=true;lastVolumeEvidenceAt=SystemClock.elapsedRealtime();powerRequestedOff=false;offRequestedAt=0;wakeRequestedAt=0; if(result!!>0 && desiredVolume.get()!=0){lastNonzero=result;rememberVolume(result!!)}} else if(action=="Tắt nguồn" || action=="Đặt âm lượng" || action=="Chỉnh âm lượng" || action=="Đổi trạng thái tắt tiếng" || action=="Đọc âm lượng") {volumeVerified=false;if(action=="Tắt nguồn") volume=null}; note(message) };completion?.invoke(result);sync();drainActions() } }
+                for(attempt in 0..1){
+                    var local:BluetoothSocket?=null
+                    var deadline:java.util.concurrent.ScheduledFuture<*>?=null
+                    initialVolumeConfirmed=false
+                    try{
+                        if(attempt>0){
+                            if(epoch!=recoveryEpoch || Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException("Đã hủy kết nối")
+                            refreshRfcommService(device)
+                            Thread.sleep(350)
+                            if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
+                        }
+                        val active=device.createRfcommSocketToServiceRecord(spp);local=active;socket=active
+                        deadline=timer.schedule({runCatching{active.close()}},if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")10 else if(action=="Đặt âm lượng")25 else 12,TimeUnit.SECONDS)
+                        adapter.cancelDiscovery();active.connect()
+                        if(volumeOperation)Thread.sleep(if(attempt==0)180L else 450L)
+                        if(attempt>0 && epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
+                        result=task(active)
+                        failed=false
+                        if(result!=null)message="Đã đọc lại mức âm lượng từ loa."
+                        break
+                    }catch(e:Exception){
+                        failed=true
+                        android.util.Log.w("BOOM","RFCOMM "+action+" attempt "+(attempt+1),e)
+                        val retry=VolumeRecoveryPolicy.canRetry(volumeOperation,attempt,initialVolumeConfirmed,e is java.io.IOException && e !is java.io.InterruptedIOException,epoch==recoveryEpoch)
+                        message=if(volumeOperation)"Chưa đồng bộ được âm lượng loa." else "Chưa xác nhận: "+(e.message ?: "lỗi kết nối")
+                        if(!retry)break
+                    }finally{
+                        deadline?.cancel(false);runCatching{local?.close()};socket=null
+                    }
+                }
+                main.post{
+                    if(!destroyed){
+                        busy=false
+                        if(classic==device){
+                            if(result!=null){
+                                volume=result;volumeVerified=true;lastVolumeEvidenceAt=SystemClock.elapsedRealtime();powerRequestedOff=false;offRequestedAt=0;wakeRequestedAt=0
+                                recoveryFailures=0;recoveryDueAt=0
+                                if(result!!>0 && desiredVolume.get()!=0){lastNonzero=result;rememberVolume(result!!)}
+                            }else if(volumeOperation || action=="Tắt nguồn" || action=="Chỉnh âm lượng" || action=="Đổi trạng thái tắt tiếng"){
+                                volumeVerified=false
+                                if(action=="Tắt nguồn")volume=null
+                                if(volumeOperation && failed){recoveryFailures=(recoveryFailures+1).coerceAtMost(10);recoveryDueAt=SystemClock.elapsedRealtime()+VolumeRecoveryPolicy.delay(recoveryFailures)}
+                            }
+                            note(message)
+                        }
+                        completion?.invoke(result);sync();drainActions()
+                    }
+                }
             }
         }
     }
@@ -1892,7 +1991,11 @@ class MainActivity : Activity() {
             current
         }
     }
-    private fun readVolume(s:BluetoothSocket)=Protocol.timedVolume(s.inputStream,s.outputStream)
+    private fun readVolume(s:BluetoothSocket):Int{
+        val value=Protocol.timedVolume(s.inputStream,s.outputStream,if(initialVolumeConfirmed)650L else 1800L)
+        initialVolumeConfirmed=true
+        return value
+    }
     private fun setVolume(s:BluetoothSocket,target:Int,initial:Int=readVolume(s)):Int =
         Protocol.moveVolume(initial,target,{readVolume(s)},{packet->Protocol.volumeWrite(s.inputStream,s.outputStream,packet)},{ms->Thread.sleep(ms)})
     // Port of macOS SpeakerHotspotLayout: coordinates are in the actual
@@ -1982,7 +2085,7 @@ class MainActivity : Activity() {
         speakerArt.animate().scaleX(1f).scaleY(1f).setDuration(130).start()
     }
     private fun volumeBoundary(delta:Int):Boolean {
-        val value=desiredVolume.get().takeIf{it>=0} ?: volume ?: return false
+        val value=desiredVolume.get().takeIf{it>=0} ?: volume.takeIf{volumeVerified} ?: return false
         return (delta>0 && value>=31) || (delta<0 && value<=0)
     }
     private fun installHold(view:View,delta:Int){
@@ -2017,13 +2120,13 @@ class MainActivity : Activity() {
     private fun adjust(delta:Int){
         if(classic==null || powerRequestedOff || activePower!=null || queuedPower!=null){feedback(if(classic==null)"Chọn loa trước." else "Loa chưa sẵn sàng.");return}
         if(volumeBoundary(delta)){pulseSpeaker();feedback(if(delta>0)"Âm lượng tối đa" else "Âm lượng tối thiểu");return}
-        val current=desiredVolume.get().takeIf{it>=0} ?: volume
+        val current=desiredVolume.get().takeIf{it>=0} ?: volume.takeIf{volumeVerified}
         if(current==null){pendingRelative=(pendingRelative+delta).coerceIn(-31,31);if(!busy && !gattBusy)direct("Đọc âm lượng"){readVolume(it)};return}
         displayTarget(current+delta)
     }
     private fun mute(){
         if(classic==null || powerRequestedOff || activePower!=null || queuedPower!=null){feedback("Loa chưa sẵn sàng.");return}
-        val current=desiredVolume.get().takeIf{it>=0} ?: volume
+        val current=desiredVolume.get().takeIf{it>=0} ?: volume.takeIf{volumeVerified}
         if(current==null){queuedMute=true;if(!busy && !gattBusy)direct("Đọc âm lượng"){readVolume(it)};return}
         if(current>0){lastNonzero=current;displayTarget(0)}else displayTarget(lastNonzero ?: rememberedVolume() ?: 1)
     }
@@ -2041,12 +2144,13 @@ class MainActivity : Activity() {
         val now=SystemClock.elapsedRealtime()
         if((lastBatteryAttempt!=0L && now-lastBatteryAttempt<60000) || (pinUpdated!=0L && now-pinUpdated<60000))return
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return
-        if(adapter?.isEnabled!=true || (!volumeVerified && batteryLinkedBle()==null))return
+        if(adapter?.isEnabled!=true || (!volumeVerified && !routedToSpeaker() && batteryLinkedBle()==null))return
         val d=batteryLinkedBle() ?: classic ?: return
         lastBatteryAttempt=now;connectBle(d,BleTask.BATTERY,identityConfirmed=true)
     }
     private fun toggleSpeakerPower(){if(powerReady())requestPower(!wantsOff())}
     private fun requestPower(on:Boolean,allowFade:Boolean=true){
+        recoveryEpoch++
         if(ScheduleService.running){feedback("Đang thực hiện lịch nền.");return}
         bleTrace("Power request: "+(if(on)"WAKE" else "OFF"))
         if(classic==null){bleTrace("Power blocked: no Classic selection");choose();return}
@@ -2464,7 +2568,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.30",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.31",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}

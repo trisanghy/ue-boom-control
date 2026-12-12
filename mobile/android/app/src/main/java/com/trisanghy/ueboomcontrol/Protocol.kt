@@ -77,10 +77,10 @@ internal object Protocol {
         if(n !in 1..64) throw IOException("Frame RFCOMM không hợp lệ")
         return ByteArray(n+1).also { f -> f[0]=n.toByte(); for(i in 1..n) f[i]=next().toByte() }
     }
-    fun timedVolume(input: InputStream,out: OutputStream): Int {
+    fun timedVolume(input: InputStream,out: OutputStream,responseTimeoutMs:Long=650L): Int {
         repeat(2) { attempt ->
             send(out,readVolume)
-            val deadline=System.nanoTime()+650_000_000L
+            val deadline=System.nanoTime()+responseTimeoutMs.coerceIn(100L,3000L)*1_000_000L
             try {
                 while(System.nanoTime()<deadline) {
                     val f=timedFrame(input,deadline)
