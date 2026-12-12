@@ -1,5 +1,7 @@
 # UE Boom Control for macOS
 
+<img src="ue-boom-control/Resources/AppIcon.png" alt="BOOM Control icon" width="96" />
+
 > Migrated from [original source](https://github.com/trisanghy/trisanghy.github.io/commit/a676ab1d125a0832a65fbc449fdde321e1ed5a05). Inherited screenshots and DMG retain their original provenance until new CI publishes verified replacements.
 
 **English** · [Tiếng Việt](README.md)

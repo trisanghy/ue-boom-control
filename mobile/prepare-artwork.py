@@ -11,12 +11,12 @@ for m in re.finditer(r'\.init\(id: "([^"]+)", name: "([^"]+)", localName: "([^"]
     ident, name, local, fabric, cap, button = m.groups()
     entries[ident] = dict(id=ident,name=name,fabric=fabric,cap=cap)
 catalog = [entries[i] for i in ids]
-# The approved artwork revision lives in the original macOS repository.
-artwork_origin = "https://github.com/trisanghy/trisanghy.github.io.git"
-subprocess.run(["git","fetch","--depth=1",artwork_origin,revision],cwd=root,check=True)
-fetched_revision = subprocess.check_output(["git","rev-parse","FETCH_HEAD"],cwd=root,text=True).strip()
-if fetched_revision != revision:
-    raise RuntimeError(f"Artwork revision mismatch: {fetched_revision} != {revision}")
+# All platforms use the same immutable tag in the migrated repository.
+subprocess.run(["git","fetch","--depth=1","origin","refs/tags/artwork-"+revision],cwd=root,check=True)
+manifest_data = subprocess.check_output(["git","show","FETCH_HEAD:ue-boom-control/assets/approved/v1/full/manifest.json"],cwd=root)
+grade = json.loads(manifest_data)["referenceGrade"]
+assert grade["revision"] == revision
+assert hashlib.sha1("".join(i+" "+grade["fullSha256"][i]+"\n" for i in ids).encode()).hexdigest() == revision
 ios = root/"mobile/ios/Sources/Assets.xcassets"
 android = root/"mobile/android/app/src/main/assets/speakers"
 android.mkdir(parents=True,exist_ok=True)
@@ -27,6 +27,7 @@ for item in catalog:
         assert original.format == "PNG"
         item["originalWidth"], item["originalHeight"] = original.size
         item["originalSha256"] = hashlib.sha256(data).hexdigest()
+        assert item["originalSha256"] == grade["fullSha256"][ident]
         item["originalBytes"] = len(data)
         image = original.convert("RGBA")
         image.thumbnail((768,768), Image.Resampling.LANCZOS)

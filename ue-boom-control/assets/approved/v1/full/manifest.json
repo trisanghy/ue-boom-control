@@ -1,5 +1,5 @@
 {
-  "source": "Approved AI lineup, not verified official product photography",
+  "source": "User-approved edited artwork; not manufacturer photography",
   "ids": [
     "night",
     "lagoon",
@@ -21,5 +21,55 @@
     "monochrome-art",
     "geo-pacific",
     "camo"
-  ]
+  ],
+  "referenceGrade": {
+    "revision": "bdb0d43bb5a13a55db7a6c001ce9b9c00b023b2d",
+    "solidIds": [
+      "night",
+      "lagoon",
+      "ultraviolet",
+      "heather-gray",
+      "forest",
+      "sunset",
+      "azure-blue",
+      "berry-pink",
+      "cotton-white",
+      "graphite"
+    ],
+    "fullSha256": {
+      "night": "6c06ed1a2be58fd1bab9f59a7aa515709d903f52476be980ccbb6eb43c6a8c22",
+      "lagoon": "9a860905ea269e5d4f096758c763560cd6fc7f07be2928123e56e23311e338f3",
+      "ultraviolet": "3591f75757af4dabb5ec249b988fa7c8b637b98d6e3c31969008bbea17e714c9",
+      "heather-gray": "83a1ecda43635b98481abb2dabba3dce945cad422a1a160341ec261722d5aa14",
+      "forest": "e49742b766aee5873dd8557549f64c65edbbcaed6041c0b1a11e4e8a970697bc",
+      "sunset": "44fb4ad87c89f11a23f26f6d70cbcf72a53031a433b9c2f5de90375c865057b6",
+      "azure-blue": "c5d63fc8cf37109cd6d0658853f53095b1e518c8d461df8802f908eeea3c9cb0",
+      "berry-pink": "249a6514612f77a810136c3f888ed4e0dff335e945482181726e1677cccc912d",
+      "cotton-white": "981fe4ef3a6c530945061dfbf90f546a1e8440eb165cbdd254b8dea98c6b2508",
+      "graphite": "a0c7ee38561438286ea900233b05f7296aebae7c097966ccc3c83e376170de04",
+      "unicorn": "15be095035af9578bc5306bdb633f43d39f5fe9c74617d5455bd814bc388ca08",
+      "tropical": "b6da944ed4f0fea9a810136ac77a28fbcdb0561ed889f9bb3b0165eee474bab7",
+      "avocado": "9a5ab303864658da437721ce88f33aadcbd7225ef5395b54db042b6023b2b854",
+      "peach": "e1fbd4809b3a99af3960920629598d94c5e657964985427c97b13eeb43c05d1e",
+      "lagoon-waves": "025cb193c84050bf16a3d3330837f707bf18f2472596412a322ad39430e0ebd1",
+      "love": "b08a5736f87f0673bb9e64eef10e8e2c8c927b6271b0a28dc4f13e0dcaef4289",
+      "graffiti": "43b1a2bb456e616257dec759fc485b68cca66d430fb116a242b7b71e4f925e1e",
+      "monochrome-art": "8b8454f78244617910f63e29d0c38354b2bf74c26a8d2cf3d4d7af071f18f1a4",
+      "geo-pacific": "d896f4f4da6aa22eec599f3de2e9c9c13b45f4d7ee2456d43e0c2e3c3cb1f2cf",
+      "camo": "80ecc17b30b7725f42168ceb85a1598e2eceafbeb026c4f8431756452141abff"
+    },
+    "approvedSourceSha256": {
+      "azure-blue": "9948bb28847bb6f2f7de761469c9fc6ca6bff462b44d5b2796db221bd0ab90e5",
+      "berry-pink": "4d45b61b818c3f7e28e78487f300587960734baaa17c18855096af15f24eec1c",
+      "cotton-white": "6962f177cb096a09527c613879ced508616fa7176ead112e695e51032ff967a9",
+      "forest": "6a29a9384bab4a9cfa344ded815b8060876550d2023796ff0eee6dc86abd75ae",
+      "graphite": "9bbc471962f37aa314fde214a2ff24605df9472fadcf43ad81b94b320ce400e7",
+      "heather-gray": "102554bb84a9efec08510f738989e6c43b22861c18a1ba022927ed03abd39966",
+      "lagoon": "be93dff65fd9a27fcc44844ae16a0a4fdd1bf9533321ad5f4cabf70265261ec4",
+      "night": "f5d05d8a7661052422e9a54bd7f3e6fbf544ed2547a500dd829ad0631996f79b",
+      "sunset": "533cf36e454316dd5ec44d685736a046653258dd38d437820dc9a434d852a4c0",
+      "ultraviolet": "e9bb019cf21dabbae3b244fbcfe2f6749342fa699bacfef49da3eaa678c93ea2"
+    },
+    "method": "exact approved files; background removal on five opaque images and aspect-preserving resize only"
+  }
 }
