@@ -19,7 +19,7 @@ xcodebuild -project UEBoom.xcodeproj -scheme UEBoom -configuration Debug -sdk ip
 app=simulator-build/Build/Products/Debug-iphonesimulator/UEBoom.app
 test -d "$app"
 pkg=com.trisanghy.ueboomcontrol
-xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
+xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState discharging --batteryLevel 100
 xcrun simctl install "$udid" "$app"
 xcrun simctl launch "$udid" "$pkg"
 sleep 4
@@ -32,6 +32,14 @@ xcrun simctl terminate "$udid" "$pkg"
 xcrun simctl launch "$udid" "$pkg" --capture-appearance
 sleep 3
 xcrun simctl io "$udid" screenshot "$out/03-appearance.png"
+xcrun simctl terminate "$udid" "$pkg"
+xcrun simctl launch "$udid" "$pkg" --capture-expanded
+sleep 3
+xcrun simctl io "$udid" screenshot "$out/04-expanded.png"
+xcrun simctl terminate "$udid" "$pkg"
+xcrun simctl launch "$udid" "$pkg" --capture-size
+sleep 3
+xcrun simctl io "$udid" screenshot "$out/05-size.png"
 for f in "$out"/*.png; do
   test -s "$f"
   sips -g pixelWidth -g pixelHeight "$f"
