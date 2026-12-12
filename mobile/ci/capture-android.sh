@@ -95,6 +95,10 @@ PY
 swipe_art down
 sleep 1
 capture 02-expanded
+adb shell am force-stop "$pkg"
+adb shell am start -W -n "$pkg/.MainActivity"
+sleep 2
+capture 02b-restored-expanded
 if grep -F 'Về giao diện gốc' "$out/foreground.xml"; then exit 1; fi
 grep -F 'Tua bài hát' "$out/foreground.xml" >/dev/null
 grep -F 'Bật micro' "$out/foreground.xml" >/dev/null

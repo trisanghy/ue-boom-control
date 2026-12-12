@@ -93,8 +93,7 @@ class MainActivity : Activity() {
         backdropTint.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(translucent(fabric,0.62f),translucent(cap,0.38f),0x1f000000))
         backdropArt.colorFilter=if(dimmed)artDimFilter else null
         backdropTop.background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(chrome,translucent(chrome,0f)))
-        if(immersive && prefs.getBoolean("hideSystemBars",false)){window.statusBarColor=Color.TRANSPARENT;window.navigationBarColor=Color.TRANSPARENT}
-        else{window.statusBarColor=chrome;window.navigationBarColor=dark}
+        window.statusBarColor=Color.TRANSPARENT;window.navigationBarColor=Color.TRANSPARENT
         heroPanel.background=if(immersive)null else GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(translucent(fabric,if(dimmed)0.15f else 0.23f),translucent(fabric,0.14f),0x06ffffff)).apply{cornerRadius=dp(12).toFloat();setStroke(dp(1),0x1affffff)}
     }
     private val base get()=mix(themeFabric,0xff151720.toInt(),0.84f)
@@ -159,10 +158,18 @@ class MainActivity : Activity() {
         dashboardHost=FrameLayout(this).also{backdropRoot.addView(it,FrameLayout.LayoutParams(-1,-1))}
         backdropRoot.setOnApplyWindowInsetsListener{_,insets->
             val hide=immersive && prefs.getBoolean("hideSystemBars",false)
-            val cutout=if(hide && Build.VERSION.SDK_INT>=28)insets.displayCutout else null
-            // Only inset the interactive content; the artwork and background always fill the window.
-            dashboardHost?.setPadding(cutout?.safeInsetLeft ?: 0,cutout?.safeInsetTop ?: 0,cutout?.safeInsetRight ?: 0,cutout?.safeInsetBottom ?: 0)
-            insets
+            // One owner for window insets in both modes. Background remains edge-to-edge.
+            val cutout=if(Build.VERSION.SDK_INT>=28)insets.displayCutout else null
+            val bars=if(Build.VERSION.SDK_INT>=30)insets.getInsets(WindowInsets.Type.systemBars()) else null
+            val left=maxOf(cutout?.safeInsetLeft ?: 0,if(hide)0 else bars?.left ?: insets.systemWindowInsetLeft)
+            val top=maxOf(cutout?.safeInsetTop ?: 0,if(hide)0 else bars?.top ?: insets.systemWindowInsetTop)
+            val right=maxOf(cutout?.safeInsetRight ?: 0,if(hide)0 else bars?.right ?: insets.systemWindowInsetRight)
+            val bottom=maxOf(cutout?.safeInsetBottom ?: 0,if(hide)0 else bars?.bottom ?: insets.systemWindowInsetBottom)
+            dashboardHost?.let{host->
+                if(host.paddingLeft!=left || host.paddingTop!=top || host.paddingRight!=right || host.paddingBottom!=bottom)
+                    host.setPadding(left,top,right,bottom)
+            }
+            if(Build.VERSION.SDK_INT>=30)WindowInsets.CONSUMED else insets.consumeSystemWindowInsets()
         }
         setContentView(backdropRoot)
     }
@@ -235,8 +242,7 @@ class MainActivity : Activity() {
         val hide=immersive && prefs.getBoolean("hideSystemBars",false)
         if(Build.VERSION.SDK_INT>=28){
             val attrs=window.attributes
-            val mode=if(!hide)WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
-                else if(Build.VERSION.SDK_INT>=30)WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            val mode=if(Build.VERSION.SDK_INT>=30)WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             if(attrs.layoutInDisplayCutoutMode!=mode){attrs.layoutInDisplayCutoutMode=mode;window.attributes=attrs}
         }
@@ -246,16 +252,16 @@ class MainActivity : Activity() {
             window.isNavigationBarContrastEnforced=!hide
         }
         if(Build.VERSION.SDK_INT>=30){
-            window.setDecorFitsSystemWindows(!hide)
+            window.setDecorFitsSystemWindows(false)
             window.insetsController?.let{controller->
                 controller.systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if(hide)controller.hide(WindowInsets.Type.systemBars()) else controller.show(WindowInsets.Type.systemBars())
             }
         }else{
-            window.decorView.systemUiVisibility=if(hide)(View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE) else 0
+            val layout=View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            window.decorView.systemUiVisibility=layout or if(hide)(View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY) else 0
         }
-        if(hide){window.statusBarColor=Color.TRANSPARENT;window.navigationBarColor=Color.TRANSPARENT}
-        else{window.statusBarColor=chromeColor(themeFabric);window.navigationBarColor=base}
+        window.statusBarColor=Color.TRANSPARENT;window.navigationBarColor=Color.TRANSPARENT
         if(::backdropRoot.isInitialized)backdropRoot.requestApplyInsets()
     }
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)applyFullscreen()}
@@ -1000,7 +1006,8 @@ class MainActivity : Activity() {
         super.onCreate(state)
         prefs.edit().remove("manualPowerHost").remove("host").remove("speakerVolumeSwipe").apply()
         finishId=prefs.getString("speakerFinishID","tropical") ?: "tropical"
-        window.statusBarColor=base; window.navigationBarColor=0xff0a1418.toInt()
+        immersive=prefs.getBoolean("lastDashboardExpanded",false)
+        applyFullscreen()
         volumeControlStream=AudioManager.STREAM_MUSIC
         render()
         audio.registerAudioDeviceCallback(routeCallback,main)
@@ -1020,10 +1027,10 @@ class MainActivity : Activity() {
         val scroll=ScrollView(this).apply { isFillViewport=true; isVerticalScrollBarEnabled=false;setBackgroundColor(Color.TRANSPARENT) }
         legacyScroll=scroll
         attachDashboard(scroll)
-        val body=column().apply { setPadding(dp(20),dp(10),dp(20),dp(24)) }
+        val body=column().apply { setPadding(dp(16),dp(2),dp(16),dp(20)) }
         scroll.addView(body)
         dashboardContent=body
-        val hero=column().apply {setPadding(dp(16),dp(16),dp(16),dp(15))};heroPanel=hero
+        val hero=column().apply {setPadding(dp(16),dp(8),dp(16),dp(12))};heroPanel=hero
         val info=row()
         info.addView(settingsIcon(),LinearLayout.LayoutParams(dp(40),dp(40)))
         info.addView(scheduleIcon(),LinearLayout.LayoutParams(dp(40),dp(40)).apply{leftMargin=dp(5)})
@@ -1071,12 +1078,12 @@ class MainActivity : Activity() {
         controls.addBlock(volumeRow,4)
         minusButton=button(""){adjust(-1)};plusButton=button(""){adjust(1)}
         refreshButton=button("Đồng bộ"){direct("Đọc âm lượng"){readVolume(it)}}
-        hero.addBlock(controls,0);body.addBlock(hero,12)
+        hero.addBlock(controls,0);body.addBlock(hero,0)
         soundStatus=label("",11f)
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.8  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.9  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1202,14 +1209,14 @@ class MainActivity : Activity() {
         val direction=if(immersive)-1 else 1
         val outgoing=dashboardHost?.getChildAt(0)
         if(!android.animation.ValueAnimator.areAnimatorsEnabled() || outgoing==null){
-            immersive=!immersive;render();switchingDashboard=false;return
+            immersive=!immersive;prefs.edit().putBoolean("lastDashboardExpanded",immersive).apply();render();switchingDashboard=false;return
         }
         outgoing.animate().cancel()
         outgoing.animate().alpha(0.68f).translationY(dp(18*direction).toFloat()).setDuration(100)
             .setInterpolator(android.view.animation.AccelerateInterpolator()).start()
         main.postDelayed({
             if(destroyed){switchingDashboard=false;return@postDelayed}
-            immersive=!immersive;render()
+            immersive=!immersive;prefs.edit().putBoolean("lastDashboardExpanded",immersive).apply();render()
             val incoming=dashboardHost?.getChildAt(0)
             if(incoming==null){switchingDashboard=false;return@postDelayed}
             incoming.alpha=0.68f;incoming.translationY=dp(-18*direction).toFloat()
@@ -1958,7 +1965,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.8",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.9",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
