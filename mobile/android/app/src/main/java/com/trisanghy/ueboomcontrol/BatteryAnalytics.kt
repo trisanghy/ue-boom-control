@@ -17,10 +17,11 @@ internal object BatteryAnalytics{
         for((a,b) in recent.zipWithNext()){
             val delta=b.percent-a.percent
             val elapsed=b.at-a.at
-            if(elapsed !in 300000L..MAX_GAP || graphLink(a,b)!=1)continue
+            // Sparse but plausible readings can support a provisional projection, not a recorded charge session.
+            if(elapsed !in 60000L..60*60000L || graphLink(a,b)==0)continue
             val hours=elapsed/HOUR
             if(delta>0 && delta/hours in 2.0..100.0){up+=delta;upHours+=hours}
-            if(delta<0 && mode>=0 && a.mode==mode && b.mode==mode &&
+            if(elapsed<=MAX_GAP && delta<0 && mode>=0 && a.mode==mode && b.mode==mode &&
                 (mode==0 || (volume>=0 && a.volume>=0 && b.volume>=0 && kotlin.math.abs(a.volume-volume)<=5 && kotlin.math.abs(b.volume-volume)<=5)) &&
                 -delta/hours in 0.5..20.0){down-=delta;downHours+=hours}
         }

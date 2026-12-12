@@ -43,6 +43,15 @@ class BatteryAnalyticsTest{
         assertNull(BatteryAnalytics.forecast(draining,1,31,draining.last().at).remainingHours)
         assertNull(BatteryAnalytics.forecast(draining,1,12,draining.last().at+BatteryAnalytics.MAX_GAP+1).remainingHours)
     }
+    @Test fun sparseChargingTrendCanProjectWithoutInventingSession(){
+        val samples=points(listOf(58,72,81),step=25)
+        val now=samples.last().at
+        val forecast=BatteryAnalytics.forecast(samples,1,12,now)
+        assertNotNull(forecast.chargeHours)
+        assertTrue(forecast.provisional)
+        assertTrue(BatteryAnalytics.charges(samples,now).isEmpty())
+        assertNull(forecast.remainingHours)
+    }
     @Test fun noInventedEstimateFromOneReading(){
         val samples=points(listOf(55))
         assertNull(BatteryAnalytics.estimate(samples,1,12,samples.last().at).remainingHours)

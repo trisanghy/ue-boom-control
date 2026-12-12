@@ -24,6 +24,7 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.RIGHT;canvas.drawText("$p%",left-dp(4f),y+dp(3f),paint)
         }
         val span=(to-from).coerceAtLeast(1)
+        paint.style=Paint.Style.FILL;paint.pathEffect=null
         val latest=samples.maxByOrNull{it.at}
         val forecasts=listOfNotNull(forecast.remainingHours?.takeIf{it>0},forecast.chargeHours?.takeIf{it>0})
         val futureHours=forecasts.maxOrNull() ?: 0.0
@@ -56,19 +57,20 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             val mid=(x0+x1)/2f
             val path=Path().apply{moveTo(x0,y0);cubicTo(mid,y0,mid,y1,x1,y1)}
             paint.style=Paint.Style.STROKE
-            paint.pathEffect=if(kind==2)android.graphics.DashPathEffect(floatArrayOf(dp(4f),dp(4f)),0f) else null
-            paint.alpha=if(kind==2)155 else 255
+            // Historical samples always use a solid line; only future projections are faint.
+            paint.pathEffect=null
+            paint.alpha=255
             canvas.drawPath(path,paint)
         }
         paint.pathEffect=null;paint.style=Paint.Style.FILL;paint.alpha=255
         for(sample in ordered)canvas.drawCircle(x(sample.at),y(sample.percent),dp(2f),paint)
         if(latest!=null && futureHours>0){
-            paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.8f);paint.alpha=105
+            paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.8f);paint.alpha=90
             paint.pathEffect=android.graphics.DashPathEffect(floatArrayOf(dp(4f),dp(3f)),0f)
             fun project(hours:Double?,target:Int){
                 if(hours==null || hours<=0)return
                 val end=historyRight+(right-historyRight)*(hours/futureHours).toFloat()
-                val startX=x(latest.at);val startY=y(latest.percent)
+                val startX=historyRight;val startY=y(latest.percent)
                 val endY=y(target);val mid=(startX+end)/2f
                 canvas.drawPath(Path().apply{moveTo(startX,startY);cubicTo(mid,startY,mid,endY,end,endY)},paint)
             }
