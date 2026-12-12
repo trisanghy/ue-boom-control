@@ -22,7 +22,7 @@ actor OriginalArtworkStore {
             return cached
         }
         // The generator fetches this exact commit from the original Mac repository.
-        guard let url = URL(string: "https://raw.githubusercontent.com/trisanghy/trisanghy.github.io/" + revision + "/ue-boom-control/assets/approved/v1/full/" + id + ".png") else {
+        guard let url = URL(string: "https://raw.githubusercontent.com/trisanghy/ue-boom-control/artwork-" + revision + "/ue-boom-control/assets/approved/v1/full/" + id + ".png") else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)

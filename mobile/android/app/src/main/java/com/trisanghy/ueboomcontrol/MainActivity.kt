@@ -2627,7 +2627,7 @@ class MainActivity : Activity() {
                     isClickable=true
                     setOnClickListener{
                         finishId=item.id
-                        prefs.edit().putString("speakerFinishID",finishId).apply();QuickControls.refreshIfChanged(this)
+                        prefs.edit().putString("speakerFinishID",finishId).apply();QuickControls.refreshIfChanged(this@MainActivity)
                         dialog.dismiss()
                         render();refreshDialogTheme()
                         val previous=settingsDialog

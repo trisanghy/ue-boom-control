@@ -19,7 +19,7 @@ jobs:
   android:
     permissions:
       contents: write
-    if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[ios-port]')) || (github.event_name == 'workflow_dispatch' && inputs.platform != 'ios')
+    if: (github.event_name == 'push' && (!contains(github.event.head_commit.message, '[ios-port]') || contains(github.event.head_commit.message, '[artwork-both]'))) || (github.event_name == 'workflow_dispatch' && inputs.platform != 'ios')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -103,18 +103,18 @@ jobs:
           set -eu
           mkdir -p ../../dist/android
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$signer" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out ../../dist/android/BOOM-Control-0.4.35.apk app/build/outputs/apk/debug/app-debug.apk
-          "$signer" verify --verbose --print-certs ../../dist/android/BOOM-Control-0.4.35.apk | tee ../../dist/android/SIGNING.txt
+          "$signer" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out ../../dist/android/BOOM-Control-0.4.36.apk app/build/outputs/apk/debug/app-debug.apk
+          "$signer" verify --verbose --print-certs ../../dist/android/BOOM-Control-0.4.36.apk | tee ../../dist/android/SIGNING.txt
           actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' ../../dist/android/SIGNING.txt | head -n 1 | tr -d '\r: ' | tr 'A-F' 'a-f')
           expected=$(tr -d '\r: \n' < "$RUNNER_TEMP/boom-cert.sha256" | tr 'A-F' 'a-f')
           echo "APK signer digest: $actual; expected: $expected"
           test -n "$actual" && test "$actual" = "$expected"
-          cp ../../dist/android/BOOM-Control-0.4.35.apk app/build/outputs/apk/debug/app-debug.apk
+          cp ../../dist/android/BOOM-Control-0.4.36.apk app/build/outputs/apk/debug/app-debug.apk
           cd ../../dist/android
           sha256sum *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: BOOM-Control-Android-0.4.35
+          name: BOOM-Control-Android-0.4.36
           path: dist/android/
           if-no-files-found: error
       - name: Publish verified Android update
@@ -163,7 +163,7 @@ jobs:
           path: dist/screenshots/android/
           if-no-files-found: error
   ios:
-    if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[ios-port]')) || (github.event_name == 'workflow_dispatch' && inputs.platform != 'android')
+    if: (github.event_name == 'push' && (contains(github.event.head_commit.message, '[ios-port]') || contains(github.event.head_commit.message, '[artwork-both]'))) || (github.event_name == 'workflow_dispatch' && inputs.platform != 'android')
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
@@ -205,13 +205,13 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' package/Payload/UEBoom.app/Info.plist
           test -s package/Payload/UEBoom.app/UEBoom
           lipo package/Payload/UEBoom.app/UEBoom -verify_arch arm64
-          (cd package && zip -qry ../../../dist/ios/BOOM-Control-0.3.1-unsigned.ipa Payload)
+          (cd package && zip -qry ../../../dist/ios/BOOM-Control-0.3.2-unsigned.ipa Payload)
           cd ../../dist/ios
-          unzip -t BOOM-Control-0.3.1-unsigned.ipa
+          unzip -t BOOM-Control-0.3.2-unsigned.ipa
           shasum -a 256 *.ipa > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: BOOM-Control-iOS-0.3.1-unsigned
+          name: BOOM-Control-iOS-0.3.2-unsigned
           path: dist/ios/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4

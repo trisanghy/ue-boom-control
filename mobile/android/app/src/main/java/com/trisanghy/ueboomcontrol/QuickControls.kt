@@ -132,7 +132,7 @@ class BoomWidget:AppWidgetProvider(){
             if(id==artworkId)return
             artworkId=id;backgrounds.evictAll()
             fabric=0xff315b55.toInt();cap=0xff25343b.toInt()
-            thumb=runCatching{context.assets.open("speakers/"+id+"-thumb.png").use{BitmapFactory.decodeStream(it,BitmapFactory.Options().apply{inSampleSize=2})}}.getOrNull()
+            thumb=runCatching{context.assets.open("speakers/"+id+"-thumb.png").use { stream -> BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize=2 }) }}.getOrNull()
             runCatching{
                 val catalog=org.json.JSONArray(context.assets.open("speakers/catalog.json").bufferedReader().use{it.readText()})
                 for(j in 0 until catalog.length()){
