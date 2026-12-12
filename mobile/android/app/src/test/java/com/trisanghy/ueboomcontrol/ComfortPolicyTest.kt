@@ -20,4 +20,10 @@ class ComfortPolicyTest {
         assertEquals(-2,ComfortPolicy.swipeSteps(45f,22f))
         assertEquals(31,ComfortPolicy.swipeSteps(-9999f,22f))
     }
+    @Test fun releaseSelectionRequiresActualAndroidApk(){
+        assertEquals("0.4.10",ComfortPolicy.apkVersion("BOOM-Control-0.4.10.apk"))
+        assertNull(ComfortPolicy.apkVersion("BOOM-Control-0.4.10.ipa"))
+        assertTrue(ComfortPolicy.newer("0.4.10","0.4.2"))
+        assertFalse(ComfortPolicy.newer("0.4.2","0.4.2"))
+    }
 }

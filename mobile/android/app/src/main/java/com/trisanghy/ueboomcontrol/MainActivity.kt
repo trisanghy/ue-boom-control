@@ -331,6 +331,94 @@ class MainActivity : Activity() {
     private var lowBatteryWarned=false
     private var fadeInProgress=false
     private var lastTrackTint:Int?=null
+    private val maintenanceWorker=Executors.newSingleThreadExecutor()
+    private val backupBooleans=listOf("hideSystemBars","batteryPercentInside","tapHaptic","speakerVolumeSwipe","musicMotion","albumTint","compactEmptyMedia","swapMainButtons","autoBattery","voiceLowBattery","fadeBeforeOff","liveSlider","autoUpdateCheck")
+    private val backupNumbers by lazy{mapOf("speakerImagePercent" to sizeOptions,"controlScale" to listOf(90,100,110,120),"idleMinutes" to listOf(0,5,15,30,60))}
+    private fun chooseBackup(export:Boolean){
+        val action=if(export)Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT
+        val intent=Intent(action).apply{addCategory(Intent.CATEGORY_OPENABLE);type="application/json";if(export)putExtra(Intent.EXTRA_TITLE,"BOOM-Control-settings.json")}
+        runCatching{startActivityForResult(intent,if(export)201 else 202)}.onFailure{feedback("Không mở được trình chọn tệp.")}
+    }
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        super.onActivityResult(requestCode,resultCode,data)
+        if(resultCode!=RESULT_OK || requestCode !in 201..202)return
+        val uri=data?.data ?: return
+        if(requestCode==201){
+            val values=prefs.all
+            val payload=org.json.JSONObject().put("schema",1)
+            val settings=org.json.JSONObject()
+            for(key in backupBooleans+backupNumbers.keys+"speakerFinishID"){val value=values[key];if(value!=null)settings.put(key,value)}
+            payload.put("settings",settings)
+            maintenanceWorker.execute{
+                val success=runCatching{contentResolver.openOutputStream(uri)?.use{it.write(payload.toString(2).toByteArray(Charsets.UTF_8))} ?: error("Không mở được tệp")}.isSuccess
+                main.post{if(!destroyed)feedback(if(success)"Đã xuất cài đặt." else "Không thể xuất cài đặt.")}
+            }
+        }else{
+            maintenanceWorker.execute{
+                val parsed=runCatching{
+                    val input=contentResolver.openInputStream(uri) ?: error("Không mở được tệp")
+                    val bytes=input.use{stream->
+                        val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(4096)
+                        while(true){val count=stream.read(buffer);if(count<0)break;if(out.size()+count>65536)error("Tệp quá lớn");out.write(buffer,0,count)}
+                        out.toByteArray()
+                    }
+                    val root=org.json.JSONObject(bytes.toString(Charsets.UTF_8))
+                    require(root.getInt("schema")==1);root.getJSONObject("settings")
+                }.getOrNull()
+                main.post{
+                    if(destroyed)return@post
+                    if(parsed==null){feedback("Tệp cài đặt không hợp lệ.");return@post}
+                    val edit=prefs.edit()
+                    for(key in backupBooleans){val value=parsed.opt(key);if(value is Boolean)edit.putBoolean(key,value)}
+                    for((key,allowed) in backupNumbers){val value=parsed.opt(key);if(value is Int && value in allowed)edit.putInt(key,value)}
+                    val finish=parsed.opt("speakerFinishID")
+                    if(finish is String && finishes.any{it.id==finish})edit.putString("speakerFinishID",finish)
+                    edit.apply();finishId=prefs.getString("speakerFinishID","tropical") ?: "tropical"
+                    idleSince=0;render();feedback("Đã nhập cài đặt giao diện và điều khiển.")
+                }
+            }
+        }
+    }
+    private var updateChecking=false
+    private var updateStatus="Chưa kiểm tra bản phát hành"
+    private fun checkRelease(manual:Boolean=false){
+        if(destroyed || updateChecking)return
+        if(!manual && (!prefs.getBoolean("autoUpdateCheck",true) || System.currentTimeMillis()-prefs.getLong("lastUpdateCheck",0L) in 0L..86400000L))return
+        updateChecking=true
+        maintenanceWorker.execute{
+            val outcome=runCatching{
+                val connection=java.net.URL("https://api.github.com/repos/trisanghy/ue-boom-control/releases?per_page=10").openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout=5000;connection.readTimeout=5000
+                connection.setRequestProperty("Accept","application/vnd.github+json")
+                try{
+                    require(connection.responseCode==200)
+                    val body=connection.inputStream.bufferedReader().use{reader->val out=StringBuilder();val buffer=CharArray(4096);while(true){val n=reader.read(buffer);if(n<0)break;if(out.length+n>1000000)error("Phản hồi quá lớn");out.append(buffer,0,n)};out.toString()}
+                    val releases=org.json.JSONArray(body)
+                    var newest:String?=null
+                    for(i in 0 until releases.length()){
+                        val release=releases.getJSONObject(i)
+                        if(release.optBoolean("draft"))continue
+                        val assets=release.optJSONArray("assets") ?: continue
+                        for(j in 0 until assets.length()){
+                            val name=assets.getJSONObject(j).optString("name")
+                            val version=ComfortPolicy.apkVersion(name) ?: continue
+                            if(ComfortPolicy.newer(version,"0.4.2") && (newest==null || ComfortPolicy.newer(version,newest!!)))newest=version
+                        }
+                    }
+                    newest
+                }finally{connection.disconnect()}
+            }
+            main.post{
+                updateChecking=false;if(destroyed)return@post
+                if(outcome.isSuccess){
+                    prefs.edit().putLong("lastUpdateCheck",System.currentTimeMillis()).apply()
+                    updateStatus=outcome.getOrNull()?.let{"Có bản APK phát hành $it"} ?: "Chưa thấy APK phát hành mới hơn"
+                }else updateStatus="Không kiểm tra được bản phát hành"
+                if(manual)feedback(updateStatus)
+            }
+        }
+    }
+
     private fun deviceKey(prefix:String)=classic?.address?.let{prefix+it}
     private fun displayName():String {
         val alias=deviceKey("alias.")?.let{prefs.getString(it,null)}
@@ -477,7 +565,20 @@ class MainActivity : Activity() {
                 val metadata=selected?.first?.metadata
                 val tint=runCatching{
                     val art=metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                    art?.let{it.getPixel(it.width/2,it.height/2)}
+                    art?.let{bitmap->
+                        val buckets=HashMap<Int,Int>()
+                        for(y in 1..5)for(x in 1..5){
+                            val pixel=bitmap.getPixel(bitmap.width*x/6,bitmap.height*y/6)
+                            if(Color.alpha(pixel)>128){
+                                val r=Color.red(pixel);val g=Color.green(pixel);val b=Color.blue(pixel)
+                                if(maxOf(r,g,b)-minOf(r,g,b)>28){
+                                    val key=Color.rgb((r/32)*32+16,(g/32)*32+16,(b/32)*32+16)
+                                    buckets[key]=(buckets[key] ?: 0)+1
+                                }
+                            }
+                        }
+                        buckets.maxByOrNull{it.value}?.key
+                    }
                 }.getOrNull()
                 MediaSnapshot(selected?.first,metadata,selected?.second,granted,tint)
             }.getOrElse{MediaSnapshot(null,null,null,false)}
@@ -653,7 +754,7 @@ class MainActivity : Activity() {
             try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; sync(); if(classic!=null)direct("Đọc âm lượng"){ readVolume(it) } } catch(_:Exception){}
         }
     }
-    override fun onResume(){super.onResume();foreground=true;mediaLastRead=0;routeCheckedAt=0;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll)}
+    override fun onResume(){super.onResume();foreground=true;mediaLastRead=0;routeCheckedAt=0;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,2500);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);checkRelease()}
     override fun onPause(){foreground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private var legacyScroll:ScrollView?=null
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;if(immersive)renderExpanded() else {if(micState!=0)stopMic();renderLegacy()};applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
@@ -747,7 +848,7 @@ class MainActivity : Activity() {
         val media=card();media.addBlock(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f},0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);body.addBlock(media)
         detail=label(lastDetail,13f,0xffb6c7ca.toInt()); body.addBlock(detail)
-        body.addBlock(label("0.4.1  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.2  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1632,11 +1733,15 @@ class MainActivity : Activity() {
         }
         thickenSeek(slider);media.addBlock(slider,0)
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.1",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.2",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
-        settingAction(credits,"Phiên bản mới","Mở trang phát hành GitHub"){openProjectLink("https://github.com/trisanghy/ue-boom-control/releases")}
+        settingToggle(credits,"Tự kiểm tra bản mới","autoUpdateCheck",true,"Kiểm tra APK phát hành tối đa mỗi ngày"){if(it)checkRelease(true)}
+        settingAction(credits,"Kiểm tra bản mới",updateStatus){checkRelease(true)}
+        settingAction(credits,"Trang tải bản phát hành","Mở GitHub Releases"){openProjectLink("https://github.com/trisanghy/ue-boom-control/releases")}
+        settingAction(credits,"Xuất cài đặt","Tệp JSON, không chứa MAC hoặc dữ liệu Bluetooth"){chooseBackup(true)}
+        settingAction(credits,"Nhập cài đặt","Dùng tệp đã xuất từ thiết bị khác"){chooseBackup(false)}
         settingAction(credits,"GitHub","Mã nguồn dự án"){openProjectLink("https://github.com/trisanghy/ue-boom-control")}
         settingAction(credits,"Đóng góp / Pull request","Góp ý và phát triển dự án"){openProjectLink("https://github.com/trisanghy/ue-boom-control/pulls")}
         settingAction(credits,"Chia sẻ ứng dụng","Giới thiệu BOOM Control"){
@@ -1672,7 +1777,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
     }
     override fun onDestroy(){
-        destroyed=true;stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);contentResolver.unregisterContentObserver(audioObserver);audio.unregisterAudioDeviceCallback(routeCallback);artworkWorker.shutdownNow();mediaWorker.shutdownNow();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
+        destroyed=true;stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);contentResolver.unregisterContentObserver(audioObserver);audio.unregisterAudioDeviceCallback(routeCallback);artworkWorker.shutdownNow();mediaWorker.shutdownNow();maintenanceWorker.shutdownNow();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
     }
     private fun appearance(){
         val scroll=ScrollView(this)
