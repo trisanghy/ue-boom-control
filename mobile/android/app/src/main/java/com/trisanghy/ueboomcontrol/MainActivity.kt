@@ -982,14 +982,17 @@ class MainActivity : Activity() {
         seek.thumb=thumb;seek.thumbOffset=dp(6)
         seek.setPadding(dp(10),0,dp(10),0);seek.minimumHeight=dp(48);seek.minHeight=dp(48)
     }
-    private fun launchPlayerPackage(packageName:String):Boolean=runCatching{
-        if(Build.VERSION.SDK_INT>=33){
-            packageManager.getLaunchIntentSenderForPackage(packageName).sendIntent(this,0,null,null,null);true
-        }else{
-            val launch=packageManager.getLaunchIntentForPackage(packageName)
-            if(launch!=null){startActivity(launch);true}else false
-        }
-    }.getOrDefault(false)
+    private fun launchPlayerPackage(sourcePackage:String):Boolean{
+        if(sourcePackage.isBlank() || sourcePackage==packageName)return false
+        // Direct foreground activity launch avoids a silently blocked PendingIntent on newer Android.
+        val direct=packageManager.getLaunchIntentForPackage(sourcePackage)
+        if(direct!=null && runCatching{startActivity(direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));true}.getOrDefault(false))return true
+        val launcher=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(sourcePackage).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if(runCatching{startActivity(launcher);true}.getOrDefault(false))return true
+        return Build.VERSION.SDK_INT>=33 && runCatching{
+            packageManager.getLaunchIntentSenderForPackage(sourcePackage).sendIntent(this,0,null,null,null);true
+        }.getOrDefault(false)
+    }
 
     private fun openDefaultPlayer():Boolean{
         val music=Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_MUSIC)
@@ -1019,14 +1022,23 @@ class MainActivity : Activity() {
             if(!openDefaultPlayer())feedback("Không tìm thấy ứng dụng phát nhạc mặc định.")
             return
         }
-        if(runCatching{controller.sessionActivity?.let{it.send();true} ?: false}.getOrDefault(false))return
-        if(!launchPlayerPackage(controller.packageName))feedback("Không mở được ứng dụng nguồn: "+controller.packageName)
+        val source=controller.packageName
+        if(launchPlayerPackage(source))return
+        val opened=runCatching{
+            val pending=controller.sessionActivity ?: return@runCatching false
+            if(pending.creatorPackage!=source || !pending.isActivity)return@runCatching false
+            val options=android.app.ActivityOptions.makeBasic()
+            if(Build.VERSION.SDK_INT>=34)options.setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+            pending.send(this,0,null,null,null,null,options.toBundle());true
+        }.getOrDefault(false)
+        if(!opened)feedback("Không mở được ứng dụng nguồn: "+source)
     }
     
     private var swipeX=0f
     private var swipeY=0f
     private var swipeAllowed=false
     private var swipeConsumed=false
+    private var mediaTapCandidate:View?=null
     private lateinit var topControls:View
     private lateinit var musicPanel:View
     private lateinit var volumePanel:View
@@ -1371,11 +1383,10 @@ class MainActivity : Activity() {
         bindMediaOpenArea(media)
         val mediaHeading=row()
         mediaHeading.addWeight(label("PHÁT NHẠC",11f,0xffb0b3c0.toInt(),true).apply{letterSpacing=0.12f})
-        mediaHeading.addView(label("↗",18f,accent,true))
         media.addBlock(mediaHeading,0)
         val keys=row();keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,22);contentDescription="Bài trước"});playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{icon(this,"play",Color.WHITE,22);contentDescription="Phát / Dừng"};keys.addWeight(playButton,6);keys.addWeight(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,22);contentDescription="Bài tiếp"},6);media.addBlock(keys,8);attachSpectrum(media);body.addBlock(media)
         detail=label("",13f,0xffb6c7ca.toInt())
-        body.addBlock(label("0.4.21  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
+        body.addBlock(label("0.4.22  •  BOOM Control",11f,0xff839da3.toInt()).apply { gravity=Gravity.CENTER },14)
         sync();updateMedia()
     }
 
@@ -1428,7 +1439,6 @@ class MainActivity : Activity() {
         trackTitle=label("Chưa có bài hát",15f,bold=true).apply{setSingleLine(true);ellipsize=android.text.TextUtils.TruncateAt.MARQUEE;marqueeRepeatLimit=-1;isSelected=true}
         trackArtist=label("Mở ứng dụng phát nhạc",11f,0xffb6c7ca.toInt()).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         trackInfo.addBlock(trackTitle,0);trackInfo.addBlock(trackArtist,4);meta.addWeight(trackInfo)
-        meta.addView(label("↗",20f,accent,true).apply{gravity=Gravity.CENTER;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(dp(28),dp(40)))
         bindMediaOpenArea(media)
         bindMediaOpenArea(meta)
         for(v in listOf(trackImage,trackTitle,trackArtist,trackInfo)){
@@ -1527,27 +1537,45 @@ class MainActivity : Activity() {
         val loc=IntArray(2);view.getLocationOnScreen(loc)
         return x>=loc[0] && x<=loc[0]+view.width && y>=loc[1] && y<=loc[1]+view.height
     }
+    private fun mediaControlAt(view:View,x:Float,y:Float):Boolean{
+        if(!within(view,x,y))return false
+        if(view is Button || view is SeekBar)return true
+        if(view is ViewGroup)for(i in 0 until view.childCount)if(mediaControlAt(view.getChildAt(i),x,y))return true
+        return false
+    }
     override fun dispatchTouchEvent(ev:MotionEvent):Boolean{
-        if(switchingDashboard)return true
-        if(!::artFrame.isInitialized || themedDialogs.isNotEmpty())return super.dispatchTouchEvent(ev)
+        if(switchingDashboard){mediaTapCandidate=null;return true}
+        if(!::artFrame.isInitialized || themedDialogs.isNotEmpty()){mediaTapCandidate=null;return super.dispatchTouchEvent(ev)}
         when(ev.actionMasked){
             MotionEvent.ACTION_DOWN->{
                 swipeX=ev.rawX;swipeY=ev.rawY;swipeConsumed=false
                 val hotspot=within(artPlus,swipeX,swipeY) || within(artMinus,swipeX,swipeY)
                 val slider=within(volumeSlider,swipeX,swipeY) || (immersive && ::trackSeek.isInitialized && within(trackSeek,swipeX,swipeY))
                 val inMedia=::musicPanel.isInitialized && within(musicPanel,swipeX,swipeY)
+                mediaTapCandidate=if(inMedia && !mediaControlAt(musicPanel,swipeX,swipeY))musicPanel else null
                 swipeAllowed=!slider && !hotspot && !inMedia && (immersive || (legacyScroll?.scrollY ?: 0)<=dp(8))
             }
-            MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_CANCEL->{swipeAllowed=false}
+            MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_CANCEL->{swipeAllowed=false;mediaTapCandidate=null}
             MotionEvent.ACTION_MOVE->{
                 val dx=ev.rawX-swipeX;val dy=ev.rawY-swipeY
+                if(!DashboardPolicy.isMediaTap(dx,dy,ViewConfiguration.get(this).scaledTouchSlop.toFloat(),true,false))mediaTapCandidate=null
                 if(!swipeConsumed && swipeAllowed && DashboardPolicy.shouldSwitch(dx,dy,dp(if(immersive)92 else 65).toFloat(),immersive)){
                     val cancel=MotionEvent.obtain(ev);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle()
                     swipeConsumed=true;switchDashboard();return true
                 }
 
             }
-            MotionEvent.ACTION_UP->{swipeAllowed=false}
+            MotionEvent.ACTION_UP->{
+                swipeAllowed=false
+                val panel=mediaTapCandidate;mediaTapCandidate=null
+                if(panel!=null && panel===musicPanel &&
+                    DashboardPolicy.isMediaTap(ev.rawX-swipeX,ev.rawY-swipeY,ViewConfiguration.get(this).scaledTouchSlop.toFloat(),within(panel,ev.rawX,ev.rawY),mediaControlAt(panel,ev.rawX,ev.rawY))){
+                    // Cancel the original child gesture so marquee, image, spectrum and parent cannot launch twice.
+                    val cancel=MotionEvent.obtain(ev);cancel.action=MotionEvent.ACTION_CANCEL
+                    super.dispatchTouchEvent(cancel);cancel.recycle()
+                    panel.performClick();return true
+                }
+            }
         }
         if(swipeConsumed){if(ev.actionMasked==MotionEvent.ACTION_UP || ev.actionMasked==MotionEvent.ACTION_CANCEL)swipeConsumed=false;return true}
         return super.dispatchTouchEvent(ev)
@@ -2290,7 +2318,7 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control  •  0.4.21",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control  •  0.4.22",16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")}
