@@ -21,8 +21,7 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         val ordered=samples.filter{it.at in from..to && it.percent in 0..100}.sortedBy{it.at}.distinctBy{it.at}
         val latest=ordered.lastOrNull()
         val voltage=ordered.filter{it.voltageMv?.let{v->v in 2500..5000}==true}
-        val vMin=minOf(3000,voltage.minOfOrNull{it.voltageMv!!} ?: 3000)
-        val vMax=maxOf(4500,voltage.maxOfOrNull{it.voltageMv!!} ?: 4500)
+        val (vMin,vMax)=BatteryAnalytics.voltageAxis(voltage.mapNotNull{it.voltageMv})
         val orange=0xffffa04d.toInt()
         val projections=if(latest!=null)listOfNotNull(
             forecast.remainingHours?.takeIf{!forecast.charging && it.isFinite() && it>0 && latest.percent>0}?.let{it to 0},
@@ -42,9 +41,18 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             val yy=y(p)
             paint.color=0x25ffffff;paint.strokeWidth=dp(1f);canvas.drawLine(left,yy,right,yy,paint)
             paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.RIGHT;canvas.drawText("$p%",left-dp(4f),yy+dp(3f),paint)
-            paint.color=orange;paint.textAlign=Paint.Align.LEFT
-            canvas.drawText(String.format(Locale.US,"%.2f",(vMin+(vMax-vMin)*p/100.0)/1000.0),right+dp(4f),yy+dp(3f),paint)
         }
+        paint.color=orange;paint.textAlign=Paint.Align.LEFT
+        val ticks=(listOf(vMin,3000,3500,4000,vMax).filter{it in vMin..vMax}.distinct()).sorted()
+        for(mv in ticks){
+            if(mv!=vMax && vMax-mv<180)continue
+            canvas.drawText(String.format(Locale.US,"%.2f",mv/1000.0),right+dp(4f),yVolt(mv)+dp(3f),paint)
+        }
+        // 4.20 V reference only; preserve measured values even above 4.25 V.
+        paint.color=0x80ffa04d.toInt();paint.strokeWidth=dp(1f)
+        paint.pathEffect=DashPathEffect(floatArrayOf(dp(4f),dp(3f)),0f)
+        canvas.drawLine(left,yVolt(4200),right,yVolt(4200),paint)
+        paint.pathEffect=null
         val format=SimpleDateFormat(if(axis.end-axis.start>48*3600000L)"dd/MM" else "HH:mm",Locale.getDefault())
         paint.color=0xffb6c7ca.toInt()
         paint.textAlign=Paint.Align.LEFT;canvas.drawText(format.format(Date(axis.start)),left,height-dp(17f),paint)
