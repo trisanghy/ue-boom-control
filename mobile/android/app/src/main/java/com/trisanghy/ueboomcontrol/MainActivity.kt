@@ -590,7 +590,6 @@ class MainActivity : Activity() {
     private var updateStatus="Kiểm tra phiên bản"
     private var pendingInstaller=false
     private fun checkRelease(manual:Boolean=false){
-        if(manual){feedback("Bản LAB cập nhật riêng từ GitHub Actions.");return}
         if(destroyed || updateChecking)return
         if(!manual)return
         updateChecking=true
@@ -2737,10 +2736,10 @@ class MainActivity : Activity() {
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(label("BOOM Control LAB  •  0.4.35-lab.5",16f,Color.WHITE,true),6)
+        credits.addBlock(label("BOOM Control LAB  •  "+packageManager.getPackageInfo(packageName,0).versionName,16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
-        settingAction(credits,"Bản LAB độc lập","Cài từ GitHub Actions; không cập nhật từ bản chính"){openProjectLink("https://github.com/trisanghy/ue-boom-control/actions")}
+        settingAction(credits,"Kiểm tra và tải bản cập nhật",updateStatus+" · Kênh LAB"){checkRelease(true)}
         settingAction(credits,"Nhập ảnh chính hãng","Nhập từ APK 7.22.0.355"){labPickApk()}
         settingAction(credits,"Liên kết dự án","Website · GitHub · Đóng góp · Chia sẻ"){
             showChoices("Liên kết dự án",choices=listOf(

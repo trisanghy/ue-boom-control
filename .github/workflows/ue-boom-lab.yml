@@ -10,6 +10,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -97,6 +99,25 @@ jobs:
           name: BOOM-Control-LAB-Android
           path: dist/lab/
           if-no-files-found: error
+      - name: Publish verified LAB update (separate channel)
+        if: success() && github.ref == 'refs/heads/experiment/ue-boom-lab'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' mobile/android/app/build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-lab\.[0-9]+$ ]]
+          tag="lab-android-v$version"
+          apk="BOOM-Control-$version.apk"
+          (cd dist/lab && sha256sum -c SHA256SUMS.txt)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            tmp=$(mktemp -d)
+            gh release download "$tag" --pattern SHA256SUMS.txt --pattern "$apk" --dir "$tmp"
+            cmp "$tmp/SHA256SUMS.txt" dist/lab/SHA256SUMS.txt
+            (cd "$tmp" && sha256sum -c SHA256SUMS.txt)
+          else
+            gh release create "$tag" "dist/lab/$apk" dist/lab/SHA256SUMS.txt dist/lab/SIGNING.txt dist/lab/CERTIFICATE-SHA256.txt --target "$GITHUB_SHA" --title "BOOM Control LAB $version" --notes "Verified LAB CI from $GITHUB_SHA. Independent test app; not a stable update." --prerelease --latest=false
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
