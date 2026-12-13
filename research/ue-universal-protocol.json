@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "date": "2026-12-13",
   "status": "research_inventory_not_runtime_allowlist",
   "scope": "60-entry reference index reviewed selectively; no claim of exhaustive source or hardware coverage. 166 legacy enum entries include UNKNOWN sentinel. CPP full mapping incomplete.",
@@ -20,7 +20,14 @@
     "mini": "https://github.com/carreolivierwork/ue-mini-boom-manager",
     "ea": "https://github.com/canafar/UE-Battery-Protect",
     "mac": "https://github.com/cstan11/ue-boom-macos",
-    "scope60": "https://github.com/trisanghy/ue-boom-control/issues/1#issuecomment-7673307686"
+    "scope60": "https://github.com/trisanghy/ue-boom-control/issues/1#issuecomment-7673307686",
+    "officialModels": "https://support.logi.com/hc/en-sg/articles/23464799729943-Which-speakers-are-compatible-with-the-UE-BOOM-app-by-Ultimate-Ears",
+    "officialApps": "https://www.ultimateears.com/en-hk/discover/c/apps",
+    "standby": "https://github.com/LenweSaralonde/ue-boom-ble-macos",
+    "whayn": "https://github.com/whayn/ueboom-ctl/blob/main/docs/write_up.md",
+    "homebridge": "https://github.com/alessandroaime/homebridge-ueboom",
+    "serialCapture": "https://reverseengineering.stackexchange.com/questions/20293/ue-megaboom-serial-protocol",
+    "ownLab": "https://github.com/trisanghy/ue-boom-control/tree/experiment/ue-boom-lab"
   },
   "model_profiles": [
     {
@@ -151,10 +158,24 @@
     },
     "cpp": {
       "inner_body": "u8 feature; high nibble function, low nibble software ID; payload",
-      "outer_envelope": "unknown",
+      "outer_envelope": "not established",
       "auto_enable": false,
       "source_ids": [
         "legacy"
+      ],
+      "feature_ids": "not recovered",
+      "function_ids": "not recovered",
+      "wake": {
+        "uuid": "5e9bf2a8-f93f-4481-a67e-3b2f4a07891a",
+        "payload_structure": "AUID + FF; static APK evidence only",
+        "authentication_enum": "42; semantics/provisioning unknown",
+        "auto_enable": false
+      },
+      "research_next": [
+        "Identify feature/function enums and selectors from authorized official APK",
+        "Trace per-model capability providers and firmware minimums",
+        "Trace complete CPP transport envelope, response matching and notifications",
+        "Validate with sanitized physical captures before allowing writes"
       ]
     },
     "ios_external_accessory": {
@@ -236,8 +257,8 @@
         "id": "colour_adk3",
         "uuid": "2a24",
         "access": "read",
-        "notes": "app alias; not universal standard colour",
-        "evidence": "static",
+        "notes": "Bluetooth SIG Model Number String; official APK uses COLOR_ADK3 alias. Do not decode as color without profile-specific evidence.",
+        "evidence": "static alias only",
         "auto_enable": false
       },
       {
@@ -324,8 +345,8 @@
         "id": "unknown",
         "uuid": "2a1a",
         "access": "observed",
-        "notes": "do not replay writes",
-        "evidence": "observed",
+        "notes": "Standard Battery Power State assigned number; actual UE payload interpretation not validated.",
+        "evidence": "observed UUID only",
         "auto_enable": false
       },
       {
@@ -365,6 +386,20 @@
         "ble",
         "implementation"
       ]
+    },
+    "power_transport_policy": {
+      "source_ids": [
+        "power",
+        "whayn",
+        "homebridge",
+        "ble",
+        "ownLab"
+      ],
+      "write_type": "GATT Write Request (with response) where supported; do not silently substitute without-response",
+      "host_identity": "independently verified previously paired host; not speaker address",
+      "linux": "Dual-mode devices can route generic BlueZ connect over BR/EDR while awake; explicit LE bearer required on tested MEGABOOM3. Linux-specific implementation not portable to Android/iOS.",
+      "android_ios": "Do not assume access to real adapter MAC; use OS-supported identity and explicit verified pairing",
+      "verification": "transport acknowledgement plus fresh speaker state; absence of advertisement alone is not proof of power off"
     }
   },
   "legacy_catalog": {
@@ -1956,14 +1991,78 @@
         ]
       ],
       "byte_order": "big endian",
-      "notes": "physical units and flags require firmware-specific verification"
+      "notes": "physical units and flags require firmware-specific verification Do not apply app-level rounded SOC to raw sensor archive; distinguish raw charge from display percentage and estimated runtime.",
+      "display_mapping": {
+        "scope": "static legacy app convention; not universal",
+        "rules": [
+          "96..100 ->100",
+          "90..95 ->90",
+          "20..89 -> floor(raw/10)*10",
+          "12..19 unchanged",
+          "0..11 ->10"
+        ],
+        "reject_outside": "0..100"
+      }
     },
     "balance": "signed byte -128..127, only confirmed Stereo pair",
     "group_config": "state 0 off /1 scan /2 broadcast /3 both; audio option 00 DoubleUp /50 host left /60 right /70 center",
     "add_receiver": "MAC6 + mode (02 right observed)",
     "remove_receiver": "MAC6",
     "group_inventory": "count then 10 bytes/record: MAC6, BE16 state, BE16 colour; status 8 means playing this broadcast",
-    "receiver_volume_attribute": "001e; completion unconfirmed on tested firmware"
+    "receiver_volume_attribute": "001e; completion unconfirmed on tested firmware",
+    "standby": {
+      "source_ids": [
+        "standby",
+        "older"
+      ],
+      "scope": "BOOM 2 firmware 2.4.7 hardware report",
+      "off": "03 01 B9 00",
+      "on": "03 01 B9 01",
+      "persistent": true,
+      "notes": "Disabling may remove remote wake until manually powered on and setting restored; official app may re-enable it. Never auto-disable."
+    },
+    "relative_volume": {
+      "source_ids": [
+        "older",
+        "own",
+        "mini"
+      ],
+      "up": "04 01 BB 01 01",
+      "down": "04 01 BB 00 01 (community MINI BOOM reference, not independently validated)",
+      "negative_evidence": "BOOM 3 returned 05 00 00 01 BB 08 without changing volume",
+      "fallback": "Only profile-specific proven support; do not substitute on timeout"
+    },
+    "colour_map": {
+      "source_ids": [
+        "implementation",
+        "android"
+      ],
+      "encoding": "unsigned BE16 response to 01BE/01BF",
+      "models": {
+        "BOOM 3": {
+          "0110": "Night black",
+          "0111": "Forest",
+          "0112": "Lagoon blue",
+          "0113": "Ultraviolet purple",
+          "0114": "Sunset red",
+          "0115": "Seashell peach",
+          "011C": "Denim",
+          "011D": "Cloud"
+        },
+        "MEGABOOM 3": {
+          "0116": "Night black",
+          "0117": "Forest",
+          "0118": "Lagoon blue",
+          "0119": "Ultraviolet purple",
+          "011A": "Sunset red",
+          "011B": "Seashell peach",
+          "011E": "Denim",
+          "011F": "Cloud",
+          "0431": "Unicorn pink (community physical readback)"
+        }
+      },
+      "notes": "Do not infer model or write permissions from color alone; unknown code uses neutral artwork."
+    }
   },
   "policy": [
     "No runtime writes from static inventory alone",
@@ -1972,5 +2071,151 @@
     "Serialize, correlate and read back; do not retry ambiguous writes",
     "No OTA, flash or charging-register operations enabled",
     "Do not copy GPL implementation code without license review; this is factual research metadata"
-  ]
+  ],
+  "official_app_scope": {
+    "source_ids": [
+      "officialModels",
+      "officialApps"
+    ],
+    "models": [
+      "BOOM 4",
+      "BOOM 3",
+      "BOOM 2",
+      "MEGABOOM 4",
+      "MEGABOOM 3",
+      "EVERBOOM",
+      "EPICBOOM",
+      "HYPERBOOM"
+    ],
+    "partyup_excluded_families": [
+      "WONDERBOOM",
+      "BLAST",
+      "MEGABLAST"
+    ],
+    "notes": "Official application support is not proof of this controller's compatibility. Older models absent from current list are not necessarily incapable."
+  },
+  "model_evidence": [
+    {
+      "model": "BOOM",
+      "family": "legacy candidate",
+      "source_ids": [
+        "switch",
+        "older"
+      ],
+      "status": "community power support claim; exact firmware/profile unknown"
+    },
+    {
+      "model": "BOOM 2",
+      "family": "legacy",
+      "firmware": "2.4.7",
+      "source_ids": [
+        "boom2",
+        "standby"
+      ],
+      "status": "community GATT inventory and persistent standby tested"
+    },
+    {
+      "model": "BOOM 3",
+      "family": "legacy",
+      "firmware": "1.1.0.24",
+      "source_ids": [
+        "ble"
+      ],
+      "status": "community BLE power, battery and state"
+    },
+    {
+      "model": "BOOM 3",
+      "family": "legacy",
+      "firmware": "1.4.38",
+      "source_ids": [
+        "own",
+        "ownReadme"
+      ],
+      "status": "own project documents telemetry and volume; exact capture version attribution must remain separate"
+    },
+    {
+      "model": "MEGABOOM 3",
+      "family": "legacy",
+      "firmware": "1.6.45",
+      "source_ids": [
+        "windows",
+        "implementation"
+      ],
+      "status": "community hardware readback/same-value writes; stereo pair tests, receiver proxy not confirmed"
+    },
+    {
+      "model": "MEGABOOM",
+      "family": "legacy",
+      "source_ids": [
+        "serialCapture",
+        "ea",
+        "switch"
+      ],
+      "status": "SPP device identity capture, separate iOS EA evidence; not proof of full feature parity"
+    },
+    {
+      "model": "MINI BOOM",
+      "family": "legacy subset candidate",
+      "source_ids": [
+        "mini"
+      ],
+      "status": "community SPP stereo project; many inherited opcodes not reliable"
+    },
+    {
+      "model": "ROLL / ROLL 2",
+      "family": "unresolved",
+      "source_ids": [
+        "switch"
+      ],
+      "status": "community remote power unconfirmed"
+    },
+    {
+      "model": "BOOM 4 / MEGABOOM 4 / EPICBOOM / EVERBOOM / HYPERBOOM / BOOM 3 CPP variant",
+      "family": "cpp",
+      "source_ids": [
+        "legacy",
+        "officialModels"
+      ],
+      "status": "static model mapping, no complete CPP codec or hardware control evidence"
+    }
+  ],
+  "selection_policy": {
+    "confidence_levels": [
+      "own_hardware",
+      "community_hardware",
+      "capture_observed",
+      "static_APK",
+      "unresolved"
+    ],
+    "principles": [
+      "A source's repeated forks do not count as independent confirmation",
+      "Protocol support is per operation + hardware ID + firmware + platform; source existence alone grants no writes",
+      "Read-only probes only after transport family is identified",
+      "Fallback from 32-step to 16-step only upon explicit unsupported response, not disconnect or timeout",
+      "Do not auto-activate unknown models or CPP based on product name or color",
+      "Keep static catalogue distinct from runtime allowlist"
+    ],
+    "excluded_from_runtime": [
+      "OTA",
+      "flash",
+      "charging registers",
+      "unknown opcodes",
+      "CPP writes",
+      "unverified receiver writes"
+    ]
+  },
+  "review_round_2": {
+    "date": "2026-12-13",
+    "additional_sources": [
+      "officialModels",
+      "officialApps",
+      "standby",
+      "whayn",
+      "homebridge",
+      "serialCapture",
+      "ownLab"
+    ],
+    "cpp_search_result": "No complete independently verified CPP feature/function table found in this round. No authorized APK bytes available in this session for direct decompilation.",
+    "notes": "Selective deeper review, not audit of every one of 60 entries."
+  }
 }
