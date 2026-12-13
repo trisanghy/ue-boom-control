@@ -1,208 +1,185 @@
 {
-  "id": "lab29-1039-steady9-forward",
-  "action": "battery_pair",
-  "gap_ms": 0,
-  "reverse": false,
-  "expires_epoch_ms": 1797137059353,
+  "id": "lab29-1039-suite",
+  "action": "probe_suite",
+  "expires_epoch_ms": 1797137151509,
   "tasks": [
-    {
-      "id": "lab29-1039-steady9-forward",
-      "action": "battery_pair",
-      "gap_ms": 0,
-      "reverse": false,
-      "expires_epoch_ms": 1797137059353
-    },
-    {
-      "id": "lab29-1039-steady9-reverse",
-      "action": "battery_pair",
-      "gap_ms": 1000,
-      "reverse": true,
-      "expires_epoch_ms": 1797137059353
-    },
-    {
-      "id": "lab29-1039-steady9-repeat",
-      "action": "battery_pair",
-      "gap_ms": 500,
-      "reverse": false,
-      "expires_epoch_ms": 1797137059353
-    },
     {
       "id": "lab29-1039-suite",
       "action": "probe_suite",
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "lab29-1039-final-volume",
       "action": "read_volume",
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-015",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-016",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-017",
       "action": "battery_pair",
       "gap_ms": 200,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-018",
       "action": "battery_pair",
       "gap_ms": 200,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-019",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-020",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-021",
       "action": "battery_pair",
       "gap_ms": 1000,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-022",
       "action": "battery_pair",
       "gap_ms": 1000,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-023",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-024",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-025",
       "action": "battery_pair",
       "gap_ms": 200,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-026",
       "action": "battery_pair",
       "gap_ms": 200,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-027",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-028",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-029",
       "action": "battery_pair",
       "gap_ms": 1000,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-030",
       "action": "battery_pair",
       "gap_ms": 1000,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-031",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-032",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-033",
       "action": "battery_pair",
       "gap_ms": 200,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-034",
       "action": "battery_pair",
       "gap_ms": 200,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-035",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-036",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-037",
       "action": "battery_pair",
       "gap_ms": 1000,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-038",
       "action": "battery_pair",
       "gap_ms": 1000,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-039",
@@ -210,21 +187,43 @@
       "target31": 7,
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-040",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": false,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
     },
     {
       "id": "battery100-20261213-041",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": true,
-      "expires_epoch_ms": 1797137059353
+      "expires_epoch_ms": 1797137151509
+    },
+    {
+      "id": "battery100-20261213-042",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false,
+      "expires_epoch_ms": 1797137151509
+    },
+    {
+      "id": "battery100-20261213-043",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": true,
+      "expires_epoch_ms": 1797137151509
+    },
+    {
+      "id": "battery100-20261213-044",
+      "action": "volume_battery",
+      "target31": 5,
+      "gap_ms": 500,
+      "reverse": true,
+      "expires_epoch_ms": 1797137151509
     }
   ]
 }
