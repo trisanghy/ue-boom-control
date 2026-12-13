@@ -1,0 +1,25 @@
+BOOM_TEST_RESULT_V1
+id=volumeab-20261213-1224-04
+status=ok
+epoch_ms=1797139826268
+model=BOOM 3 firmware=1.4.38 hardware=0 color=0x113 app=0.4.35-lab.41 bas=none
+ab_schema=1
+ab_complete=true
+ab_restored=true
+ab_steps=4
+ab_step_0=DIRECT32,2,4,4,191,2,1,03018D04,ok
+ab_step_1=RELATIVE_FIRST,4,2,2,217,3,2,0401BB0001;0401BB0001,ok
+ab_step_2=RELATIVE_FIRST,2,4,4,270,3,2,0401BB0000;0401BB0000,ok
+ab_step_3=DIRECT32,4,2,2,145,2,1,03018D02,ok
+ab_reverse=true
+ab_baseline=2
+ab_transport=shared_secure_socket
+duration_ms=3305
+volume31_cached_start=2
+mode_start=1
+mode_end=1
+phone_music_active_start=true
+selected_route_start=true
+ble_cached=97
+ble_age_ms=12731
+plug_annotation=unplugged
