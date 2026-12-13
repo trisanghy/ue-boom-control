@@ -76,6 +76,17 @@ internal object LabIdentity {
         if(end<=0)throw IOException("Phản hồi tên không hợp lệ")
         return Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes,0,end)).toString()
     }
+    // UE 7.22.0.355 classes4.dex: LegacyBLEDevice FW_VERSION is 2A28,
+    // three bytes; LegacySPPDevice uses QueryFirmwareVersion (3/4),
+    // QuerySerialNumber (0x17c/0x17d). No name or setting write.
+    fun parseFirmware(bytes:ByteArray):String? =
+        bytes.takeIf{it.size==3}?.joinToString("."){(it.toInt() and 255).toString()}
+    fun parseHardware(bytes:ByteArray):String? =
+        bytes.singleOrNull()?.let{(it.toInt() and 255).toString()}
+    fun readFirmware(input:InputStream,out:OutputStream):String =
+        parseFirmware(request(input,out,0x0003,0x0004)) ?: throw IOException("Firmware không hợp lệ")
+    fun readSerial(input:InputStream,out:OutputStream):String =
+        parseBleName(request(input,out,0x017c,0x017d))?.takeIf{it.length<=128} ?: throw IOException("Serial không hợp lệ")
     fun readColor(input:InputStream,out:OutputStream)=parseColor(request(input,out,0x01be,0x01bf))
     fun readName(input:InputStream,out:OutputStream)=parseName(request(input,out,0x016d,0x016e))
     fun rename(input:InputStream,out:OutputStream,name:String,verifiedCode:Int?=null):String{

@@ -5,6 +5,16 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
 class LabIdentityTest {
+    @Test fun legacyDeviceInfo(){
+        assertEquals("2.4.130",LabIdentity.parseFirmware(byteArrayOf(2,4,130.toByte())))
+        assertNull(LabIdentity.parseFirmware(byteArrayOf(2,4)))
+        assertEquals("7",LabIdentity.parseHardware(byteArrayOf(7)))
+        val input=ByteArrayInputStream(byteArrayOf(5,0,4,2,4,130.toByte(),6,1,0x7d,65,66,67,0))
+        val out=ByteArrayOutputStream()
+        assertEquals("2.4.130",LabIdentity.readFirmware(input,out))
+        assertEquals("ABC",LabIdentity.readSerial(input,out))
+        assertArrayEquals(byteArrayOf(2,0,3,2,1,0x7c),out.toByteArray())
+    }
     @Test fun catalogAndWire(){
         assertEquals(71,LabIdentity.count())
         assertEquals("BOOM 3",LabIdentity.lookup(0x113)?.model)
