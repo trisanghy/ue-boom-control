@@ -548,6 +548,8 @@ class MainActivity : Activity() {
     }
     private var batteryViewToken=0L
     private var batteryRangeHours=24
+    private var batteryViewport=BatteryTimeViewport()
+    private var batteryViewportAddress:String?=null
     private fun batteryMode():Int{
         if(!routedToSpeaker())return -1
         if(micState==2)return 2
@@ -578,6 +580,7 @@ class MainActivity : Activity() {
         val body=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
         val scroll=ScrollView(this).apply{addView(body);isVerticalScrollBarEnabled=false}
         val dialog=AlertDialog.Builder(this).setTitle("Quản lý pin").setView(scroll).setNegativeButton("Đóng",null).setPositiveButton("Đọc pin",null).create()
+        batteryViewport=BatteryTimeViewport();batteryViewportAddress=classic?.address
         batteryBody=body;batteryDialog=dialog
         showThemedDialog(dialog){batteryViewToken++;batteryBody=null;batteryDialog=null}
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{readBattery()}
@@ -1883,6 +1886,8 @@ class MainActivity : Activity() {
             val sessions=BatteryAnalytics.charges(data,now)
             main.post{
                 if(destroyed || token!=batteryViewToken || batteryDialog?.isShowing!=true || classic?.address!=address)return@post
+                if(batteryViewportAddress!=address){batteryViewport=BatteryTimeViewport();batteryViewportAddress=address}
+                if(batteryViewport.touching)return@post
                 body.removeAllViews()
                 val latest=data.lastOrNull()
                 val percent=batteryValue ?: latest?.percent
@@ -1890,13 +1895,14 @@ class MainActivity : Activity() {
                 body.addBlock(label(if(labRemoteEnabled(address) && (labProgressRemoteActive || (labRemoteQueueAddress==address && labRemoteQueueCount>0)))"Đang kiểm thử · lấy mẫu pin từ bài test hoặc lúc rảnh" else "Cập nhật mỗi 5 giây khi Bluetooth rảnh",11f,accent),4)
                 val ranges=row()
                 for((hours,title) in listOf(6 to "6 giờ",24 to "24 giờ",168 to "7 ngày")){
-                    ranges.addWeight(button(title,hours==range){batteryRangeHours=hours;refreshBatteryDashboard()},if(hours==6)0 else 6)
+                    ranges.addWeight(button(title,hours==range){batteryRangeHours=hours;batteryViewport.reset();refreshBatteryDashboard()},if(hours==6)0 else 6)
                 }
                 body.addBlock(ranges,6)
                 val from=now-range*3600000L
-                val graph=BatteryGraph(this,data.filter{it.at>=from},from,now,accent,forecast)
-                graph.contentDescription="Biểu đồ phần trăm pin và điện áp loa báo theo thời gian"
+                val graph=BatteryGraph(this,data.filter{it.at>=from},from,now,accent,forecast,batteryViewport)
+                graph.contentDescription="Biểu đồ phần trăm pin và điện áp theo thời gian. Chụm hai ngón để thu phóng, kéo ngang để xem, chạm đúp để đặt lại."
                 body.addView(graph,LinearLayout.LayoutParams(-1,dp(210)).apply{topMargin=dp(8)})
+                body.addBlock(label("Chụm để zoom · Kéo ngang · Chạm đúp để đặt lại",10f,0xffb6c7ca.toInt()),3)
                 body.addBlock(label(batteryVoltageText(data.lastOrNull{it.voltageMv!=null},now),16f,0xffffa04d.toInt(),true),6)
                 body.addBlock(label(batteryCapacityText(capacity,percent),13f,Color.WHITE,true),4)
                 val trialText=when{

@@ -6,21 +6,85 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.DashPathEffect
 import android.view.View
+import android.view.MotionEvent
+import android.view.GestureDetector
+import android.view.ScaleGestureDetector
+import android.view.ViewConfiguration
+import kotlin.math.abs
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal class BatteryGraph(context:Context,private val samples:List<BatterySample>,private val from:Long,private val to:Long,private val accent:Int,private val forecast:BatteryForecast):View(context){
+internal class BatteryGraph(context:Context,private val samples:List<BatterySample>,private val from:Long,private val to:Long,private val accent:Int,private val forecast:BatteryForecast,private val viewport:BatteryTimeViewport=BatteryTimeViewport()):View(context){
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     private fun dp(n:Float)=n*resources.displayMetrics.density
+    private val ordered=samples.filter{it.at in from..to && it.percent in 0..100}.sortedBy{it.at}.distinctBy{it.at}
+    private val voltage=ordered.filter{it.voltageMv?.let{v->v in 2500..5000}==true}
+    private val percentCurves by lazy{BatteryCurve.graph(ordered)}
+    private val voltageCurves by lazy{BatteryCurve.graph(voltage,voltage=true)}
+    private var fullAxis:BatteryGraphAxis?=null
+    private var downX=0f
+    private var downY=0f
+    private var horizontal=false
+    private var multiTouch=false
+    private val touchSlop=ViewConfiguration.get(context).scaledTouchSlop
+    private fun plotWidth()=(width-dp(77f)).coerceAtLeast(1f)
+    private val scale=ScaleGestureDetector(context,object:ScaleGestureDetector.SimpleOnScaleGestureListener(){
+        override fun onScaleBegin(detector:ScaleGestureDetector):Boolean{
+            parent?.requestDisallowInterceptTouchEvent(true)
+            return fullAxis!=null
+        }
+        override fun onScale(detector:ScaleGestureDetector):Boolean{
+            val full=fullAxis ?: return false
+            viewport.zoom(full,detector.scaleFactor.toDouble(),((detector.focusX-dp(35f))/plotWidth()).toDouble())
+            invalidate()
+            return true
+        }
+    }).apply{isQuickScaleEnabled=false}
+    private val gestures=GestureDetector(context,object:GestureDetector.SimpleOnGestureListener(){
+        override fun onDown(e:MotionEvent)=true
+        override fun onDoubleTap(e:MotionEvent):Boolean{
+            viewport.reset();invalidate();performClick();return true
+        }
+        override fun onScroll(e1:MotionEvent?,e2:MotionEvent,distanceX:Float,distanceY:Float):Boolean{
+            if(multiTouch || scale.isInProgress || !horizontal)return false
+            val full=fullAxis ?: return false
+            viewport.pan(full,(distanceX/plotWidth()).toDouble())
+            invalidate()
+            return true
+        }
+        override fun onSingleTapConfirmed(e:MotionEvent)=performClick()
+    })
+    override fun performClick():Boolean{super.performClick();return true}
+    override fun onTouchEvent(event:MotionEvent):Boolean{
+        when(event.actionMasked){
+            MotionEvent.ACTION_DOWN->{viewport.touching=true;downX=event.x;downY=event.y;horizontal=false;multiTouch=false}
+            MotionEvent.ACTION_POINTER_DOWN->{multiTouch=true;parent?.requestDisallowInterceptTouchEvent(true)}
+            MotionEvent.ACTION_MOVE->{
+                if(!multiTouch && !horizontal && abs(event.x-downX)>touchSlop && abs(event.x-downX)>abs(event.y-downY)){
+                    horizontal=true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+            }
+        }
+        scale.onTouchEvent(event)
+        gestures.onTouchEvent(event)
+        if(event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_CANCEL){
+            viewport.touching=false;horizontal=false;multiTouch=false
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return true
+    }
+    override fun onDetachedFromWindow(){
+        viewport.touching=false
+        super.onDetachedFromWindow()
+    }
     override fun onDraw(canvas:Canvas){
         super.onDraw(canvas)
         val left=dp(35f);val right=width-dp(42f);val top=dp(12f);val bottom=height-dp(35f)
         if(right<=left || bottom<=top)return
         paint.style=Paint.Style.FILL;paint.pathEffect=null;paint.textSize=dp(10f)
-        val ordered=samples.filter{it.at in from..to && it.percent in 0..100}.sortedBy{it.at}.distinctBy{it.at}
         val latest=ordered.lastOrNull()
-        val voltage=ordered.filter{it.voltageMv?.let{v->v in 2500..5000}==true}
         val (vMin,vMax)=BatteryAnalytics.voltageAxis(voltage.mapNotNull{it.voltageMv})
         val orange=0xffffa04d.toInt()
         val projections=if(latest!=null)listOfNotNull(
@@ -28,15 +92,18 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             forecast.chargeHours?.takeIf{forecast.charging && it.isFinite() && it>0 && latest.percent<100}?.let{it to 100}
         ) else emptyList()
         val futureEnd=projections.maxOfOrNull{(latest?.at ?: to)+(it.first*3600000.0).toLong()} ?: to
-        val axis=BatteryAnalytics.graphAxis(from,to,ordered.firstOrNull()?.at,((futureEnd-to)/3600000.0).coerceAtLeast(0.0))
-        fun x(t:Long)=left+(right-left)*axis.fraction(t).toFloat()
+        val full=BatteryAnalytics.graphAxis(from,to,ordered.firstOrNull()?.at,((futureEnd-to)/3600000.0).coerceAtLeast(0.0))
+        fullAxis=full
+        val axis=viewport.visible(full)
+        // Keep the real timestamp slope even when endpoints are outside the viewport.
+        fun x(t:Long)=left+(right-left)*((t-axis.start).toDouble()/(axis.end-axis.start).coerceAtLeast(1L)).toFloat()
         fun yValue(p:Double)=bottom-(bottom-top)*(p/100.0).toFloat()
         fun y(p:Int)=yValue(p.toDouble())
         fun yVoltage(mv:Double)=yValue((mv-vMin)*100.0/(vMax-vMin))
         fun yVolt(mv:Int)=yVoltage(mv.toDouble())
         val nowX=x(to)
-        if(projections.isNotEmpty()){
-            paint.color=0x0cffffff;canvas.drawRect(nowX,top,right,bottom,paint)
+        if(projections.isNotEmpty() && nowX<right){
+            paint.color=0x0cffffff;canvas.drawRect(nowX.coerceAtLeast(left),top,right,bottom,paint)
         }
         for(p in listOf(100,75,50,25,0)){
             val yy=y(p)
@@ -54,17 +121,22 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         paint.pathEffect=DashPathEffect(floatArrayOf(dp(4f),dp(3f)),0f)
         canvas.drawLine(left,yVolt(4200),right,yVolt(4200),paint)
         paint.pathEffect=null
-        val format=SimpleDateFormat(if(axis.end-axis.start>48*3600000L)"dd/MM" else "HH:mm",Locale.getDefault())
+        val format=SimpleDateFormat(if(axis.end-axis.start>48*3600000L)"dd/MM" else if(axis.end-axis.start>12*3600000L)"dd/MM HH:mm" else "HH:mm",Locale.getDefault())
         paint.color=0xffb6c7ca.toInt()
         paint.textAlign=Paint.Align.LEFT;canvas.drawText(format.format(Date(axis.start)),left,height-dp(17f),paint)
         paint.textAlign=Paint.Align.RIGHT;canvas.drawText(format.format(Date(axis.end)),right,height-dp(17f),paint)
-        if(projections.isNotEmpty()){
+        if(projections.isNotEmpty() && to in axis.start..axis.end){
             paint.color=0x55ffffff;paint.strokeWidth=dp(1f);canvas.drawLine(nowX,top,nowX,bottom,paint)
             paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.CENTER
             val labelX=nowX.coerceIn(left+dp(28f),right-dp(28f))
             canvas.drawText("Hiện tại",labelX,height-dp(3f),paint)
         }else{
-            paint.textAlign=Paint.Align.CENTER;canvas.drawText(format.format(Date(axis.start+(axis.end-axis.start)/2)),(left+right)/2,height-dp(17f),paint)
+            paint.textAlign=Paint.Align.CENTER
+            val middle=format.format(Date(axis.start+(axis.end-axis.start)/2))
+            val startLabel=format.format(Date(axis.start))
+            val endLabel=format.format(Date(axis.end))
+            if(paint.measureText(middle)+2*maxOf(paint.measureText(startLabel),paint.measureText(endLabel))+dp(8f)<right-left)
+                canvas.drawText(middle,(left+right)/2,height-dp(17f),paint)
         }
         if(ordered.isEmpty()){
             paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.CENTER;canvas.drawText("Chưa có mẫu pin trong khoảng này",(left+right)/2,(top+bottom)/2,paint);return
@@ -77,6 +149,7 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             var previousLink=0
             for(item in segments){
                 val s=item.curve
+                if(s.end<axis.start || s.start>axis.end){previousLink=0;continue}
                 val link=if(item.inferred)2 else 1
                 val path=if(item.inferred)inferred else observed
                 val x0=x(s.start);val x1=x(s.end);val dx=(x1-x0)/3f
@@ -92,7 +165,7 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             canvas.drawPath(inferred,paint)
             paint.alpha=255;paint.pathEffect=null;paint.style=Paint.Style.FILL
         }
-        drawSeries(BatteryCurve.graph(ordered),accent,2f,::yValue)
+        drawSeries(percentCurves,accent,2f,::yValue)
         if(ordered.size==1)canvas.drawCircle(x(ordered[0].at),y(ordered[0].percent),dp(1.5f),paint)
         if(latest!=null){
             paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.8f);paint.alpha=110
@@ -104,7 +177,7 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         }
         // Voltage is independently interpolated between actual voltage endpoints.
         // No voltage forecast or extrapolation beyond the last recorded reading.
-        drawSeries(BatteryCurve.graph(voltage,voltage=true),orange,1.8f,::yVoltage)
+        drawSeries(voltageCurves,orange,1.8f,::yVoltage)
         if(voltage.size==1)canvas.drawCircle(x(voltage[0].at),yVolt(voltage[0].voltageMv!!),dp(2f),paint)
         canvas.restore();paint.pathEffect=null;paint.alpha=255;paint.style=Paint.Style.FILL
     }
