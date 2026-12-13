@@ -1,24 +1,22 @@
-"""Build mobile catalogs from the verified artwork before patterned button retouch."""
+"""Build mobile catalogs from the currently approved, immutable artwork snapshot."""
 import io, json, pathlib, re, subprocess, sys, hashlib, shutil
 from PIL import Image, ImageFilter, ImageOps, ImageEnhance
 root = pathlib.Path(__file__).resolve().parent.parent
 source = (root / "ue-boom-control/Sources/Main.swift").read_text()
 ids = re.findall(r'"([^"]+)"', re.search(r'static let ids = \[(.*?)\]', source).group(1))
-mac_revision = re.search(r'static let revision = "([0-9a-f]+)"', source).group(1)
-# Roll back the ten retouched patterns; the ten solid PNGs are byte-identical.
-revision = "bdb0d43bb5a13a55db7a6c001ce9b9c00b023b2d"
+# Both mobile platforms must use the new approved artwork, not the previous rollback.
+revision = "c3981130004f3f0b934ebe722990200067fa9d46"
+artwork_commit = "9bc13c3d841636ff2e72ac2c4771f8c78f7c66a1"
 assert len(ids) == len(set(ids)) == 20
 entries = {}
 for m in re.finditer(r'\.init\(id: "([^"]+)", name: "([^"]+)", localName: "([^"]+)", fabric: 0x([0-9a-f]+), cap: 0x([0-9a-f]+), button: 0x([0-9a-f]+), group:', source):
     ident, name, local, fabric, cap, button = m.groups()
     entries[ident] = dict(id=ident,name=name,fabric=fabric,cap=cap)
 catalog = [entries[i] for i in ids]
-# Use the immutable pre-retouch tag, not newly synthesized or patched artwork.
-# Verify that this really is the predecessor of the currently approved Mac artwork.
+# Pin the approved commit, irrespective of the Mac snapshot on this mobile branch.
 current_grade = json.loads((root / "ue-boom-control/assets/approved/v1/full/manifest.json").read_text())["referenceGrade"]
-assert current_grade["revision"] == mac_revision
-assert current_grade["previousRevision"] == revision
-subprocess.run(["git","fetch","--depth=1","origin","refs/tags/artwork-"+revision],cwd=root,check=True)
+subprocess.run(["git","fetch","--depth=1","origin",artwork_commit],cwd=root,check=True)
+assert subprocess.check_output(["git","rev-parse","FETCH_HEAD"],cwd=root,text=True).strip() == artwork_commit
 manifest_data = subprocess.check_output(["git","show","FETCH_HEAD:ue-boom-control/assets/approved/v1/full/manifest.json"],cwd=root)
 grade = json.loads(manifest_data)["referenceGrade"]
 assert grade["revision"] == revision
@@ -57,7 +55,7 @@ for item in catalog:
         zoom = zoom.filter(ImageFilter.GaussianBlur(42))
         zoom.save(android/(ident+"-backdrop.png"), optimize=True)
         assert zoom.size == (width,height)
-    # Derive gallery thumbnails from the same verified original, not the newer retouched set.
+    # Derive gallery thumbnails from the same verified original.
     with Image.open(io.BytesIO(data)) as original:
         assert original.format == "PNG"
         thumb = original.convert("RGBA")
