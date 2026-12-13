@@ -90,12 +90,17 @@ jobs:
             cat "$log"
             if ! grep -Eqi 'offline mode|no cached version|not available for offline' "$log"; then exit 1; fi
             for attempt in 1 2 3; do
-              if gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug > "$log" 2>&1; then
+              refresh=()
+              if [ "$attempt" != 1 ]; then refresh+=(--refresh-dependencies); fi
+              if gradle "${refresh[@]}" --no-daemon :app:testDebugUnitTest :app:assembleDebug > "$log" 2>&1; then
                 cat "$log"
                 break
               fi
               cat "$log"
-              if [ "$attempt" = 3 ] || ! grep -Eqi 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset|Could not find org.jetbrains' "$log"; then exit 1; fi
+              # Retry only repository/dependency resolution failures. A missing
+              # plugin marker can be a transient Google/Maven metadata response;
+              # refresh Gradle's cached metadata on the next bounded attempt.
+              if [ "$attempt" = 3 ] || ! grep -Eqi 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset|Could not find|Could not resolve|Plugin \\[id: .* was not found|Could not get resource|Temporary failure in name resolution|UnknownHostException' "$log"; then exit 1; fi
               sleep $((attempt*30))
             done
           fi
