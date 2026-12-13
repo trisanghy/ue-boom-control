@@ -1,39 +1,17 @@
 {
-  "id": "battery100-20261213-098",
-  "action": "battery_pair",
-  "gap_ms": 1000,
-  "reverse": true,
-  "expires_epoch_ms": 1797138429173,
-  "tasks": [
-    {
-      "id": "battery100-20261213-098",
-      "action": "battery_pair",
-      "gap_ms": 1000,
-      "reverse": true,
-      "expires_epoch_ms": 1797138429173
-    },
-    {
-      "id": "battery100-20261213-099",
-      "action": "battery_pair",
-      "gap_ms": 1000,
-      "reverse": false,
-      "expires_epoch_ms": 1797138429173
-    },
-    {
-      "id": "battery100-20261213-100",
-      "action": "read_volume",
-      "expires_epoch_ms": 1797138429173
-    }
-  ],
+  "id": "plan-finished-or-expired",
+  "action": "read_volume",
+  "expires_epoch_ms": 0,
+  "tasks": [],
   "batch": {
     "id": "batch-1797133290000",
     "total": 100,
-    "done": 97,
-    "ok": 90,
+    "done": 100,
+    "ok": 93,
     "failed": 7,
     "started_epoch_ms": 1797133290000,
     "deadline_epoch_ms": 1797144090000,
-    "finished_epoch_ms": null,
+    "finished_epoch_ms": 1797135137017,
     "steps": [
       {
         "id": "lab29-1039-v5",
@@ -620,20 +598,20 @@
       {
         "id": "battery100-20261213-098",
         "name": "SoC → ChargingInfo · 1000 ms",
-        "status": "waiting",
-        "duration_ms": null
+        "status": "ok",
+        "duration_ms": 1559
       },
       {
         "id": "battery100-20261213-099",
         "name": "ChargingInfo → SoC · 1000 ms",
-        "status": "waiting",
-        "duration_ms": null
+        "status": "ok",
+        "duration_ms": 1529
       },
       {
         "id": "battery100-20261213-100",
         "name": "Đọc âm lượng",
-        "status": "waiting",
-        "duration_ms": null
+        "status": "ok",
+        "duration_ms": 415
       }
     ]
   }
