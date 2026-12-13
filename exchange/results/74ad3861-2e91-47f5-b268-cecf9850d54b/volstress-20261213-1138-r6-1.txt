@@ -1,0 +1,17 @@
+BOOM_TEST_RESULT_V1
+id=volstress-20261213-1138-r6-1
+status=ok
+epoch_ms=1797137215289
+model=BOOM 3 firmware=1.4.38 hardware=0 color=0x113 app=0.4.35-lab.37 bas=none
+volume_before=2
+volume_requested=3
+volume_after=3
+duration_ms=428
+volume31_cached_start=2
+mode_start=1
+mode_end=1
+phone_music_active_start=true
+selected_route_start=true
+ble_cached=94
+ble_age_ms=3124
+plug_annotation=unplugged
