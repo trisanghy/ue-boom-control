@@ -68,7 +68,7 @@ internal object LabGitExchange {
         val action=j.getString("action")
         val expires=j.getLong("expires_epoch_ms")
         require(id.matches(Regex("[A-Za-z0-9_-]{1,64}")))
-        require(action in setOf("battery_pair","read_volume","volume_step","volume_battery","probe_suite","media_test","read_identity","read_firmware","read_hardware","sound_test","announce_battery"))
+        require(action in setOf("battery_pair","read_volume","volume_step","volume_battery","probe_suite","media_test","read_identity","read_firmware","read_hardware","sound_test","announce_battery","volume_ab"))
         require(expires>now && expires-now<=3600000L)
         val target=if(action=="volume_step" || action=="volume_battery")j.getInt("target31").also{require(LabRemoteVolumePolicy.targetAllowed(it))} else null
         val gap=j.optLong("gap_ms",500)
