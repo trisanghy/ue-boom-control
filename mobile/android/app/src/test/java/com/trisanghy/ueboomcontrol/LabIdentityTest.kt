@@ -23,6 +23,13 @@ class LabIdentityTest {
         try{LabIdentity.readHardwareRevision(ByteArrayInputStream(byteArrayOf(3,1,0x86.toByte(),0)),ByteArrayOutputStream());fail("Malformed revision must not be displayed")}
         catch(_:java.io.IOException){}
     }
+    @Test fun renameChecksUtf8ByteLimitAndInvalidNames(){
+        assertEquals(44,LabIdentity.renamePacket("é".repeat(20)).size)
+        for(name in listOf("","   ","é".repeat(21),"A\nB")){
+            try{LabIdentity.renamePacket(name);fail("Invalid name accepted")}
+            catch(_:IllegalArgumentException){}
+        }
+    }
     @Test fun catalogAndWire(){
         assertEquals(71,LabIdentity.count())
         assertEquals("BOOM 3",LabIdentity.lookup(0x113)?.model)
