@@ -63,6 +63,47 @@ internal object Protocol {
             current=actual;confirmed(current)
         }
     }
+    // LAB.41 measured 32/32 successful direct writes on BOOM 3 firmware 1.4.38.
+    // Unknown models/firmware retain the previous production strategy.
+    fun preferDirect32(model:String?,firmware:String?)=model=="BOOM 3" && firmware=="1.4.38"
+    class VolumeRejected(val status:Int):IOException("Loa từ chối lệnh âm lượng: "+status)
+    fun trackPreferredVolume(initial:Int,desired:()->Int,read:()->Int,write:(ByteArray)->Unit,
+        pause:(Long)->Unit,preferDirect:Boolean,confirmed:(Int)->Unit={}):Int{
+        if(!preferDirect)return trackVolume(initial,desired,read,write,pause,confirmed)
+        require(initial in 0..31)
+        var current=initial
+        var writes=0
+        while(true){
+            val request=desired()
+            if(request<0)return current
+            val target=request.coerceIn(0,31)
+            if(target==current)return current
+            if(++writes>62)throw IOException("Vượt giới hạn điều chỉnh âm lượng")
+            try{write(writeVolume(target))}
+            catch(e:VolumeRejected){
+                // Only an explicit unsupported-command ACK permits relative fallback.
+                // Verify the actual level before any relative write.
+                if(e.status!=1)throw e
+                val actual=read()
+                require(actual in 0..31)
+                if(actual!=current)confirmed(actual)
+                return trackVolume(actual,desired,read,write,pause,confirmed)
+            }
+            pause(15)
+            var actual=read()
+            if(actual==current && desired()>=0){pause(150);actual=read()}
+            if(actual==current && desired()>=0){pause(350);actual=read()}
+            // Never mix a potentially delayed absolute write with a relative write.
+            // A timeout or unexpected readback aborts instead of replaying the command.
+            if(actual!=target){
+                if(desired()<0 && actual==current)return current
+                throw IOException("Chưa xác nhận âm lượng trực tiếp: "+actual+"/"+target)
+            }
+            current=actual
+            confirmed(current)
+            // Re-evaluate the latest slider target, not a queue of obsolete values.
+        }
+    }
     // Socket streams are polled with a bounded per-response deadline so
     // a missing ACK can be followed by a read, rather than a duplicate write.
     private fun timedFrame(input: InputStream, deadline: Long): ByteArray {
@@ -100,7 +141,7 @@ internal object Protocol {
         try {
             while(System.nanoTime()<deadline) {
                 val f=timedFrame(input,deadline)
-                if(f.size==6 && f[1]==0.toByte() && f[2]==0.toByte() && f[3]==packet[1] && f[4]==packet[2]){if(f[5]!=0.toByte())throw IOException("Loa từ chối lệnh âm lượng");return}
+                if(f.size==6 && f[1]==0.toByte() && f[2]==0.toByte() && f[3]==packet[1] && f[4]==packet[2]){if(f[5]!=0.toByte())throw VolumeRejected(f[5].toInt() and 255);return}
             }
         } catch(_:java.net.SocketTimeoutException) {
             // No blind write retry: the caller checks the physical level first.
