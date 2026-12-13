@@ -1,6 +1,15 @@
 package com.trisanghy.ueboomcontrol
 
 internal data class BatterySample(val at:Long,val percent:Int,val mode:Int,val volume:Int)
+internal data class VolumeSample(val at:Long,val level:Int)
+internal object VolumeHistoryPolicy {
+    fun percent(level:Int):Int?=level.takeIf{it in 0..31}?.let{(it*100+15)/31}
+    fun merge(battery:List<BatterySample>,volume:List<VolumeSample>):List<VolumeSample>{
+        val first=volume.minOfOrNull{it.at}
+        return (battery.filter{first==null || it.at<first}.map{VolumeSample(it.at,it.volume)}+volume).sortedBy{it.at}.distinctBy{it.at}
+    }
+    fun link(a:VolumeSample,b:VolumeSample)=a.level in 0..31 && b.at-a.at in 1..BatteryAnalytics.MAX_GAP
+}
 internal data class BatteryCharge(val start:Long,val end:Long,val startPercent:Int,val endPercent:Int,val active:Boolean)
 internal data class BatteryEstimate(val remainingHours:Double?,val chargeHours:Double?,val charging:Boolean)
 
