@@ -22,9 +22,9 @@ internal class BatteryHistory(context:Context):SQLiteOpenHelper(context.applicat
         db.delete("samples","at<?",arrayOf((sample.at-90L*24*3600000).toString()))
         db.execSQL("DELETE FROM samples WHERE speaker=? AND at < (SELECT at FROM samples WHERE speaker=? ORDER BY at DESC LIMIT 1 OFFSET 29999)",arrayOf(address,address))
     }
-    fun read(address:String,now:Long):List<BatterySample>{
+    fun read(address:String,now:Long,from:Long=0L):List<BatterySample>{
         val list=mutableListOf<BatterySample>()
-        readableDatabase.rawQuery("SELECT at,percent,mode,volume,voltage_mv,current_raw,plugged FROM samples WHERE speaker=? AND at<=? ORDER BY at",arrayOf(address,now.toString())).use{c->while(c.moveToNext())list.add(BatterySample(c.getLong(0),c.getInt(1),c.getInt(2),c.getInt(3),if(c.isNull(4))null else c.getInt(4),if(c.isNull(5))null else c.getInt(5),if(c.isNull(6))null else c.getInt(6)==1))}
+        readableDatabase.rawQuery("SELECT at,percent,mode,volume,voltage_mv,current_raw,plugged FROM samples WHERE speaker=? AND at>=? AND at<=? ORDER BY at",arrayOf(address,from.toString(),now.toString())).use{c->while(c.moveToNext())list.add(BatterySample(c.getLong(0),c.getInt(1),c.getInt(2),c.getInt(3),if(c.isNull(4))null else c.getInt(4),if(c.isNull(5))null else c.getInt(5),if(c.isNull(6))null else c.getInt(6)==1))}
         return list
     }
 }
