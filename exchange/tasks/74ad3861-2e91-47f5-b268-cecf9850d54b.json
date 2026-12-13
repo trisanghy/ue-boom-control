@@ -3,77 +3,77 @@
   "action": "battery_pair",
   "gap_ms": 1000,
   "reverse": false,
-  "expires_epoch_ms": 1797137584069,
+  "expires_epoch_ms": 1797137617548,
   "tasks": [
     {
       "id": "battery100-20261213-029",
       "action": "battery_pair",
       "gap_ms": 1000,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-030",
       "action": "battery_pair",
       "gap_ms": 1000,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-031",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-032",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-033",
       "action": "battery_pair",
       "gap_ms": 200,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-034",
       "action": "battery_pair",
       "gap_ms": 200,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-035",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-036",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-037",
       "action": "battery_pair",
       "gap_ms": 1000,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-038",
       "action": "battery_pair",
       "gap_ms": 1000,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-039",
@@ -81,35 +81,35 @@
       "target31": 7,
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-040",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-041",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-042",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-043",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-044",
@@ -117,35 +117,35 @@
       "target31": 5,
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-045",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-046",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-047",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-048",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-049",
@@ -153,35 +153,35 @@
       "target31": 3,
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-050",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-051",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-052",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-053",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-054",
@@ -189,35 +189,35 @@
       "target31": 1,
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-055",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-056",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-057",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-058",
       "action": "battery_pair",
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-059",
@@ -225,14 +225,14 @@
       "target31": 0,
       "gap_ms": 500,
       "reverse": true,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     },
     {
       "id": "battery100-20261213-060",
       "action": "battery_pair",
       "gap_ms": 0,
       "reverse": false,
-      "expires_epoch_ms": 1797137584069
+      "expires_epoch_ms": 1797137617548
     }
   ],
   "batch": {
@@ -242,6 +242,609 @@
     "ok": 28,
     "failed": 0,
     "started_epoch_ms": 1797133290000,
-    "deadline_epoch_ms": 1797144090000
+    "deadline_epoch_ms": 1797144090000,
+    "finished_epoch_ms": null,
+    "steps": [
+      {
+        "id": "lab29-1039-v5",
+        "name": "Âm lượng 5/31 · SoC → ChargingInfo · 1000 ms",
+        "status": "ok",
+        "duration_ms": 2273
+      },
+      {
+        "id": "lab29-1039-v3",
+        "name": "Âm lượng 3/31 · ChargingInfo → SoC · 500 ms",
+        "status": "ok",
+        "duration_ms": 1811
+      },
+      {
+        "id": "lab29-1039-v1",
+        "name": "Âm lượng 1/31 · SoC → ChargingInfo · 1000 ms",
+        "status": "ok",
+        "duration_ms": 2304
+      },
+      {
+        "id": "lab29-1039-v0",
+        "name": "Âm lượng 0/31 · ChargingInfo → SoC · 500 ms",
+        "status": "ok",
+        "duration_ms": 1704
+      },
+      {
+        "id": "lab29-1039-v2",
+        "name": "Âm lượng 2/31 · SoC → ChargingInfo · 1000 ms",
+        "status": "ok",
+        "duration_ms": 2398
+      },
+      {
+        "id": "lab29-1039-v4",
+        "name": "Âm lượng 4/31 · ChargingInfo → SoC · 500 ms",
+        "status": "ok",
+        "duration_ms": 1880
+      },
+      {
+        "id": "lab29-1039-v6",
+        "name": "Âm lượng 6/31 · SoC → ChargingInfo · 1000 ms",
+        "status": "ok",
+        "duration_ms": 2319
+      },
+      {
+        "id": "lab29-1039-v8",
+        "name": "Âm lượng 8/31 · ChargingInfo → SoC · 500 ms",
+        "status": "ok",
+        "duration_ms": 1866
+      },
+      {
+        "id": "lab29-1039-v9",
+        "name": "Âm lượng 9/31 · SoC → ChargingInfo · 1000 ms",
+        "status": "ok",
+        "duration_ms": 2188
+      },
+      {
+        "id": "lab29-1039-steady9-forward",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "ok",
+        "duration_ms": 456
+      },
+      {
+        "id": "lab29-1039-steady9-reverse",
+        "name": "SoC → ChargingInfo · 1000 ms",
+        "status": "ok",
+        "duration_ms": 1532
+      },
+      {
+        "id": "lab29-1039-steady9-repeat",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "ok",
+        "duration_ms": 1016
+      },
+      {
+        "id": "lab29-1039-suite",
+        "name": "Kiểm tra giao thức nâng cao (10 phép thử)",
+        "status": "ok",
+        "duration_ms": null
+      },
+      {
+        "id": "lab29-1039-final-volume",
+        "name": "Đọc âm lượng",
+        "status": "ok",
+        "duration_ms": 478
+      },
+      {
+        "id": "battery100-20261213-015",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "ok",
+        "duration_ms": 539
+      },
+      {
+        "id": "battery100-20261213-016",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "ok",
+        "duration_ms": 466
+      },
+      {
+        "id": "battery100-20261213-017",
+        "name": "ChargingInfo → SoC · 200 ms",
+        "status": "ok",
+        "duration_ms": 633
+      },
+      {
+        "id": "battery100-20261213-018",
+        "name": "SoC → ChargingInfo · 200 ms",
+        "status": "ok",
+        "duration_ms": 659
+      },
+      {
+        "id": "battery100-20261213-019",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "ok",
+        "duration_ms": 1018
+      },
+      {
+        "id": "battery100-20261213-020",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "ok",
+        "duration_ms": 1026
+      },
+      {
+        "id": "battery100-20261213-021",
+        "name": "ChargingInfo → SoC · 1000 ms",
+        "status": "ok",
+        "duration_ms": 1577
+      },
+      {
+        "id": "battery100-20261213-022",
+        "name": "SoC → ChargingInfo · 1000 ms",
+        "status": "ok",
+        "duration_ms": 1509
+      },
+      {
+        "id": "battery100-20261213-023",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "ok",
+        "duration_ms": 474
+      },
+      {
+        "id": "battery100-20261213-024",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "ok",
+        "duration_ms": 520
+      },
+      {
+        "id": "battery100-20261213-025",
+        "name": "ChargingInfo → SoC · 200 ms",
+        "status": "ok",
+        "duration_ms": 679
+      },
+      {
+        "id": "battery100-20261213-026",
+        "name": "SoC → ChargingInfo · 200 ms",
+        "status": "ok",
+        "duration_ms": 715
+      },
+      {
+        "id": "battery100-20261213-027",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "ok",
+        "duration_ms": 981
+      },
+      {
+        "id": "battery100-20261213-028",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "ok",
+        "duration_ms": 960
+      },
+      {
+        "id": "battery100-20261213-029",
+        "name": "ChargingInfo → SoC · 1000 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-030",
+        "name": "SoC → ChargingInfo · 1000 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-031",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-032",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-033",
+        "name": "ChargingInfo → SoC · 200 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-034",
+        "name": "SoC → ChargingInfo · 200 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-035",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-036",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-037",
+        "name": "ChargingInfo → SoC · 1000 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-038",
+        "name": "SoC → ChargingInfo · 1000 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-039",
+        "name": "Âm lượng 7/31 · SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-040",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-041",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-042",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-043",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-044",
+        "name": "Âm lượng 5/31 · SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-045",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-046",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-047",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-048",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-049",
+        "name": "Âm lượng 3/31 · SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-050",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-051",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-052",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-053",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-054",
+        "name": "Âm lượng 1/31 · SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-055",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-056",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-057",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-058",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-059",
+        "name": "Âm lượng 0/31 · SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-060",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-061",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-062",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-063",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-064",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-065",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-066",
+        "name": "ChargingInfo → SoC · 200 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-067",
+        "name": "SoC → ChargingInfo · 200 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-068",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-069",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-070",
+        "name": "ChargingInfo → SoC · 1000 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-071",
+        "name": "SoC → ChargingInfo · 1000 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-072",
+        "name": "Âm lượng 2/31 · SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-073",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-074",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-075",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-076",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-077",
+        "name": "Âm lượng 4/31 · SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-078",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-079",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-080",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-081",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-082",
+        "name": "Âm lượng 6/31 · SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-083",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-084",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-085",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-086",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-087",
+        "name": "Âm lượng 8/31 · SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-088",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-089",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-090",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-091",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-092",
+        "name": "Âm lượng 9/31 · SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-093",
+        "name": "ChargingInfo → SoC · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-094",
+        "name": "SoC → ChargingInfo · 0 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-095",
+        "name": "ChargingInfo → SoC · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-096",
+        "name": "SoC → ChargingInfo · 500 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-097",
+        "name": "Đọc âm lượng",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-098",
+        "name": "SoC → ChargingInfo · 1000 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-099",
+        "name": "ChargingInfo → SoC · 1000 ms",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "battery100-20261213-100",
+        "name": "Đọc âm lượng",
+        "status": "waiting",
+        "duration_ms": null
+      }
+    ]
   }
 }
