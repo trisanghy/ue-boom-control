@@ -1,0 +1,39 @@
+name: LAB rolling battery queue
+on:
+  push:
+    branches: [experiment/ue-boom-lab-exchange]
+    paths:
+      - 'exchange/results/74ad3861-2e91-47f5-b268-cecf9850d54b/**'
+      - 'exchange/plans/74ad3861-2e91-47f5-b268-cecf9850d54b.json'
+permissions:
+  contents: write
+concurrency:
+  group: lab-rolling-battery-queue
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: experiment/ue-boom-lab-exchange
+          fetch-depth: 1
+      - name: Validate rolling window
+        run: python3 -m unittest discover -s exchange/dispatcher -p 'test_*.py'
+      - name: Publish next compatible window
+        run: |
+          set -eu
+          git config user.name "boom-lab-queue"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin experiment/ue-boom-lab-exchange
+            git reset --hard FETCH_HEAD
+            python3 exchange/dispatcher/dispatch.py
+            git add 'exchange/tasks/74ad3861-2e91-47f5-b268-cecf9850d54b.json'
+            if git diff --cached --quiet; then exit 0; fi
+            git commit -m "Advance LAB test queue"
+            if git push origin HEAD:refs/heads/experiment/ue-boom-lab-exchange; then exit 0; fi
+            sleep 2
+          done
+          exit 1
