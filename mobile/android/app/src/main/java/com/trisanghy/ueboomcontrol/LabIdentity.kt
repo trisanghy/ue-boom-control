@@ -83,6 +83,9 @@ internal object LabIdentity {
         bytes.takeIf{it.size==3}?.joinToString("."){(it.toInt() and 255).toString()}
     fun parseHardware(bytes:ByteArray):String? =
         bytes.singleOrNull()?.let{(it.toInt() and 255).toString()}
+    // Read-only legacy revision request, supported BOOM 3 only at caller.
+    fun readHardwareRevision(input:InputStream,out:OutputStream):String =
+        parseFirmware(request(input,out,0x0185,0x0186)) ?: throw IOException("Revision SPP không hợp lệ")
     fun readFirmware(input:InputStream,out:OutputStream):String =
         parseFirmware(request(input,out,0x0003,0x0004)) ?: throw IOException("Firmware không hợp lệ")
     fun readSerial(input:InputStream,out:OutputStream):String =
