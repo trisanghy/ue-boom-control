@@ -142,27 +142,23 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.CENTER;canvas.drawText("Chưa có mẫu pin trong khoảng này",(left+right)/2,(top+bottom)/2,paint);return
         }
         canvas.save();canvas.clipRect(left-dp(2f),top-dp(3f),right+dp(2f),bottom+dp(3f))
-        // Shared tangents across measured and missing intervals: same smooth curve,
-        // different stroke styles. No synthetic samples enter history or analytics.
+        // Render one continuous solid history path through measured endpoints.
+        // Interpolation is display-only; never add synthetic readings to analytics.
         fun drawSeries(segments:List<BatteryCurve.GraphSegment>,color:Int,stroke:Float,ordinate:(Double)->Float){
-            val observed=Path();val inferred=Path()
-            var previousLink=0
+            val path=Path()
+            var previousEnd:Long?=null
             for(item in segments){
                 val s=item.curve
-                if(s.end<axis.start || s.start>axis.end){previousLink=0;continue}
-                val link=if(item.inferred)2 else 1
-                val path=if(item.inferred)inferred else observed
+                if(s.end<axis.start || s.start>axis.end){previousEnd=null;continue}
                 val x0=x(s.start);val x1=x(s.end);val dx=(x1-x0)/3f
-                if(previousLink!=link)path.moveTo(x0,ordinate(s.p0))
+                if(previousEnd!=s.start)path.moveTo(x0,ordinate(s.p0))
                 path.cubicTo(x0+dx,ordinate(s.c1),x1-dx,ordinate(s.c2),x1,ordinate(s.p1))
-                previousLink=link
+                previousEnd=s.end
             }
             paint.color=color;paint.alpha=255;paint.strokeWidth=dp(stroke)
             paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND
             paint.style=Paint.Style.STROKE;paint.pathEffect=null
-            canvas.drawPath(observed,paint)
-            paint.alpha=190;paint.pathEffect=DashPathEffect(floatArrayOf(dp(3f),dp(2f)),0f)
-            canvas.drawPath(inferred,paint)
+            canvas.drawPath(path,paint)
             paint.alpha=255;paint.pathEffect=null;paint.style=Paint.Style.FILL
         }
         drawSeries(percentCurves,accent,2f,::yValue)
