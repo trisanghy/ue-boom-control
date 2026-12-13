@@ -478,7 +478,32 @@ class MainActivity : Activity() {
         return if(v==null) "Điện áp pin: — V"
             else "Điện áp pin: "+v+" · loa báo"+if(now-latest!!.at>120000L)" · số đo cũ" else ""
     }
-    private fun batteryCapacityText()="Dung lượng pin còn lại: — mAh (loa chưa công bố)"
+    private fun trialCapacity(address:String):Int?{
+        val design=labCachedCode(address)?.let{LabIdentity.lookup(it)?.model}?.let{LabBatteryHealth.design(it)} ?: return null
+        val key="lab.batteryMeasured."+address
+        val measured=prefs.getInt(key,0)
+        return if(prefs.getInt(key+".design",0)==design.mah && measured in 100..50000)measured else design.mah
+    }
+    private fun batteryCapacityText(capacity:Int?,percent:Int?):String{
+        if(capacity==null || percent==null || percent !in 0..100)return "Dung lượng pin còn lại: — mAh"
+        return "Dung lượng còn lại: "+(capacity*percent/100.0).roundToInt()+" mAh (ước tính)"
+    }
+    private fun trialCacheKey(address:String)="lab.trialDischarge."+address
+    private fun readTrialCache(address:String,capacity:Int,now:Long):BatteryAnalytics.TrialSnapshot?{
+        val key=trialCacheKey(address)
+        fun d(field:String)=java.lang.Double.longBitsToDouble(prefs.getLong(key+"."+field,0L))
+        val value=BatteryAnalytics.TrialSnapshot(d("average"),d("hours"),d("remaining"),prefs.getLong(key+".at",0L),prefs.getInt(key+".percent",-1),prefs.getInt(key+".capacity",0))
+        return BatteryAnalytics.validTrialSnapshot(value,now,capacity)
+    }
+    private fun saveTrialCache(address:String,value:BatteryAnalytics.TrialSnapshot){
+        val key=trialCacheKey(address)
+        if(prefs.getLong(key+".at",0L)>value.at)return
+        prefs.edit().putLong(key+".average",java.lang.Double.doubleToLongBits(value.average))
+            .putLong(key+".hours",java.lang.Double.doubleToLongBits(value.hours))
+            .putLong(key+".remaining",java.lang.Double.doubleToLongBits(value.remainingMah))
+            .putLong(key+".at",value.at).putInt(key+".percent",value.percent)
+            .putInt(key+".capacity",value.capacityMah).apply()
+    }
     private fun storePairedBattery(address:String,raw:String,at:Long,mode:Int,level:Int):Boolean{
         if(destroyed || classic?.address!=address)return false
         val packet=LabDiagnostics.unhex(raw)?.let{LabDiagnostics.charging(it)} ?: return false
@@ -533,9 +558,17 @@ class MainActivity : Activity() {
     private fun recordBatterySample(percent:Int,voltageMv:Int?=null,currentRaw:Int?=null,at:Long=System.currentTimeMillis(),mode:Int=batteryMode(),level:Int=if(volumeVerified)volume ?: -1 else -1,plugged:Boolean?=null){
         val address=classic?.address ?: return
         val sample=BatterySample(at,percent,mode,level,voltageMv,currentRaw,plugged)
+        val capacity=trialCapacity(address)
         prefs.edit().putLong("lastObservedBatteryAt."+address,sample.at).apply()
         batteryWorker.execute{
-            runCatching{batteryHistory.add(address,sample)}.onFailure{android.util.Log.e("BOOM","Battery history write",it)}
+            runCatching{
+                batteryHistory.add(address,sample)
+                if(capacity!=null && sample.plugged==false && sample.currentRaw?.let{it>0}==true){
+                    val recent=batteryHistory.read(address,at,at-390000L)
+                    val trial=BatteryAnalytics.trialDischarge(recent,capacity,percent,at)
+                    BatteryAnalytics.trialSnapshot(trial,at,percent,capacity)?.let{saveTrialCache(address,it)}
+                }
+            }.onFailure{android.util.Log.e("BOOM","Battery history write",it)}
             main.post{if(!destroyed && batteryDialog?.isShowing==true && classic?.address==address)refreshBatteryDashboard()}
         }
     }
@@ -1787,9 +1820,16 @@ class MainActivity : Activity() {
         val now=System.currentTimeMillis()
         val range=batteryRangeHours
         val name=displayName()
+        val capacity=trialCapacity(address)
         batteryWorker.execute{
             val data=runCatching{batteryHistory.read(address,now)}.getOrElse{emptyList()}
             val forecast=BatteryAnalytics.forecast(data,mode,level,now)
+            val last=data.lastOrNull()
+            val liveTrial=if(capacity!=null && last!=null)
+                BatteryAnalytics.trialSnapshot(BatteryAnalytics.trialDischarge(data,capacity,last.percent,now),last.at,last.percent,capacity) else null
+            if(liveTrial!=null)saveTrialCache(address,liveTrial)
+            val cachedTrial=capacity?.let{readTrialCache(address,it,now)}
+            val trial=liveTrial ?: cachedTrial
             val sessions=BatteryAnalytics.charges(data,now)
             main.post{
                 if(destroyed || token!=batteryViewToken || batteryDialog?.isShowing!=true || classic?.address!=address)return@post
@@ -1808,7 +1848,14 @@ class MainActivity : Activity() {
                 graph.contentDescription="Biểu đồ phần trăm pin và điện áp loa báo theo thời gian"
                 body.addView(graph,LinearLayout.LayoutParams(-1,dp(210)).apply{topMargin=dp(8)})
                 body.addBlock(label(batteryVoltageText(data.lastOrNull{it.voltageMv!=null},now),16f,0xffffa04d.toInt(),true),6)
-                body.addBlock(label(batteryCapacityText(),13f,Color.WHITE,true),4)
+                body.addBlock(label(batteryCapacityText(capacity,percent),13f,Color.WHITE,true),4)
+                val trialText=if(trial==null)"Dòng xả TB 5 phút: — (chờ đủ mẫu)"
+                    else String.format(java.util.Locale.US,"Dòng xả TB 5 phút: %.0f mA (thử nghiệm)",trial.average)
+                body.addBlock(label(trialText,13f,0xffffa04d.toInt(),true),4)
+                if(liveTrial==null && cachedTrial!=null){
+                    val stamp=java.text.SimpleDateFormat("HH:mm · dd/MM",java.util.Locale.getDefault()).format(java.util.Date(cachedTrial.at))
+                    body.addBlock(label("Kết quả gần nhất · $stamp · pin "+cachedTrial.percent+"%",10f,0xffb6c7ca.toInt()),3)
+                }
                 body.addBlock(label("Cam: điện áp từ gói pin loa (V, trục phải). Quy đổi mV chưa đối chiếu đồng hồ đo; không nội suy điện áp khi thiếu mẫu.",10f,0xffb6c7ca.toInt()),4)
                 body.addBlock(label("Nét liền: đường cong qua các mẫu pin thực tế. Nét đứt: khoảng thiếu mẫu hoặc dự báo. Cùng trục thời gian. "+if(forecast.provisional)"Ước tính sơ bộ từ ít mẫu." else "Không suy ra khi chưa có xu hướng đủ tin cậy.",10f,0xffb6c7ca.toInt()),4)
                 val hero=card()
@@ -1822,8 +1869,15 @@ class MainActivity : Activity() {
                 if(latest!=null && now-latest.at>BatteryAnalytics.MAX_GAP)hero.addBlock(label("Dữ liệu đã cũ, nhấn Đọc pin để cập nhật.",11f,accent),4)
                 body.addBlock(hero,10)
                 val metrics=row().apply{gravity=Gravity.TOP}
-                val left=card();left.addBlock(label("Còn lại",12f,accent,true),0);left.addBlock(label(batteryDuration(forecast.remainingHours),16f,Color.WHITE,true),6)
-                left.addBlock(label(if(forecast.remainingHours==null)"Chưa đủ lịch sử xả pin" else if(forecast.charging)"Ước tính khi rút sạc từ lịch sử xả" else "Ước tính theo lịch sử sử dụng",10f,0xffb6c7ca.toInt()),4)
+                val left=card();left.addBlock(label("Còn lại",12f,accent,true),0);left.addBlock(label(batteryDuration(trial?.hours ?: forecast.remainingHours),16f,Color.WHITE,true),6)
+                left.addBlock(label(when{
+                    liveTrial!=null->"Thử nghiệm theo dòng xả TB 5 phút"
+                    cachedTrial!=null->"Kết quả gần nhất · chờ mẫu mới"
+                    forecast.remainingHours==null->"Chưa đủ lịch sử xả pin"
+                    forecast.charging->"Ước tính khi rút sạc từ lịch sử xả"
+                    else->"Ước tính theo lịch sử sử dụng"
+                },10f,0xffb6c7ca.toInt()),4)
+                if(trial!=null && forecast.remainingHours!=null)left.addBlock(label("Theo lịch sử: "+batteryDuration(forecast.remainingHours),10f,0xffb6c7ca.toInt()),4)
                 val right=card();right.addBlock(label("Đến 100%",12f,accent,true),0);right.addBlock(label(if(percent==100)"Đã đầy" else batteryDuration(forecast.chargeHours),16f,Color.WHITE,true),6)
                 right.addBlock(label(if(percent==100)"Pin đã đầy" else if(forecast.plugged==true)"Đang sạc · ước tính từ lịch sử và tốc độ sạc" else if(forecast.charging)"Ước tính theo xu hướng sạc" else "Nếu bắt đầu sạc · theo lịch sử",10f,0xffb6c7ca.toInt()),4)
                 metrics.addView(left,LinearLayout.LayoutParams(0,-1,1f));metrics.addView(right,LinearLayout.LayoutParams(0,-1,1f).apply{leftMargin=dp(8)});body.addBlock(metrics,8)
