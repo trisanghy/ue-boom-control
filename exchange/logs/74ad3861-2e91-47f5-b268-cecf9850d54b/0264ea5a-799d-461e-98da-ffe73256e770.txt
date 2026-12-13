@@ -1,0 +1,15 @@
+BOOM_BATTERY_LOG_V1
+model=BOOM 3 firmware=1.4.38 hardware=0 color=0x113 app=0.4.35-lab.26 bas=none
+mode: 1=playing,0=idle,2=mic,-1=unknown; volume=0..31; raw units unverified; plug_annotation=user observation; '-'=missing
+rows=10/10; interval_ms=60000
+epoch_ms	elapsed_ms	read_duration_ms	volume31_start	volume31_end	volume_verified	media_mode_start	media_mode_end	phone_music_active	selected_audio_route	ble_percent_cached	ble_age_ms	plug_annotation	charging_response_ms	soc_response_ms	battery_raw	soc_raw	soc_charging	soc_variables_first_byte	voltage_raw	temperature_raw	load_raw	flags_hex	time_raw	vendor_time_raw	counter_raw	soc_matches	status
+1797129731744	1079578441	461	14	14	true	1	1	true	true	97	466	plugged	-	-	-	-	-	-	-	-	-	-	-	-	-	-	not_connected_or_cancelled
+1797129823824	1079670521	621	14	14	true	1	1	true	true	97	1575	plugged	466	506	017B109F610F0061048C0000	617B109F610F0061048C	97	97	4255	379	97	f	1164	396	0	true	ok
+1797130307789	1080154486	531	8	8	true	1	1	true	true	98	1292	plugged	470	529	017A109F620F005700A70000	627A109F620F005700A7	98	98	4255	378	87	f	167	423	0	true	ok
+1797130369119	1080215816	527	10	10	true	1	1	true	true	98	1487	plugged	482	525	017B10A1620F005700840000	627B10A1620F00570084	98	98	4257	379	87	f	132	388	0	true	ok
+1797130486478	1080333175	558	10	10	true	1	1	true	true	98	1210	plugged	463	506	017A109F620F005901620000	627A109F620F00590162	98	98	4255	378	89	f	354	354	0	true	ok
+1797130534134	1080380832	518	10	10	true	1	1	true	true	98	1578	plugged	478	516	017A109F620F0059010B0000	627A109F620F0059010B	98	98	4255	378	89	f	267	267	0	true	ok
+1797131030241	1080876938	533	10	10	true	1	1	true	true	98	906	plugged	488	526	017B10546208005A01110000	627B10546208005A0111	98	98	4180	379	90	8	273	273	0	true	ok
+1797131048549	1080895246	501	10	10	true	1	1	true	true	98	1567	plugged	458	499	017B10596208005A00E00000	627B10596208005A00E0	98	98	4185	379	90	8	224	480	0	true	ok
+1797131108320	1080955017	551	10	10	true	1	1	true	true	98	397	unplugged	485	545	017B10516208005C01B80000	627B10516208005C01B8	98	98	4177	379	92	8	440	440	0	true	ok
+1797132191208	1082037905	532	10	10	true	1	1	true	true	97	908	unplugged	468	527	017E10456108005C01AD0000	617E10456108005C01AD	97	97	4165	382	92	8	429	429	0	true	ok
