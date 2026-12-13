@@ -730,10 +730,13 @@ class MainActivity : Activity() {
     }
 
     private fun deviceKey(prefix:String)=classic?.address?.let{prefix+it}
+    private fun identifiedModel(address:String):String?=
+        labCachedCode(address)?.let{LabIdentity.lookup(it)?.model}
+            ?: SpeakerModels.fromModelNumber(labCachedInfo(address,"model"))
     private fun displayName():String {
         val alias=deviceKey("alias.")?.let{prefs.getString(it,null)}
         val verified=deviceKey("lab.name.")?.let{prefs.getString(it,null)}
-        return alias?.takeIf{it.isNotBlank()} ?: verified?.takeIf{it.isNotBlank()} ?: runCatching{classic?.name ?: bleName.ifEmpty{"BOOM 3"}}.getOrDefault("BOOM 3")
+        return alias?.takeIf{it.isNotBlank()} ?: verified?.takeIf{it.isNotBlank()} ?: runCatching{classic?.name?.takeIf{it.isNotBlank()} ?: classic?.address?.let{identifiedModel(it)} ?: bleName.ifEmpty{"UE BOOM"}}.getOrDefault("UE BOOM")
     }
     private fun refreshRenameSettings(){
         val old=settingsDialog
@@ -1001,7 +1004,7 @@ class MainActivity : Activity() {
         if(gatt!==g || bleTask!=BleTask.IDENTITY)return
         while(labReads.isNotEmpty()){
             val c=labReads.removeFirst()
-            if(labBleCode!=null && (c.uuid==labColor4Id || c.uuid==labColor3Id))continue
+            if(labBleCode!=null && c.uuid==labColor4Id)continue
             labReading=c
             if(runCatching{g.readCharacteristic(c)}.getOrDefault(false)){gattBusy=true;gattTimeout(g);return}
         }
@@ -1046,7 +1049,9 @@ class MainActivity : Activity() {
         val address=classic?.address
         val details=buildString{
             append("Tên thật: "+(address?.let{labCachedName(it)} ?: "Chưa đọc"))
-            append("\nModel: "+(item?.model ?: "Chưa đọc"))
+            val model=address?.let{identifiedModel(it)}
+            append("\nModel: "+(model ?: "Chưa đọc"))
+            append("\nTương thích: "+SpeakerModels.status(model))
             append("\nMàu: "+(item?.let{it.color+" · 0x"+code.toString(16)} ?: "Chưa đọc"))
             append("\nPin: "+(batteryValue?.let{"$it% · lần đọc gần nhất"} ?: "Chưa đọc"))
             append("\nÂm lượng: "+(knownVolume()?.let{"${(it*100f/31).roundToInt()}%"} ?: "Chưa xác nhận"))
@@ -2205,8 +2210,13 @@ class MainActivity : Activity() {
     }
     private fun chooseClassic() {
         if(connectionBusy()){feedback("Loa đang xử lý, chưa thể đổi lựa chọn.");return}
-        val list=runCatching{adapter.bondedDevices.filter{d->d.name?.let{it.contains("boom",true)||it.contains("ultimate ears",true)}==true || d==classic || prefs.contains("lab.color."+d.address)}.sortedWith(compareByDescending<BluetoothDevice>{it==classic}.thenBy{it.name ?: ""})}.getOrDefault(emptyList())
-        val choices=list.map{device->Choice(device.name ?: "BOOM",if(device==classic)"Đang chọn · "+device.address.takeLast(5) else "Đã ghép đôi · "+device.address.takeLast(5),device==classic){
+        val list=runCatching{adapter.bondedDevices.filter{d->d.name?.let{it.contains("boom",true)||it.contains("ultimate ears",true)}==true || d==classic || prefs.contains("lab.color."+d.address) || identifiedModel(d.address)!=null}.sortedWith(compareByDescending<BluetoothDevice>{it==classic}.thenBy{it.name ?: ""})}.getOrDefault(emptyList())
+        val choices=list.map{device->
+            val model=identifiedModel(device.address)
+            val hint=SpeakerModels.fromName(device.name)
+            val subtitle=(if(device==classic)"Đang chọn" else "Đã ghép đôi")+" · "+device.address.takeLast(5)+
+                (model?.let{" · "+it} ?: hint?.let{" · "+it+" (theo tên)"} ?: "")
+            Choice(device.name ?: model ?: "UE BOOM",subtitle,device==classic){
             if(connectionBusy()){feedback("Loa đang xử lý, chưa thể đổi lựa chọn.")}
             else if(device==classic){feedback("Loa này đã được chọn.");if(volume==null)direct("Đọc âm lượng"){readVolume(it)}}
             else{
@@ -2803,7 +2813,7 @@ class MainActivity : Activity() {
                     labReads.clear();labReading=null;labBleCode=null;labBleName=null;labBleInfo.clear()
                     val address=labIdentityTarget
                     val ids=mutableListOf<UUID>()
-                    if(!labExtrasOnly && (labForceIdentity || address==null || labCachedCode(address)==null))ids.addAll(listOf(labColor4Id,labColor3Id))
+                    if(labForceIdentity || address==null || (labCachedCode(address)==null && labCachedInfo(address,"model")==null))ids.addAll(listOf(labColor4Id,labColor3Id))
                     if(!labExtrasOnly && (labForceIdentity || address==null || LabFirstConnectionPolicy.needsName(labCachedName(address))))ids.add(labNameId)
                     for(id in ids){
                         chars.firstOrNull{it.uuid==id && it.properties and BluetoothGattCharacteristic.PROPERTY_READ!=0}?.let{labReads.addLast(it)}
@@ -2839,7 +2849,13 @@ class MainActivity : Activity() {
                 if(s==BluetoothGatt.GATT_SUCCESS && value!=null){
                     when{
                         c.uuid==labNameId->labBleName=LabIdentity.parseBleName(value)
-                        c.uuid==labColor4Id || c.uuid==labColor3Id->labBleCode=LabIdentity.parseBleColor(value)
+                        c.uuid==labColor4Id || c.uuid==labColor3Id->{
+                            val code=LabIdentity.parseBleColor(value)
+                            if(code!=null && labBleCode==null)labBleCode=code
+                            if(c.uuid==labColor3Id && code==null){
+                                SpeakerModels.fromModelNumber(LabIdentity.parseBleName(value))?.let{labBleInfo["model"]=it}
+                            }
+                        }
                         c.uuid==batteryId->{
                             val v=value.singleOrNull()?.toInt()?.and(255)
                             if(v!=null && v<=100 && classic?.address==labIdentityTarget){
@@ -3019,7 +3035,11 @@ class MainActivity : Activity() {
         val connection=settingsSection(box,"Kết nối")
         settingAction(connection,"Chọn loa",if(classic!=null)displayName() else "Chưa chọn loa"){choose()}
         val detected=classic?.address?.let{labCachedCode(it)}?.let{LabIdentity.lookup(it)}
-        settingAction(connection,"Thông tin loa",detected?.let{it.model+" · "+it.color} ?: "Chưa nhận diện"){labIdentityMenu()}
+        settingAction(connection,"Thông tin loa",detected?.let{it.model+" · "+it.color} ?: classic?.address?.let{identifiedModel(it)} ?: "Chưa nhận diện"){labIdentityMenu()}
+        settingAction(connection,"Dòng loa tương thích","${SpeakerModels.official.size} model của ứng dụng chính hãng"){
+            val rows=SpeakerModels.official.joinToString("\n"){it+" · "+SpeakerModels.status(it)}
+            showThemedDialog(AlertDialog.Builder(this).setTitle("Dòng loa tương thích").setMessage(rows+"\n\nCác model đời đầu BOOM và MEGABOOM cần kiểm chứng riêng. Danh sách này không xác nhận tất cả lệnh điều khiển đã hoạt động.").setPositiveButton("Xong",null).create())
+        }
         if(classic!=null)settingAction(connection,"Đổi tên loa",classic?.address?.let{labCachedName(it)} ?: displayName()){labRename()}
         val display=settingsSection(box,"Giao diện loa")
         settingAction(display,"Mẫu loa",finish.name,"Đổi giao diện loa"){appearance()}
@@ -3029,7 +3049,7 @@ class MainActivity : Activity() {
         }
         settingToggle(display,"Full màn hoàn toàn","hideSystemBars",false,"Ẩn thanh trạng thái và điều hướng"){applyFullscreen()}
         settingToggle(display,"Rung khi ấn","tapHaptic",true)
-        settingToggle(display,"Spectrum (thử nghiệm)","audioSpectrum",false,"48 dải tần · 22 hiệu ứng mượt · RGB"){enabled->
+        settingToggle(display,"Spectrum (thử nghiệm)","audioSpectrum",false,"48 dải tần · ${SpectrumView.styles.size} hiệu ứng · RGB"){enabled->
             if(enabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
             else{render()}
         }
