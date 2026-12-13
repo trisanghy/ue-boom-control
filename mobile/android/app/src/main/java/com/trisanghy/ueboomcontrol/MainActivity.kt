@@ -595,6 +595,20 @@ class MainActivity : Activity() {
     private var labBatchRows:List<TextView> = emptyList()
     private var labBatchScroll:ScrollView?=null
     private var labBatchFocus=-1
+    // Only server-confirmed rows or a successful GitHub upload receipt count as done.
+    private fun labMergeAbReceipts(address:String,batch:LabBatchStatus):LabBatchStatus{
+        if(!batch.id.startsWith("volumeab-") || batch.steps.isEmpty())return batch
+        val steps=batch.steps.map{step->
+            if(step.status!="waiting")step else{
+                val receipt=prefs.getString("lab.ab.receipt."+address+"."+step.id,null)
+                val status=receipt?.substringBefore(':')
+                if(status in listOf("ok","failed"))step.copy(status=status!!,durationMs=receipt?.substringAfter(':')?.toLongOrNull()?.takeIf{it>=0}) else step
+            }
+        }
+        val done=steps.count{it.status!="waiting"};val ok=steps.count{it.status=="ok"}
+        return batch.copy(done=done,ok=ok,failed=done-ok,steps=steps,
+            finished=if(done==batch.total)batch.finished ?: System.currentTimeMillis().coerceAtLeast(batch.started) else null)
+    }
     private fun labAcceptBatch(address:String,status:LabBatchStatus){
         val changed=labBatchAddress!=address || labBatch?.id!=status.id
         val layoutChanged=!changed && labBatch?.steps?.map{it.id}!=status.steps.map{it.id}
@@ -613,7 +627,7 @@ class MainActivity : Activity() {
         val address=labBatchAddress ?: return
         if(destroyed || !foreground || classic?.address!=address || labBatchDialog?.isShowing==true)return
         val body=column().apply{setPadding(dp(18),dp(10),dp(18),dp(12))}
-        body.addBlock(label("Kiểm thử chức năng",18f,Color.WHITE,true),0)
+        body.addBlock(label(if(batch.id.startsWith("volumeab-"))"So sánh A/B âm lượng" else "Kiểm thử chức năng",18f,Color.WHITE,true),0)
         body.addBlock(label("GitHub · "+batch.total+" bước",11f,accent),4)
         val summary=label("",15f,Color.WHITE,true);body.addBlock(summary,10)
         val bar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{
@@ -628,13 +642,14 @@ class MainActivity : Activity() {
         labBatchScroll=scroll;labBatchFocus=-1
         if(batch.steps.isNotEmpty())body.addView(scroll,LinearLayout.LayoutParams(-1,dp(210)).apply{topMargin=dp(5)})
         val actions=row()
-        actions.addView(button("Ẩn"){labBatchDialog?.dismiss()},LinearLayout.LayoutParams(0,-2,1f))
-        actions.addView(button("Cài đặt"){labBatchDialog?.dismiss();if(settingsDialog?.isShowing!=true)settings()},LinearLayout.LayoutParams(0,-2,1f).apply{leftMargin=dp(8)})
+        val stop=button("Dừng"){labSetTestMode(address,false);labRefreshTestSettings()}
+        actions.addView(stop,LinearLayout.LayoutParams(0,-2,1f))
+        actions.addView(button("Ẩn"){labBatchDialog?.dismiss()},LinearLayout.LayoutParams(0,-2,1f).apply{leftMargin=dp(8)})
         body.addBlock(actions,10)
         val dialog=AlertDialog.Builder(this).setView(body).create()
         dialog.setCanceledOnTouchOutside(false)
         labBatchDialog=dialog;labBatchSummary=summary;labBatchCurrent=current
-        labBatchDetails=details;labBatchBar=bar;labBatchStop=null
+        labBatchDetails=details;labBatchBar=bar;labBatchStop=stop
         showThemedDialog(dialog,onDismiss={
             if(labBatchDialog===dialog){
                 labBatchDialog=null;labBatchSummary=null;labBatchCurrent=null
@@ -719,7 +734,7 @@ class MainActivity : Activity() {
     private fun labShowProgress(){
         val address=classic?.address
         if(address!=null && labBatchAddress==address && labBatch!=null && (labProgress?.source?.startsWith("GitHub")!=false || labRemoteEnabled(address))){labShowBatch();return}
-        val p=labProgress ?: return
+        val p=labProgress ?: run{feedback("Chưa nhận được bài test. Kiểm tra chế độ test trong Cài đặt.");return}
         if(destroyed || !foreground || classic?.address!=p.address || labProgressDialog?.isShowing==true)return
         val body=column().apply{setPadding(dp(18),dp(10),dp(18),dp(12))}
         body.addBlock(label(p.title,18f,Color.WHITE,true),0)
@@ -739,14 +754,14 @@ class MainActivity : Activity() {
         val scroll=ScrollView(this).apply{isFillViewport=false;addView(list)}
         body.addView(scroll,LinearLayout.LayoutParams(-1,dp(if(p.steps.size>1)210 else 65)).apply{topMargin=dp(5)})
         val actions=row()
-        val stop=button("Cài đặt"){labProgressDialog?.dismiss();if(settingsDialog?.isShowing!=true)settings()}
+        val stop=button("Dừng"){if(p.source.startsWith("GitHub"))labSetTestMode(p.address,false) else labStopProgress();labRefreshTestSettings()}
         actions.addView(stop,LinearLayout.LayoutParams(0,-2,1f))
         actions.addView(button("Ẩn"){labProgressDialog?.dismiss()},LinearLayout.LayoutParams(0,-2,1f).apply{leftMargin=dp(8)})
         body.addBlock(actions,10)
         val dialog=AlertDialog.Builder(this).setView(body).create()
         dialog.setCanceledOnTouchOutside(false)
         labProgressDialog=dialog;labProgressSummary=summary;labProgressCurrent=current
-        labProgressBar=bar;labProgressRows=lines;labProgressStopButton=null
+        labProgressBar=bar;labProgressRows=lines;labProgressStopButton=stop
         showThemedDialog(dialog,onDismiss={
             if(labProgressDialog===dialog){
                 labProgressDialog=null;labProgressSummary=null;labProgressCurrent=null
@@ -1247,10 +1262,11 @@ class MainActivity : Activity() {
             val raw=if(pending==null){
                 // Separate queue keeps older apps and unfinished normal batches compatible.
                 val ab=runCatching{LabGitExchange.get(config,"ab-tasks/"+config.channel+".json")}.getOrNull()
-                if(ab!=null && LabGitExchange.tasks(ab,System.currentTimeMillis()).any{it.id !in completedIds})ab
-                else runCatching{LabGitExchange.get(config,"tasks/"+config.channel+".json")}.getOrNull()
+                val normal=if(ab==null || LabGitExchange.tasks(ab,System.currentTimeMillis()).none{it.id !in completedIds})
+                    runCatching{LabGitExchange.get(config,"tasks/"+config.channel+".json")}.getOrNull() else null
+                if(ab!=null && (normal==null || LabGitExchange.tasks(normal,System.currentTimeMillis()).none{it.id !in completedIds}))ab else normal
             }else null
-            val batch=raw?.let{LabGitExchange.batch(it)}
+            val batch=raw?.let{LabGitExchange.batch(it)}?.let{b->if(b.id.startsWith("volumeab-"))labMergeAbReceipts(address,b) else b}
             val candidates=raw?.let{LabTaskQueue.pending(LabGitExchange.tasks(it,System.currentTimeMillis()),completedIds){t->t.id}}
             val task=candidates?.firstOrNull()
             main.post{
@@ -1259,7 +1275,14 @@ class MainActivity : Activity() {
                 if(register && registered)prefs.edit().putBoolean(registrationKey,true).apply()
                 if(register && !registered)labRemoteMessage="Chưa đăng ký được kênh GitHub; kiểm tra mã truy cập"
                 if(sent && prefs.getString(key,null)==pending){
-                    prefs.edit().remove(key).remove(key+".id").apply()
+                    val edit=prefs.edit().remove(key).remove(key+".id")
+                    if(pendingId?.startsWith("volumeab-")==true && pending!=null){
+                        val status=if(pending.lineSequence().any{it=="status=ok"})"ok" else "failed"
+                        val duration=pending.lineSequence().firstOrNull{it.startsWith("duration_ms=")}?.substringAfter('=')?.toLongOrNull()?.coerceAtLeast(0L)
+                        edit.putString("lab.ab.receipt."+address+"."+pendingId,status+":"+(duration ?: -1L))
+                    }
+                    edit.apply()
+                    labBatch?.takeIf{labBatchAddress==address && it.id.startsWith("volumeab-")}?.let{labAcceptBatch(address,labMergeAbReceipts(address,it))}
                     labRemoteMessage="Đã gửi kết quả bài test lên GitHub · chờ bài mới"
                     labRemoteDue=0
                     if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
@@ -1533,11 +1556,12 @@ class MainActivity : Activity() {
             labSetTestMode(address,!remote)
             labRefreshTestSettings()
         },8)
+        tile.addBlock(button("Xem tiến trình kiểm tra"){labShowProgress()},6)
         tile.addBlock(label("Tự nhận bài kiểm thử pin, âm lượng 0–30%, so sánh A/B mã âm lượng, nhạc, nhận diện loa, firmware, phần cứng và âm báo. Gửi kết quả cả khi thu nhỏ app; tối đa 3 giờ mỗi phiên. Chỉ gửi log kỹ thuật công khai, không gửi thông tin cá nhân.",11f,0xffb6c7ca.toInt()),5)
         val batch=labBatch?.takeIf{labBatchAddress==address}
         if(batch!=null){
             tile.addBlock(label("Đợt kiểm thử: "+batch.done+"/"+batch.total+" · "+batch.percent+"%",12f,accent,true),4)
-            tile.addBlock(button("Xem tiến trình tổng"){labShowBatch()},6)
+            
         }else if(remote && labRemoteQueueAddress==address)tile.addBlock(label("Bài đang chờ: "+labRemoteQueueCount,12f,accent,true),4)
         if(labRemoteMessage.isNotBlank())tile.addBlock(label(labRemoteMessage,11f,accent),4)
         if(labUploadAddress==address && labUploadMessage.isNotBlank())tile.addBlock(label(labUploadMessage,11f,accent),4)
@@ -1573,7 +1597,6 @@ class MainActivity : Activity() {
         }
         local.isEnabled=labCachedCode(address)?.let{LabIdentity.canRename(it)}==true && !remote && labControlStress==null && (testing || !labProbeInFlight)
         tile.addBlock(local,6)
-        if(labProgress?.address==address)tile.addBlock(button("Xem tiến trình kiểm tra"){labShowProgress()},6)
         tile.addBlock(button("Sao chép mã kênh"){
             val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("BOOM Git channel",labGitChannel(address)))
