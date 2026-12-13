@@ -1,0 +1,21 @@
+BOOM_TEST_RESULT_V1
+id=battery100-20261213-046
+status=ok
+epoch_ms=1797134535851
+model=BOOM 3 firmware=1.4.38 hardware=0 color=0x113 app=0.4.35-lab.30 bas=none
+first_tx=020183
+first_rx=0C01845F7F10335F0800590035
+second_tx=020175
+second_rx=0E0176017F10355F08005900330000
+gap_ms=0
+overlap9=false
+status=ok
+duration_ms=485
+volume31_cached_start=5
+mode_start=1
+mode_end=1
+phone_music_active_start=true
+selected_route_start=true
+ble_cached=95
+ble_age_ms=29036
+plug_annotation=unplugged
