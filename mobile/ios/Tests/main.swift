@@ -68,3 +68,15 @@ precondition(DashboardMetrics.shouldSwitch(dx: 0, dy: -130, expanded: true, atTo
 precondition(!DashboardMetrics.shouldSwitch(dx: 0, dy: -129, expanded: true, atTop: true))
 precondition(!DashboardMetrics.shouldSwitch(dx: 0, dy: 200, expanded: true, atTop: true))
 print("Scoped dashboard gesture policy checks passed")
+
+let historyStart = Date(timeIntervalSince1970: 20000)
+let history = (0...6).map { BatteryObservation(at: historyStart.addingTimeInterval(Double($0) * 300), percent: 80 - $0) }
+let historyEnd = history.last!.at
+precondition(BatteryHistoryPolicy.trendHours(history, now: historyEnd) != nil)
+precondition(BatteryHistoryPolicy.trendHours(Array(history.suffix(2)), now: historyEnd) == nil)
+precondition(BatteryHistoryPolicy.trendHours(history, now: historyEnd.addingTimeInterval(901)) == nil)
+precondition(!BatteryHistoryPolicy.linked(history[0], history[4]))
+precondition(BatteryHistoryPolicy.append(BatteryObservation(at: historyEnd.addingTimeInterval(10), percent: 74), to: history).count == history.count)
+precondition(BatteryHistoryPolicy.retained(history, now: historyEnd.addingTimeInterval(86401)).isEmpty)
+precondition(BatteryHistoryPolicy.trendHours([BatteryObservation(at: historyEnd, percent: 100)], now: historyEnd) == nil)
+print("Battery history and conservative SOC trend checks passed")

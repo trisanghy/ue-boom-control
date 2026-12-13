@@ -42,6 +42,17 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     @Published var name = "BOOM 3"
     @Published var status = "Chưa chọn loa"
     @Published var battery: Int?
+    @Published private(set) var batteryHistory: [BatteryObservation] = []
+    private func historyKey(_ id: UUID) -> String { "boom.battery.history." + id.uuidString }
+    private func loadHistory(_ id: UUID) {
+        let data = UserDefaults.standard.data(forKey: historyKey(id))
+        batteryHistory = BatteryHistoryPolicy.retained(data.flatMap { try? JSONDecoder().decode([BatteryObservation].self, from: $0) } ?? [], now: Date())
+    }
+    private func recordBattery(_ value: Int, id: UUID, at: Date) {
+        guard savedID == id else { return }
+        batteryHistory = BatteryHistoryPolicy.append(BatteryObservation(at: at, percent: value), to: batteryHistory)
+        if let data = try? JSONEncoder().encode(batteryHistory) { UserDefaults.standard.set(data, forKey: historyKey(id)) }
+    }
     @Published var ready = false
     @Published var scanning = false
     @Published var writing = false
@@ -121,6 +132,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         super.init()
         central = CBCentralManager(delegate: self, queue: .main)
         name = UserDefaults.standard.string(forKey: "verifiedBoomName") ?? "BOOM 3"
+        if let id = savedID { loadHistory(id) }
     }
     private func trace(_ line: String) {
         logs.append(line)
@@ -218,7 +230,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         clearQueuedPower(); stopScan(); finish("Đã xóa lựa chọn BLE."); intent.reset(); matchedAudioRoute = false
         UserDefaults.standard.removeObject(forKey: savedPeripheralKey)
         UserDefaults.standard.removeObject(forKey: "verifiedBoomName")
-        batteryPoll = BatteryPollPolicy(); batteryUpdatedAt = nil
+        batteryPoll = BatteryPollPolicy(); batteryUpdatedAt = nil; batteryHistory = []
         ready = false; battery = nil; name = "BOOM 3"; status = "Chưa chọn loa"
     }
     func connect(_ p: CBPeripheral) {
@@ -316,6 +328,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         if verified {
             if savedID != peripheral.identifier { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); intent.reset(); matchedAudioRoute = false }
             let same = savedID == peripheral.identifier
+            if !same { loadHistory(peripheral.identifier) }
             UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: savedPeripheralKey)
             let cleanName = advertisedNames[peripheral.identifier] ?? peripheral.name?.trimmingCharacters(in: .controlCharacters.union(.whitespacesAndNewlines)) ?? ""
             name = cleanName.isEmpty ? (same ? name : "BOOM 3") : cleanName
@@ -366,7 +379,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard target === peripheral, characteristic === batteryChar else { return }
         if case .power = task { return }
         if error == nil, let value = characteristic.value, value.count == 1, let v = value.first, v <= 100 {
-            battery = Int(v); batteryUpdatedAt = Date(); batteryPoll.markSuccess(target: peripheral.identifier, now: Date()); finish("Pin loa: \(v)% (BLE)")
+            let readAt = Date()
+            battery = Int(v); batteryUpdatedAt = readAt; batteryPoll.markSuccess(target: peripheral.identifier, now: readAt)
+            recordBattery(Int(v), id: peripheral.identifier, at: readAt)
+            finish("Pin loa: \(v)% (BLE)")
         } else { finish("Đọc pin thất bại: \(error?.localizedDescription ?? "dữ liệu không hợp lệ")") }
     }
     func setPower(_ on: Bool) {
@@ -592,11 +608,60 @@ struct Home: View {
             action("Mở giao diện mở rộng") { switchMode(true) }
         }
     }
+    private var batteryChart: some View {
+        let samples = BatteryHistoryPolicy.retained(ble.batteryHistory, now: Date())
+        let end = Date()
+        let start = max(end.addingTimeInterval(-86400), min(samples.first?.at ?? end, end.addingTimeInterval(-3600)))
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("LỊCH SỬ PIN").font(.system(size: 11, weight: .bold)).tracking(1)
+                Spacer()
+                Text(ble.battery.map { "\($0)%" } ?? "—").font(.headline.monospacedDigit())
+            }
+            if samples.isEmpty {
+                Text("Chưa có dữ liệu pin của loa.").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 68)
+            } else {
+                Canvas { context, size in
+                    let seconds = max(1, end.timeIntervalSince(start))
+                    func point(_ item: BatteryObservation) -> CGPoint {
+                        CGPoint(x: size.width * CGFloat(min(1, max(0, item.at.timeIntervalSince(start) / seconds))),
+                                y: size.height * (1 - CGFloat(item.percent) / 100))
+                    }
+                    for level in [0.0, 0.5, 1.0] {
+                        var grid = Path()
+                        let y = size.height * CGFloat(level)
+                        grid.move(to: CGPoint(x: 0, y: y)); grid.addLine(to: CGPoint(x: size.width, y: y))
+                        context.stroke(grid, with: .color(.white.opacity(0.14)), lineWidth: 1)
+                    }
+                    for (a,b) in zip(samples, samples.dropFirst()) where BatteryHistoryPolicy.linked(a,b) {
+                        var line = Path(); line.move(to: point(a)); line.addLine(to: point(b))
+                        context.stroke(line, with: .color(.orange), lineWidth: 2)
+                    }
+                    if let last = samples.last {
+                        let p = point(last)
+                        context.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(.orange))
+                    }
+                }.frame(height: 72).padding(.vertical, 3)
+                HStack {
+                    Text(start.formatted(date: .omitted, time: .shortened))
+                    Spacer()
+                    Text("Hiện tại")
+                }.font(.caption2).foregroundStyle(.secondary)
+            }
+            if let hours = BatteryHistoryPolicy.trendHours(samples, now: end) {
+                Text("Ước tính theo xu hướng % pin: \(hours, specifier: "%.1f") giờ").font(.caption.weight(.medium))
+            } else {
+                Text("Chưa đủ dữ liệu dự báo theo % pin").font(.caption).foregroundStyle(.secondary)
+            }
+            Text("Điện áp / dòng loa: chưa hỗ trợ qua BLE").font(.caption2).foregroundStyle(.secondary)
+        }.padding(12).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+    }
     private func legacyDashboard(width: CGFloat) -> some View {
         let canvas = DashboardMetrics.canvasWidth(available: max(0, min(width, 510) - 76), percent: size, expanded: false)
         return VStack(spacing: 12) {
             VStack(spacing: 4) {
                 header
+                batteryChart.padding(.top, 4)
                 speaker(width: canvas, height: DashboardMetrics.legacyHeight(width: canvas)).padding(.top, 8)
                 Text(ble.name).font(.system(size: 24, weight: .bold)).lineLimit(1).padding(.top, 4)
                 Button { tap(); sheet = .appearance } label: {
@@ -621,7 +686,7 @@ struct Home: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.10)))
             utilities
             Text(ble.note).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Text("0.3.1 • BOOM Control").font(.caption2).foregroundStyle(.secondary)
+            Text((Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—") + " • BOOM Control").font(.caption2).foregroundStyle(.secondary)
         }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
             .frame(maxWidth: 510).frame(maxWidth: .infinity)
     }

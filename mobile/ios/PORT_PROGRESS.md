@@ -30,3 +30,6 @@ Round 1 iOS 0.2.3 (02cc8bd0c7a0), CI 48903610930: device and simulator builds pa
 - Mic monitor with AVAudioEngine, explicit permission and selected output route verification; stop on background/disconnect, device test required.
 - Media controls only via supported public iOS APIs: no arbitrary third-party now-playing/timeline or direct RFCOMM firmware volume, speaker voice prompts or sound settings. Consider Apple Music-specific opt-in without claiming cross-app support.
 - Review UI on simulator and real devices; no physical hardware test in CI. IPA unsigned unless signing is configured.
+
+## iOS 0.3.5 build 17 — Android 0.4.44 / LAB.44 review
+- Ported actual BLE SOC history per verified UUID, bounded persistence and time-scaled graph with gaps; explicit conservative SOC-only discharge trend. No fabricated voltage, current or plug state. Android approved current-based forecast and direct32 require RFCOMM not exposed by this iOS transport; intentionally not claimed as ported. Regression assertions added. Device testing and CI pending.
