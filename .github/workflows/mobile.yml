@@ -124,11 +124,6 @@ jobs:
           cp "../../dist/android/BOOM-Control-$version.apk" app/build/outputs/apk/debug/app-debug.apk
           cd ../../dist/android
           sha256sum *.apk > SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: BOOM-Control-Android-${{ steps.android-package.outputs.version }}
-          path: dist/android/
-          if-no-files-found: error
       - name: Publish verified Android update
         if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
         continue-on-error: true
@@ -148,6 +143,22 @@ jobs:
             exit 0
           fi
           gh release create "$tag" "dist/android/BOOM-Control-$version.apk" dist/android/SHA256SUMS.txt dist/android/SIGNING.txt --target "$GITHUB_SHA" --title "BOOM Control Android $version" --notes "Verified Android CI build from $GITHUB_SHA" --prerelease
+      # Publish the release first so older in-app updaters do not race an incomplete release.
+      # Keep the downloadable CI archive flat, with only the exact files expected by older clients.
+      - name: Stage legacy-compatible Android update
+        run: |
+          set -eu
+          version="${{ steps.android-package.outputs.version }}"
+          mkdir -p ../../dist/android-update
+          cp "../../dist/android/BOOM-Control-$version.apk" ../../dist/android/SHA256SUMS.txt ../../dist/android-update/
+          cd ../../dist/android-update
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 2
+          sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BOOM-Control-Android-${{ steps.android-package.outputs.version }}
+          path: dist/android-update/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
