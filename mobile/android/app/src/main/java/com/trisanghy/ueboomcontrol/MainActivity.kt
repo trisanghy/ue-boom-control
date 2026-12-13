@@ -902,6 +902,121 @@ class MainActivity : Activity() {
         prefs.edit().putString("lab.appearanceChoice."+address,if(enabled)"auto" else "keep").putString("lab.finish."+address,finishId).apply()
         if(enabled)labApplyDetectedAppearance() else {render();refreshDialogTheme()}
     }
+    // LAB only. Share the existing RFCOMM worker: foreground listening never opens
+    // a second Classic socket alongside the app's control commands.
+    private class MagicSession(val address:String,val action:LabMagicButton.Action){
+        @Volatile var stopped=false
+            private set
+        private var connection:BluetoothSocket?=null
+        @Synchronized fun attach(s:BluetoothSocket):Boolean{
+            if(stopped)return false
+            connection=s;return true
+        }
+        fun stop(){
+            val s=synchronized(this){if(stopped)return;stopped=true;connection}
+            if(s!=null)Thread({runCatching{s.close()}},"BOOM-magic-close").apply{isDaemon=true}.start()
+        }
+    }
+    private var magicSession:MagicSession?=null
+    private var magicRetryAt=0L
+    private var magicLastEventAt=-1L
+    private var magicLastAddress:String?=null
+    private var magicLastStatus:Boolean?=null
+    private var magicLastMessage="Chưa kiểm tra trên loa"
+    private fun magicAction()=classic?.address?.let{LabMagicButton.action(prefs.getString("lab.magic.action."+it,null))} ?: LabMagicButton.Action.DEFAULT
+    private fun stopMagic(){magicSession?.stop()}
+    private fun magicMenu(){
+        val device=classic
+        val supported=device?.address?.let{labCachedCode(it)}?.let{LabIdentity.canRename(it)}==true
+        val selected=magicAction()
+        val status=if(magicLastAddress==device?.address)magicLastMessage else "Chưa kiểm tra trên loa này"
+        showChoices("Magic Button · LAB",
+            "Nút tròn trên đỉnh loa. Nhấn một/hai lần giữ nguyên mặc định. Tùy chọn giữ nút chỉ hoạt động khi ứng dụng đang mở và Bluetooth rảnh. Không ghi vào firmware.\n\n"+status+
+            (if(!supported)"\nCần nhận diện BOOM 3 hoặc MEGABOOM 3 trước." else ""),
+            LabMagicButton.Action.entries.map{choice->
+                Choice(choice.label,when(choice){
+                    LabMagicButton.Action.DEFAULT->"Không nghe sự kiện; dùng chức năng hãng"
+                    LabMagicButton.Action.OBSERVE->"Giữ nút để kiểm tra sự kiện, không gửi lệnh"
+                    else->"Thử nghiệm khi giữ nút Magic"
+                },selected==choice,supported || choice==LabMagicButton.Action.DEFAULT){
+                    if(device!=null && classic==device){
+                        stopMagic()
+                        prefs.edit().putString("lab.magic.action."+device.address,choice.name).apply()
+                        magicRetryAt=0;magicLastAddress=device.address;magicLastStatus=null
+                        magicLastMessage=if(choice==LabMagicButton.Action.DEFAULT)"Đã trở về mặc định" else "Đã chọn: "+choice.label+" · chờ giữ nút Magic"
+                        feedback(magicLastMessage,6000L)
+                    }
+                }
+            })
+    }
+    private fun magicPoll(){
+        val device=classic ?: return
+        val action=magicAction()
+        val now=SystemClock.elapsedRealtime()
+        if(action==LabMagicButton.Action.DEFAULT || magicSession!=null || now<magicRetryAt || destroyed || !foreground || connectionBusy() ||
+            labQueuedAction!=null || powerRequestedOff || waitingForOff() || scanCallback!=null || scanDialog!=null ||
+            themedDialogs.isNotEmpty() || draggingVolume || mediaDragging || micState!=0 || desiredVolume.get()>=0 ||
+            pendingRelative!=0 || queuedMute || (!routedToSpeaker() && !freshVolumeEvidence()))return
+        if(labCachedCode(device.address)?.let{LabIdentity.canRename(it)}!=true)return
+        if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return
+        if(adapter?.isEnabled!=true)return
+        val session=MagicSession(device.address,action)
+        magicSession=session
+        worker.execute{
+            var local:BluetoothSocket?=null
+            var deadline:java.util.concurrent.ScheduledFuture<*>?=null
+            var event:LabMagicButton.Event?=null
+            var status:Boolean?=null
+            var opened=false
+            try{
+                if(!session.stopped && device.bondState==BluetoothDevice.BOND_BONDED){
+                    val active=device.createInsecureRfcommSocketToServiceRecord(spp)
+                    local=active
+                    if(session.attach(active)){
+                        deadline=timer.schedule({runCatching{active.close()}},30,TimeUnit.SECONDS)
+                        active.connect()
+                        if(!session.stopped){
+                            opened=true
+                            Thread.sleep(180L)
+                            if(!session.stopped){
+                                LabMagicButton.query(active.outputStream)
+                                event=LabMagicButton.awaitEvent(active.inputStream,{status=it},{session.stopped})
+                            }
+                        }
+                    }
+                }
+            }catch(e:Exception){
+                if(!session.stopped)android.util.Log.d("BOOM","LAB Magic listener ended",e)
+            }finally{
+                deadline?.cancel(false);runCatching{local?.close()}
+            }
+            main.post{
+                if(magicSession===session)magicSession=null
+                if(destroyed || session.stopped || !foreground || classic?.address!=session.address || magicAction()!=session.action)return@post
+                val at=SystemClock.elapsedRealtime()
+                magicRetryAt=at+if(opened)1000L else 12000L
+                magicLastAddress=session.address
+                status?.let{magicLastStatus=it;magicLastMessage="Trạng thái từ loa: "+if(it)"1" else "0"}
+                val received=event ?: return@post
+                if(connectionBusy() || labQueuedAction!=null || powerRequestedOff || !routedToSpeaker() && !freshVolumeEvidence() || themedDialogs.isNotEmpty())return@post
+                val last=if(magicLastEventAddress==session.address)magicLastEventAt else -1L
+                if(!LabMagicButton.actionable(received,at,last))return@post
+                magicLastEventAt=at;magicLastEventAddress=session.address
+                magicLastMessage="Đã nhận giữ Magic · "+session.action.label
+                feedback(magicLastMessage,6000L)
+                when(session.action){
+                    LabMagicButton.Action.DEFAULT,LabMagicButton.Action.OBSERVE->Unit
+                    LabMagicButton.Action.BATTERY->speakerCommand("Loa đọc pin",Protocol.announceBattery)
+                    LabMagicButton.Action.PLAY_PAUSE->mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                    LabMagicButton.Action.NEXT->mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+                    LabMagicButton.Action.MUTE->mute()
+                    LabMagicButton.Action.POWER_OFF->requestPower(false)
+                }
+            }
+        }
+    }
+    private var magicLastEventAddress:String?=null
+
     private fun labIdentityMenu(){
         val code=deviceKey("lab.color.")?.let{prefs.getInt(it,-1)} ?: -1
         val item=LabIdentity.lookup(code)
@@ -1284,6 +1399,7 @@ class MainActivity : Activity() {
             reconcileBackground()
             val ready=classic!=null && powerReady() && !busy && !gattBusy && !liveVolume && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence())
             pollSchedules();labMaybePrompt();if(!volumeVerified && !draggingVolume && desiredVolume.get()<0)sync();if(!labDrainQueue() && labQueuedAction==null && !autoBattery())autoVolumeRecovery()
+            magicPoll()
             val idleMinutes=prefs.getInt("idleMinutes",0)
             val state=mediaSnapshot.state?.state
             val playing=state==PlaybackState.STATE_PLAYING
@@ -1745,7 +1861,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onResume(){super.onResume();foreground=true;ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){foreground=false;labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
+    override fun onPause(){foreground=false;stopMagic();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
         window.statusBarColor=base
@@ -2065,6 +2181,7 @@ class MainActivity : Activity() {
         ))
     }
     private fun forgetSelection(){
+        stopMagic()
         idleSince=0;lowBatteryWarned=false;paintSleep()
         if(micState!=0)stopMic()
         pendingWake=false;stopScan();prefs.edit().remove(linkKey()).remove(batteryLinkKey()).apply()
@@ -2072,6 +2189,7 @@ class MainActivity : Activity() {
         prefs.edit().remove("classicAddress").remove("bleAddress").apply();render();sync();refreshScheduleService();QuickControls.refresh(this);note("Đã xóa lựa chọn.")
     }
     private fun chooseClassic() {
+        stopMagic()
         if(connectionBusy()){feedback("Loa đang xử lý, chưa thể đổi lựa chọn.");return}
         val list=runCatching{adapter.bondedDevices.filter{d->d.name?.let{it.contains("boom",true)||it.contains("ultimate ears",true)}==true || d==classic || prefs.contains("lab.color."+d.address)}.sortedWith(compareByDescending<BluetoothDevice>{it==classic}.thenBy{it.name ?: ""})}.getOrDefault(emptyList())
         val choices=list.map{device->Choice(device.name ?: "BOOM",if(device==classic)"Đang chọn · "+device.address.takeLast(5) else "Đã ghép đôi · "+device.address.takeLast(5),device==classic){
@@ -2113,6 +2231,7 @@ class MainActivity : Activity() {
         if(ScheduleService.running || busy || gattBusy){feedback("Loa đang xử lý lệnh khác.");completion?.invoke(null);return}
         withPermission(onDenied={completion?.invoke(null);if(!destroyed)sync()}) {
             if(destroyed || classic!=device || ScheduleService.running || busy || gattBusy){completion?.invoke(null);return@withPermission}
+            stopMagic()
             val volumeOperation=action=="Đọc âm lượng" || action=="Đặt âm lượng"
             val epoch=recoveryEpoch
             val preferred=prefs.getBoolean("rfcommCompat."+device.address,false)
@@ -2437,6 +2556,7 @@ class MainActivity : Activity() {
     }
     private fun toggleSpeakerPower(){if(powerReady())requestPower(!wantsOff())}
     private fun requestPower(on:Boolean){
+        stopMagic()
         recoveryEpoch++
         if(ScheduleService.running){feedback("Đang thực hiện lịch nền.");return}
         bleTrace("Power request: "+(if(on)"WAKE" else "OFF"))
@@ -2494,6 +2614,7 @@ class MainActivity : Activity() {
     }
     private fun stopScan() { val cb=scanCallback;scanCallback=null;if(cb!=null)runCatching{scanner?.stopScan(cb)};scanner=null }
     private fun scan(wake:Boolean=false, forBattery:Boolean=false) {
+        stopMagic()
         if(connectionBusy()){feedback("Loa đang xử lý Bluetooth.");return}
         stopScan()
         val selected=classic
@@ -2732,6 +2853,7 @@ class MainActivity : Activity() {
         }}
     }
     private fun connectBle(d:BluetoothDevice,task:BleTask=BleTask.VERIFY,attempt:Int=0,identityConfirmed:Boolean=false){
+        stopMagic()
         if(destroyed || busy || ScheduleService.running)return
         if(attempt==0 && (gattBusy || activePower!=null || queuedPower!=null)){feedback("Loa đang xử lý lệnh khác.");return}
         stopScan();closeGatt();bleTask=task;if(task==BleTask.WAKE || task==BleTask.OFF){activePower=task==BleTask.WAKE;stopHolds()};bleAttempt=attempt;bleSubmitted=false;batteryIdentityConfirmed=identityConfirmed || d.address==classic?.address || d.address==linkedBle()?.address || (task==BleTask.BATTERY && d.address==batteryLinkedBle()?.address);bleName=d.name ?: "BOOM 3";gattBusy=true
@@ -2871,6 +2993,7 @@ class MainActivity : Activity() {
         scroll.post{if(dialog.isShowing)scroll.scrollTo(0,(cards.getOrNull(current)?.parent as? View)?.top ?: 0)}
     }
     private fun settings(scrollOffset:Int=0){
+        stopMagic()
         val box=column().apply{setPadding(dp(14),0,dp(14),dp(14))}
         val scroll=ScrollView(this).apply{addView(box);isVerticalScrollBarEnabled=false}
         val connection=settingsSection(box,"Kết nối")
@@ -2906,6 +3029,7 @@ class MainActivity : Activity() {
             showChoices("Kích thước nút",choices=listOf(90,100,110,120).map{v->Choice("$v%",selected=prefs.getInt("controlScale",100)==v){prefs.edit().putInt("controlScale",v).apply();render()}})
         }
         val speaker=settingsSection(box,"Điều khiển loa")
+        settingAction(speaker,"Magic Button (thử nghiệm)",magicAction().label){magicMenu()}
         settingToggle(speaker,"Loa đọc pin khi còn 15%","voiceLowBattery",false)
         settingAction(speaker,"Tự tắt khi ngừng nhạc","Chỉ khi ứng dụng đang mở"){
             showChoices("Tự tắt khi ngừng nhạc","Cần quyền đọc nhạc và trạng thái dừng xác định.",listOf(0,5,15,30,60).map{v->Choice(if(v==0)"Không tự tắt" else "$v phút",selected=prefs.getInt("idleMinutes",0)==v){prefs.edit().putInt("idleMinutes",v).apply();idleSince=0}})
@@ -2981,6 +3105,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
     }
     override fun onDestroy(){
+        stopMagic()
         updateCancellation?.cancel()
         destroyed=true;ScheduleService.uiForeground=false;ScheduleService.uiBusy=busy || gattBusy || liveVolume;Handler(Looper.getMainLooper()).postDelayed({if(!ScheduleService.uiForeground)ScheduleService.uiBusy=false},1500);stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);runCatching{audio.unregisterAudioDeviceCallback(routeCallback)};artworkWorker.shutdownNow();mediaWorker.shutdownNow();mediaCommands.shutdownNow();maintenanceWorker.shutdownNow();batteryWorker.execute{batteryHistory.close()};batteryWorker.shutdown();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
     }
