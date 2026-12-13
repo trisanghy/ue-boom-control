@@ -6,7 +6,7 @@ import java.util.Locale
 /** Local, bounded, per-speaker research log. No device identifiers in exported rows. */
 internal object LabBatteryLog {
     const val INTERVAL_MS=60_000L
-    const val MAX_ROWS=240
+    const val MAX_ROWS=720
     const val COPY_ROWS=100
     fun file(directory:File,address:String):File {
         require(address.matches(Regex("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")))

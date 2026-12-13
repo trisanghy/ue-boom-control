@@ -7,11 +7,11 @@ class LabBatteryLogTest {
         try{
             val a=LabBatteryLog.file(dir,"00:11:22:33:44:55")
             val b=LabBatteryLog.file(dir,"00:11:22:33:44:56")
-            for(i in 0..250)LabBatteryLog.append(a,LabBatteryLog.row(listOf(i,"ok")))
+            for(i in 0..730)LabBatteryLog.append(a,LabBatteryLog.row(listOf(i,"ok")))
             LabBatteryLog.append(b,"other")
-            assertEquals(240,LabBatteryLog.read(a).size)
+            assertEquals(720,LabBatteryLog.read(a).size)
             assertEquals("11\tok",LabBatteryLog.read(a).first())
-            assertEquals("250\tok",LabBatteryLog.read(a).last())
+            assertEquals("730\tok",LabBatteryLog.read(a).last())
             assertEquals(listOf("other"),LabBatteryLog.read(b))
         }finally{dir.deleteRecursively()}
     }

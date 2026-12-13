@@ -17,6 +17,16 @@ internal object LabBatteryPresentation {
         val deep=if(flags and 8!=0)u16() else null
         return Health(summary,cycles,temp,deep)
     }
+    data class ObservedState(val plugged:Boolean,val playing:Boolean)
+    // Four exact combinations observed on BOOM 3 / firmware 1.4.38.
+    // No extrapolation to unknown flags or other hardware.
+    fun observedState(flags:Int):ObservedState?=when(flags){
+        0->ObservedState(false,false)
+        7->ObservedState(true,false)
+        8->ObservedState(false,true)
+        15->ObservedState(true,true)
+        else->null
+    }
     fun candidateVoltage(raw:Int):String?=raw.takeIf{it in 2000..17000}?.let{
         String.format(java.util.Locale.US,"%.2f V (ước tính)",it/1000.0)
     }
