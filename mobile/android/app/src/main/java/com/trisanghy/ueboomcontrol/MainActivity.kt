@@ -2610,15 +2610,20 @@ class MainActivity : Activity() {
                     main.postDelayed({if(!destroyed && foreground)refreshMedia(true)},180)
                 }
             }
-            if(verified!=null){
-                connectBle(verified,BleTask.OFF,identityConfirmed=true)
-            }else if(routedToSpeaker() || freshVolumeEvidence()){
-                activePower=false;sync()
-                direct("Tắt nguồn",completion={activePower=null;sync()}){s->
-                    Protocol.ack(s.inputStream,s.outputStream,byteArrayOf(2,1,0xb6.toByte()))
-                    main.post{if(!destroyed)recordPowerSent(false)};null
+            val selected=classic ?: return@withPermission
+            val model=identifiedModel(selected.address) ?: SpeakerModels.fromName(selected.name)
+            when(SpeakerTransport.powerRoute(model,false,verified!=null,routedToSpeaker() || freshVolumeEvidence())){
+                SpeakerTransport.PowerRoute.LINKED_BLE->verified?.let{connectBle(it,BleTask.OFF,identityConfirmed=true)}
+                SpeakerTransport.PowerRoute.PAIRED_BLE->connectBle(batteryLinkedBle() ?: selected,BleTask.OFF,identityConfirmed=true)
+                SpeakerTransport.PowerRoute.CLASSIC_OFF->{
+                    activePower=false;sync()
+                    direct("Tắt nguồn",completion={activePower=null;sync()}){s->
+                        Protocol.ack(s.inputStream,s.outputStream,byteArrayOf(2,1,0xb6.toByte()))
+                        main.post{if(!destroyed)recordPowerSent(false)};null
+                    }
                 }
-            }else {note("Chưa có BLE đã xác minh hoặc Classic đang kết nối để tắt loa.");sync()}
+                SpeakerTransport.PowerRoute.UNAVAILABLE->{note("Chưa có BLE đã xác minh hoặc Classic đang kết nối để tắt loa.");sync()}
+            }
         }
     }
     private enum class BleTask { VERIFY, BATTERY, WAKE, OFF, IDENTITY }
@@ -2800,8 +2805,8 @@ class MainActivity : Activity() {
             if(s!=BluetoothGatt.GATT_SUCCESS){retryBle(g,"Lỗi tìm dịch vụ BLE ($s).");return@post}
             val chars=g.services.flatMap{it.characteristics}
             bleTrace("GATT services: "+g.services.joinToString{it.uuid.toString()})
-            power=chars.firstOrNull{it.uuid==powerId && it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0}
-            battery=chars.firstOrNull{it.uuid==batteryId && it.properties and BluetoothGattCharacteristic.PROPERTY_READ!=0}
+            power=SpeakerGatt.power(g)
+            battery=SpeakerGatt.battery(g)
             bleTrace("Characteristics: "+chars.joinToString{it.uuid.toString()+"/"+it.properties})
             val batteryOnly=(bleTask==BleTask.BATTERY || bleTask==BleTask.IDENTITY) && battery!=null && batteryIdentityConfirmed
             if(power==null && !batteryOnly){finishBle("Không xác minh được GATT nguồn UE; chưa thể xác định đúng loa. Hãy chọn BLE khác.");return@post}

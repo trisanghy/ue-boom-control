@@ -174,13 +174,12 @@ class ScheduleService:Service(){
         val latch=CountDownLatch(1)
         val result=java.util.concurrent.atomic.AtomicInteger(-1)
         val id=UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
-        val serviceId=UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
         val callback=object:BluetoothGattCallback(){
             override fun onConnectionStateChange(g:BluetoothGatt,status:Int,newState:Int){
                 if(status==BluetoothGatt.GATT_SUCCESS && newState==BluetoothProfile.STATE_CONNECTED){if(!g.discoverServices())latch.countDown()}else latch.countDown()
             }
             override fun onServicesDiscovered(g:BluetoothGatt,status:Int){
-                val c=g.getService(serviceId)?.getCharacteristic(id)
+                val c=SpeakerGatt.battery(g)
                 if(status!=BluetoothGatt.GATT_SUCCESS || c==null || !g.readCharacteristic(c))latch.countDown()
             }
             private fun read(c:BluetoothGattCharacteristic,bytes:ByteArray?,status:Int){
@@ -213,9 +212,19 @@ class ScheduleService:Service(){
                 if(item.action=="on" && routed)return
                 val ble=prefs.getString("verifiedBLE."+item.address,null)
                 if(item.action=="off" && (ble!=null || routed))PowerOffMedia.pause(this,item.address)
-                if(ble!=null){sendBle(adapter.getRemoteDevice(ble),item.action=="on");return}
-                require(item.action=="off" && routed){"Chưa xác minh BLE cho loa"}
-                classic(device){socket->Protocol.ack(socket.inputStream,socket.outputStream,byteArrayOf(2,1,0xb6.toByte()))}
+                val model=LabIdentity.lookup(prefs.getInt("lab.color."+item.address,-1))?.model
+                    ?: SpeakerModels.fromModelNumber(prefs.getString("lab.info.model."+item.address,null))
+                    ?: SpeakerModels.fromName(device.name)
+                val on=item.action=="on"
+                when(SpeakerTransport.powerRoute(model,on,ble!=null,routed)){
+                    SpeakerTransport.PowerRoute.LINKED_BLE->sendBle(adapter.getRemoteDevice(requireNotNull(ble)),on)
+                    SpeakerTransport.PowerRoute.PAIRED_BLE->{
+                        val batteryAddress=prefs.getString("batteryBLE."+item.address,null)
+                        sendBle(batteryAddress?.let{adapter.getRemoteDevice(it)} ?: device,on)
+                    }
+                    SpeakerTransport.PowerRoute.CLASSIC_OFF->classic(device){socket->Protocol.ack(socket.inputStream,socket.outputStream,byteArrayOf(2,1,0xb6.toByte()))}
+                    SpeakerTransport.PowerRoute.UNAVAILABLE->error("Chưa xác minh BLE cho loa")
+                }
             }
             "volume","mute","unmute"->{
                 require(routed){"Loa chưa kết nối âm thanh"}
@@ -254,7 +263,7 @@ class ScheduleService:Service(){
             }
             override fun onServicesDiscovered(g:BluetoothGatt,status:Int){
                 if(status!=BluetoothGatt.GATT_SUCCESS){latch.countDown();return}
-                val c=g.services.flatMap{it.characteristics}.firstOrNull{it.uuid==id && it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0}
+                val c=SpeakerGatt.power(g)
                 if(c==null){latch.countDown();return}
                 val type=if(c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE!=0)BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
                 val bytes=Protocol.automaticPower(on)

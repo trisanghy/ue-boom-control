@@ -24,7 +24,7 @@ internal object SpeakerModels {
     }
     fun status(model:String?):String=when(model){
         "BOOM 3"->"Đã có kiểm thử BOOM 3; tùy firmware"
-        "BOOM 2","MEGABOOM 3"->"App gốc hỗ trợ · cần kiểm thử trên loa thật"
+        "BOOM 2","MEGABOOM 3"->"Có căn cứ BLE nguồn · chưa test bằng app này"
         in official->"App gốc hỗ trợ · giao thức cần kiểm chứng"
         in legacy->"Đời đầu · tương thích cần kiểm chứng"
         else->"Chưa xác định tương thích"
