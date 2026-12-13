@@ -1389,12 +1389,13 @@ class MainActivity : Activity() {
                                 details="Rejected: volume before="+before+" target="+target;null
                             }else{
                                 // Above cap: permit only downward recovery. Every physical step is read back.
-                                val after=Protocol.trackVolume(before,{if(allowedToContinue())target else -1},
+                                val preferDirect=preferDirectVolume(address)
+                                val after=Protocol.trackPreferredVolume(before,{if(allowedToContinue())target else -1},
                                     {readVolume(socket)},{packet->
                                         if(!allowedToContinue())throw java.io.InterruptedIOException("test_cancelled")
                                         Protocol.volumeWrite(socket.inputStream,socket.outputStream,packet)
-                                    },{ms->Thread.sleep(ms)})
-                                details="volume_before="+before+"\nvolume_requested="+target+"\nvolume_after="+after
+                                    },{ms->Thread.sleep(ms)},preferDirect)
+                                details="volume_before="+before+"\nvolume_requested="+target+"\nvolume_after="+after+"\nvolume_strategy="+(if(preferDirect)"direct32_first" else "relative_first")
                                 ok=after==target && allowedToContinue()
                                 if(ok && task.action=="volume_battery"){
                                     Thread.sleep(500)
@@ -3865,6 +3866,7 @@ class MainActivity : Activity() {
     private fun speakerCommand(name:String,packet:ByteArray,follow:ByteArray?=null,setting:Boolean?=null) {
         direct(name) { s -> Protocol.ack(s.inputStream,s.outputStream,packet);if(follow!=null){Thread.sleep(2000);Protocol.ack(s.inputStream,s.outputStream,follow)};if(setting!=null)main.post{soundRequest=setting};null }
     }
+    private fun preferDirectVolume(address:String):Boolean=Protocol.preferDirect32(labCachedCode(address)?.let{LabIdentity.lookup(it)?.model},labCachedInfo(address,"firmware"))
     private fun startLiveVolume(){
         if(ScheduleService.running || destroyed || !foreground || classic==null || desiredVolume.get()<0 || queuedPower!=null || powerRequestedOff || activePower!=null)return
         if(applyRoutedTarget(desiredVolume.get()))return
@@ -3882,7 +3884,7 @@ class MainActivity : Activity() {
         }) { s ->
             var current=readVolume(s)
             do {
-                current=Protocol.trackVolume(current,{desiredVolume.get()},{readVolume(s)},{p->Protocol.volumeWrite(s.inputStream,s.outputStream,p)},{ms->Thread.sleep(ms)},{v->main.post{if(!destroyed){volume=v;volumeVerified=true;lastVolumeEvidenceAt=SystemClock.elapsedRealtime();if(v>0 && desiredVolume.get()!=0)lastNonzero=v}}})
+                current=Protocol.trackPreferredVolume(current,{desiredVolume.get()},{readVolume(s)},{p->Protocol.volumeWrite(s.inputStream,s.outputStream,p)},{ms->Thread.sleep(ms)},preferDirectVolume(s.remoteDevice.address),{v->main.post{if(!destroyed){volume=v;volumeVerified=true;lastVolumeEvidenceAt=SystemClock.elapsedRealtime();if(v>0 && desiredVolume.get()!=0)lastNonzero=v}}})
                 Thread.sleep(180)
             }while(desiredVolume.get()>=0 && desiredVolume.get()!=current)
             current
@@ -3894,7 +3896,7 @@ class MainActivity : Activity() {
         return value
     }
     private fun setVolume(s:BluetoothSocket,target:Int,initial:Int=readVolume(s)):Int =
-        Protocol.moveVolume(initial,target,{readVolume(s)},{packet->Protocol.volumeWrite(s.inputStream,s.outputStream,packet)},{ms->Thread.sleep(ms)})
+        Protocol.trackPreferredVolume(initial,{target},{readVolume(s)},{packet->Protocol.volumeWrite(s.inputStream,s.outputStream,packet)},{ms->Thread.sleep(ms)},preferDirectVolume(s.remoteDevice.address))
     // Port of macOS SpeakerHotspotLayout: coordinates are in the actual
     // transparent artwork, including its aspect-fit letterbox.
     private fun layoutHotspots(art:FrameLayout){
