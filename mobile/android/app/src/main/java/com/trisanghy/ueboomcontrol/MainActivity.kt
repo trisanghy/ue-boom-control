@@ -502,6 +502,71 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{readBattery()}
         refreshBatteryDashboard()
     }
+    private fun labBatteryCards(body:LinearLayout,address:String,data:List<BatterySample>,now:Long,level:Int){
+        val design=labCachedCode(address)?.let{LabIdentity.lookup(it)?.model}?.let{LabBatteryHealth.design(it)}
+        val tile=card()
+        tile.addBlock(label("Sức khỏe pin",15f,Color.WHITE,true),0)
+        val key="lab.batteryMeasured."+address
+        if(design!=null){
+            tile.addBlock(label("Dung lượng thiết kế: "+design.mah+" mAh",15f,accent,true),6)
+            tile.addBlock(label(String.format(java.util.Locale.US,"%.1f V · %.2f Wh",design.voltage,design.wh)+" · "+design.source,11f,0xffb6c7ca.toInt()),4)
+            val measured=prefs.getInt(key,0)
+            val wear=if(prefs.getInt(key+".design",0)==design.mah)LabBatteryHealth.wear(design.mah,measured) else null
+            tile.addBlock(label(if(wear==null)"Độ chai: chưa có dung lượng thực đo" else String.format(java.util.Locale.US,"Độ chai: %.1f%% · %d mAh thực đo",wear,measured),16f,Color.WHITE,true),8)
+            if(wear!=null){
+                val at=prefs.getLong(key+".at",0)
+                tile.addBlock(label("Số đo nhập tay · "+java.text.DateFormat.getDateInstance().format(java.util.Date(at)),10f,0xffb6c7ca.toInt()),4)
+            }
+            tile.addBlock(button("Nhập dung lượng đã đo"){
+                if(classic?.address==address){
+                    val field=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER;hint="mAh";if(measured>0)setText(measured.toString())}
+                    val dialog=AlertDialog.Builder(this).setTitle("Dung lượng pin thực đo")
+                        .setMessage("Nhập số mAh sạc đầy do thiết bị đo hoặc kỹ thuật viên xác định. Không nhập phần trăm pin hoặc điện lượng USB.")
+                        .setView(field).setNegativeButton("Hủy",null).setNeutralButton("Xóa số đo"){_,_->if(classic?.address==address){prefs.edit().remove(key).remove(key+".at").remove(key+".design").apply();refreshBatteryDashboard()}}
+                        .setPositiveButton("Lưu",null).create()
+                    showThemedDialog(dialog)
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+                        val v=field.text.toString().toIntOrNull()
+                        if(v==null || LabBatteryHealth.wear(design.mah,v)==null){field.error="Số mAh không hợp lệ";return@setOnClickListener}
+                        if(classic?.address==address){prefs.edit().putInt(key,v).putInt(key+".design",design.mah).putLong(key+".at",System.currentTimeMillis()).apply();dialog.dismiss();refreshBatteryDashboard()}
+                    }
+                }
+            },8)
+        }else tile.addBlock(label("Dung lượng thiết kế và độ chai: chưa có dữ liệu xác minh cho model này",12f,0xffb6c7ca.toInt()),6)
+        val base="lab.batteryBaseline."+address
+        val at=prefs.getLong(base+".at",0L)
+        val vol=prefs.getInt(base+".vol",-1)
+        val rate=java.lang.Double.longBitsToDouble(prefs.getLong(base+".rate",0L))
+        val week=7L*24*3600000
+        val current=LabBatteryHealth.rate(data,vol,maxOf(at+1,now-week),now)
+        val change=current?.let{LabBatteryHealth.runtimeChange(rate,it)}
+        tile.addBlock(label("Suy giảm thời lượng sử dụng",13f,Color.WHITE,true),12)
+        tile.addBlock(label(if(at==0L)"Chưa lưu mốc so sánh" else if(change==null)"Đang thu thập mẫu tương đương sau mốc" else String.format(java.util.Locale.US,"Thời lượng %s %.1f%% so với mốc",if(change>=0)"giảm" else "tăng",kotlin.math.abs(change)),12f,accent),4)
+        if(at>0)tile.addBlock(label("Mốc: "+java.text.DateFormat.getDateInstance().format(java.util.Date(at))+" · âm lượng "+(vol*100f/31).roundToInt()+"%",10f,0xffb6c7ca.toInt()),4)
+        val candidate=LabBatteryHealth.rate(data,level,now-week,now)
+        tile.addBlock(button(if(at==0L)"Lưu mốc thời lượng" else "Đặt lại mốc thời lượng"){
+            if(classic?.address==address && candidate!=null){
+                prefs.edit().putLong(base+".at",now).putInt(base+".vol",level).putLong(base+".rate",java.lang.Double.doubleToRawLongBits(candidate)).apply();refreshBatteryDashboard()
+            }else Toast.makeText(this,"Cần ít nhất 2 giờ phát nhạc và giảm 15% pin ở âm lượng tương đương.",Toast.LENGTH_LONG).show()
+        },8)
+        tile.addBlock(label("Suy giảm thời lượng là chỉ số tham khảo, không phải độ chai đo trực tiếp.",10f,0xffb6c7ca.toInt()),4)
+        body.addBlock(tile,10)
+        val diag=card()
+        diag.addBlock(label("Thông tin pin chi tiết",15f,Color.WHITE,true),0)
+        diag.addBlock(label(labBatteryDetails(address),12f,0xffb6c7ca.toInt()),6)
+        val supported=labCachedCode(address)?.let{LabIdentity.canRename(it)}==true
+        val read=button("Đọc pin nâng cao"){
+            val device=classic
+            if(device!=null && device.address==address){
+                if(connectionBusy() || labQueuedAction!=null)Toast.makeText(this,"Bluetooth đang bận, thử lại sau.",Toast.LENGTH_SHORT).show()
+                else{Toast.makeText(this,"Đang đọc thông tin pin…",Toast.LENGTH_SHORT).show();labReadLegacyExtras(device,listOf("chargingRaw"))}
+            }
+        }
+        read.isEnabled=supported
+        diag.addBlock(read,8)
+        if(!supported)diag.addBlock(label("SPP pin nâng cao chưa xác minh cho model này.",10f,0xffb6c7ca.toInt()),4)
+        body.addBlock(diag,10)
+    }
     private fun batteryDuration(hours:Double?):String{
         if(hours==null || !hours.isFinite() || hours<0 || hours>240)return "Chưa đủ dữ liệu"
         val minutes=(hours*60/5).roundToInt()*5
@@ -538,6 +603,7 @@ class MainActivity : Activity() {
                 val right=card();right.addBlock(label("Đến 100%",12f,accent,true),0);right.addBlock(label(if(percent==100)"Đã đầy" else batteryDuration(forecast.chargeHours),16f,Color.WHITE,true),6)
                 right.addBlock(label(if(forecast.charging)"Theo tốc độ sạc hiện tại" else "Nếu bắt đầu sạc với tốc độ đã quan sát",10f,0xffb6c7ca.toInt()),4)
                 metrics.addView(left,LinearLayout.LayoutParams(0,-1,1f));metrics.addView(right,LinearLayout.LayoutParams(0,-1,1f).apply{leftMargin=dp(8)});body.addBlock(metrics,8)
+                labBatteryCards(body,address,data,now,level)
                 settingToggle(body,"Ghi pin khi chạy nền","backgroundBattery",true,"Chỉ đọc loa BLE đã xác minh, khoảng 5 phút/lần"){refreshScheduleService()}
                 body.addBlock(label("Lịch sử pin",15f,Color.WHITE,true),14)
                 val ranges=row()
@@ -796,6 +862,7 @@ class MainActivity : Activity() {
             direct("Đọc thông tin bổ sung",completion={
                 if(classic==device && !destroyed){
                     value?.let{prefs.edit().putString("lab.info."+field+"."+device.address,it).putLong("lab.infoAt."+field+"."+device.address,System.currentTimeMillis()).apply()}
+                    if(batteryDialog?.isShowing==true){refreshBatteryDashboard();if(field=="chargingRaw")Toast.makeText(this,if(value!=null)"Đã nhận dữ liệu pin" else "Loa chưa trả dữ liệu pin nâng cao",Toast.LENGTH_SHORT).show()}
                     if(fields.size>1 && foreground && labQueuedAction==null)labReadLegacyExtras(device,fields.drop(1))
                     else feedback(if(value!=null)"Đã đọc "+when(field){"hardwareRevision"->"revision SPP";"hardwareIdRaw"->"mã phần cứng";"chargingRaw"->"gói pin";"serial"->"serial";else->"firmware"}+"; mở lại thông tin loa." else "Loa chưa trả dữ liệu ở bước cuối; các bước thành công đã được lưu.",6000L)
                 }
@@ -1061,13 +1128,15 @@ class MainActivity : Activity() {
         if(rawHw!=null)append("\nHardware raw: "+rawHw)
         if(model=="BOOM 3"){
             append("\nMã chứng nhận (theo model): S-00170 / JNZS00170")
-            append("\nPin thiết kế (hồ sơ 2018): 3.200 mAh · 3,6 V · 11,52 Wh")
-            append("\nMã pin thiết kế: 533-000104 · tối đa 15 giờ theo hãng")
+
         }
         LabDiagnostics.productionEstimate(labCachedInfo(address,"serial"))?.let{append("\nSản xuất: "+it)}
+        append("\nThông tin pin chi tiết: xem Quản lý pin.")
+    }
+    private fun labBatteryDetails(address:String):String=buildString{
         val raw=labCachedInfo(address,"chargingRaw")
         val sample=raw?.let{LabDiagnostics.unhex(it)}?.let{LabDiagnostics.charging(it)}
-        append("\n\nPIN NÂNG CAO · SPP")
+        append("Dữ liệu SPP · chỉ đọc")
         if(sample!=null){
             val timestamp=prefs.getLong("lab.infoAt.chargingRaw."+address,0L)
             if(timestamp>0)append("\nLần đọc: "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(timestamp)))
@@ -1083,15 +1152,15 @@ class MainActivity : Activity() {
             append("\nCắm USB / đang sạc / quá nhiệt: chưa xác minh bit")
         }else append("\nChưa có gói pin 12 byte hợp lệ.")
         if(raw!=null)append("\nCharging raw: "+raw)
-        append("\nĐộ chai và chu kỳ sạc: chưa xác minh.")
+        append("\nChu kỳ sạc phần cứng: chưa xác minh.")
     }
     private fun labAdvancedMenu(){
         val device=classic ?: return
         val model=labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model} ?: "Chưa đọc"
         val supported=labCachedCode(device.address)?.let{LabIdentity.canRename(it)}==true
-        showChoices("Phần cứng và pin nâng cao",labAdvancedDetails(device.address,model),listOf(
+        showChoices("Phần cứng nâng cao",labAdvancedDetails(device.address,model),listOf(
             Choice("Đọc tất cả thông tin nâng cao","SPP chỉ đọc; giữ nguyên tên và cài đặt",false,supported){labReadLegacyExtras(device,listOf("hardwareRevision","hardwareIdRaw","chargingRaw"))},
-            Choice("Đọc pin nâng cao","Nhiệt độ, điện áp, dòng và dữ liệu thô",false,supported){labReadLegacyExtras(device,listOf("chargingRaw"))},
+            Choice("Quản lý pin","Dung lượng, sức khỏe và thông tin pin chi tiết"){batteryDashboard()},
             Choice("Kiểm tra firmware mới","Máy chủ hãng · không cài firmware",false,supported){labCheckFirmware()},
             Choice("Quay lại thông tin loa"){labIdentityMenu()}
         ))
@@ -1113,7 +1182,7 @@ class MainActivity : Activity() {
             append("\nBluetooth: "+(address ?: "Chưa chọn"))
         }
         showChoices("Thông tin loa",details,listOf(
-            Choice("Phần cứng và pin nâng cao","Revision SPP, nhiệt độ, điện áp và firmware",false,classic!=null){labAdvancedMenu()},
+            Choice("Phần cứng nâng cao","Revision SPP và firmware",false,classic!=null){labAdvancedMenu()},
             Choice("Đọc serial, firmware và pin","Không đọc lại tên/model",false,classic!=null){classic?.let{labReadExtras(it,true)}},
             Choice("Đọc lại thông tin loa","Chỉ đọc lại khi bạn yêu cầu",false,classic!=null){labReadIdentity(true)},
             Choice("Đổi tên thật","Ghi một lần, xác nhận bằng đọc lại",false,classic!=null){labRename()},
