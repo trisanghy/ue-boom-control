@@ -5,8 +5,8 @@ root = pathlib.Path(__file__).resolve().parent.parent
 source = (root / "ue-boom-control/Sources/Main.swift").read_text()
 ids = re.findall(r'"([^"]+)"', re.search(r'static let ids = \[(.*?)\]', source).group(1))
 # Both mobile platforms must use the new approved artwork, not the previous rollback.
-revision = "c3981130004f3f0b934ebe722990200067fa9d46"
-artwork_commit = "9bc13c3d841636ff2e72ac2c4771f8c78f7c66a1"
+revision = "f9ca1e9f813da21cb0f03d5481225e15744bfbef"
+artwork_commit = "7f0aff6bf421980b007f1f75f7348e88c49af5a5"
 assert len(ids) == len(set(ids)) == 20
 entries = {}
 for m in re.finditer(r'\.init\(id: "([^"]+)", name: "([^"]+)", localName: "([^"]+)", fabric: 0x([0-9a-f]+), cap: 0x([0-9a-f]+), button: 0x([0-9a-f]+), group:', source):
