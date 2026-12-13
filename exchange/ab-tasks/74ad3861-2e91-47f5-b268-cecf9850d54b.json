@@ -1,0 +1,103 @@
+{
+  "schema": "BOOM_AB_QUEUE_V1",
+  "min_lab": 41,
+  "description": "16 paired ABBA/BAAB trials, 64 planned transitions, same socket, max 9/31; upload each result",
+  "tasks": [
+    {
+      "id": "volumeab-20261213-1224-01",
+      "action": "volume_ab",
+      "reverse": false,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-02",
+      "action": "volume_ab",
+      "reverse": true,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-03",
+      "action": "volume_ab",
+      "reverse": false,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-04",
+      "action": "volume_ab",
+      "reverse": true,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-05",
+      "action": "volume_ab",
+      "reverse": false,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-06",
+      "action": "volume_ab",
+      "reverse": true,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-07",
+      "action": "volume_ab",
+      "reverse": false,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-08",
+      "action": "volume_ab",
+      "reverse": true,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-09",
+      "action": "volume_ab",
+      "reverse": false,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-10",
+      "action": "volume_ab",
+      "reverse": true,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-11",
+      "action": "volume_ab",
+      "reverse": false,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-12",
+      "action": "volume_ab",
+      "reverse": true,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-13",
+      "action": "volume_ab",
+      "reverse": false,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-14",
+      "action": "volume_ab",
+      "reverse": true,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-15",
+      "action": "volume_ab",
+      "reverse": false,
+      "expires_epoch_ms": 1797142757000
+    },
+    {
+      "id": "volumeab-20261213-1224-16",
+      "action": "volume_ab",
+      "reverse": true,
+      "expires_epoch_ms": 1797142757000
+    }
+  ]
+}
