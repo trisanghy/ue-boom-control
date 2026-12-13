@@ -550,8 +550,10 @@ class MainActivity : Activity() {
             val forecast=BatteryAnalytics.forecast(data,mode,level,now)
             val last=data.lastOrNull()
             val lastRaw=data.lastOrNull{it.currentRaw!=null && it.plugged!=null}
+            val currentWindow=if(capacity!=null && last!=null)
+                BatteryAnalytics.trialDischarge(data,capacity,last.percent,now) else null
             val liveTrial=if(capacity!=null && last!=null && lastRaw!=null)
-                BatteryAnalytics.trialSnapshot(BatteryAnalytics.trialDischarge(data,capacity,last.percent,now),lastRaw.at,last.percent,capacity) else null
+                BatteryAnalytics.trialSnapshot(currentWindow,lastRaw.at,last.percent,capacity) else null
             if(liveTrial!=null)saveTrialCache(address,liveTrial)
             val cachedTrial=capacity?.let{readTrialCache(address,it,now)}
             val provisionalTrial=if(capacity!=null && last!=null)BatteryAnalytics.recentDischarge(data,capacity,last.percent,now) else null
@@ -580,14 +582,10 @@ class MainActivity : Activity() {
                     body.addBlock(label(String.format(java.util.Locale.US,"Điện áp pin: %.3f V",voltage.voltageMv!!/1000.0)+if(now-voltage.at>120000L)" · số đo cũ" else "",13f,Color.WHITE,true),4)
                 }
                 if(capacity!=null){
-                    if(percent!=null)body.addBlock(label("Dung lượng còn lại: "+(capacity*percent/100.0).roundToInt()+" mAh (ước tính)",13f,Color.WHITE,true),4)
-                    val trialText=when{
-                        trial==null->if(forecast.charging)"Dòng xả: chưa có mẫu khi rút sạc" else "Dòng xả: chưa có mẫu hợp lệ"
-                        liveTrial!=null->String.format(java.util.Locale.US,"Dòng xả TB 5 phút: %.0f mA (ước tính)",trial.average)
-                        cachedTrial!=null->String.format(java.util.Locale.US,"Dòng xả TB lần trước: %.0f mA (ước tính)",trial.average)
-                        else->String.format(java.util.Locale.US,"Dòng xả gần nhất: %.0f mA (ước tính sơ bộ)",trial.average)
-                    }
-                    body.addBlock(label(trialText,13f,Color.WHITE,true),4)
+                    if(percent!=null)body.addBlock(label("Dung lượng còn lại: "+(capacity*percent/100.0).roundToInt()+" mAh",13f,Color.WHITE,true),4)
+                    val currentText=currentWindow?.let{String.format(java.util.Locale.US,"Dòng hiện tại: %.0f mA",it.rawAverage)}
+                        ?: "Dòng hiện tại: —"
+                    body.addBlock(label(currentText,13f,Color.WHITE,true),4)
                 }
                 if(voltage?.voltageMv?.let{it>4250}==true)body.addBlock(label("Loa báo vượt 4,25 V · nếu đang sạc, rút sạc và kiểm tra.",12f,0xffffa04d.toInt(),true),4)
                 val hero=card()
@@ -602,12 +600,12 @@ class MainActivity : Activity() {
                 val metrics=row().apply{gravity=Gravity.TOP}
                 val left=card();left.addBlock(label(if(forecast.charging)"Còn lại khi rút sạc" else "Còn lại",12f,accent,true),0);left.addBlock(label(batteryDuration(trial?.hours ?: forecast.remainingHours),16f,Color.WHITE,true),6)
                 left.addBlock(label(when{
-                    liveTrial!=null->"Ước tính từ dòng xả TB 5 phút"
+                    liveTrial!=null->"Theo dòng trung bình 5 phút"
                     cachedTrial!=null->"Kết quả lần trước · chờ mẫu xả mới"
-                    provisionalTrial!=null->"Ước tính sơ bộ · mẫu xả gần nhất"
+                    provisionalTrial!=null->"Theo mẫu xả gần nhất"
                     forecast.remainingHours==null->"Chưa đủ mẫu pin"
-                    forecast.charging->"Ước tính từ lịch sử xả"
-                    else->"Ước tính theo cách sử dụng hiện tại"
+                    forecast.charging->"Theo lịch sử xả"
+                    else->"Theo cách sử dụng hiện tại"
                 },10f,0xffb6c7ca.toInt()),4)
                 if(trial!=null && forecast.remainingHours!=null)left.addBlock(label("Theo lịch sử: "+batteryDuration(forecast.remainingHours),10f,0xffb6c7ca.toInt()),4)
                 val right=card();right.addBlock(label("Đến 100%",12f,accent,true),0);right.addBlock(label(if(percent==100)"Đã đầy" else batteryDuration(forecast.chargeHours),16f,Color.WHITE,true),6)
@@ -1852,8 +1850,10 @@ class MainActivity : Activity() {
     private fun card() = column().apply { background=GradientDrawable().apply { setColor(0x14ffffff); cornerRadius=dp(12).toFloat();setStroke(dp(1),0x15ffffff) }; setPadding(dp(15),dp(13),dp(15),dp(13)) }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        if(prefs.getInt("spectrumCatalogVersion",0)<2){
-            prefs.edit().putInt("spectrumEffect",SpectrumView.migrateEffect(prefs.getInt("spectrumEffect",0))).putInt("spectrumCatalogVersion",2).apply()
+        val spectrumCatalogVersion=prefs.getInt("spectrumCatalogVersion",0)
+        if(spectrumCatalogVersion<3){
+            val saved=prefs.getInt("spectrumEffect",0)
+            prefs.edit().putInt("spectrumEffect",SpectrumView.migrateEffect(saved,spectrumCatalogVersion)).putInt("spectrumCatalogVersion",3).apply()
         }
         prefs.edit().remove("musicMotion").remove("manualPowerHost").remove("host").remove("speakerVolumeSwipe").remove("fadeBeforeOff").apply()
         finishId=prefs.getString("speakerFinishID","tropical") ?: "tropical"
