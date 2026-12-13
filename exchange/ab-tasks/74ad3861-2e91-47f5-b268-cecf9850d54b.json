@@ -103,12 +103,12 @@
   "batch": {
     "id": "volumeab-20261213-1224",
     "total": 16,
-    "done": 13,
-    "ok": 13,
+    "done": 16,
+    "ok": 16,
     "failed": 0,
     "started_epoch_ms": 1797139457000,
     "deadline_epoch_ms": 1797142757000,
-    "finished_epoch_ms": null,
+    "finished_epoch_ms": 1797139940567,
     "steps": [
       {
         "id": "volumeab-20261213-1224-01",
@@ -191,20 +191,20 @@
       {
         "id": "volumeab-20261213-1224-14",
         "name": "Vòng 14 · B → A → A → B",
-        "status": "waiting",
-        "duration_ms": null
+        "status": "ok",
+        "duration_ms": 3158
       },
       {
         "id": "volumeab-20261213-1224-15",
         "name": "Vòng 15 · A → B → B → A",
-        "status": "waiting",
-        "duration_ms": null
+        "status": "ok",
+        "duration_ms": 1233
       },
       {
         "id": "volumeab-20261213-1224-16",
         "name": "Vòng 16 · B → A → A → B",
-        "status": "waiting",
-        "duration_ms": null
+        "status": "ok",
+        "duration_ms": 3013
       }
     ]
   }
