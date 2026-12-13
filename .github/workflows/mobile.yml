@@ -167,6 +167,8 @@ jobs:
           path: dist/screenshots/android/
           if-no-files-found: error
   ios:
+    permissions:
+      contents: write
     if: (github.event_name == 'push' && (contains(github.event.head_commit.message, '[ios-port]') || contains(github.event.head_commit.message, '[artwork-both]'))) || (github.event_name == 'workflow_dispatch' && inputs.platform != 'android')
     runs-on: macos-15
     timeout-minutes: 30
@@ -188,7 +190,7 @@ jobs:
           python3 prepare-original-metadata.py
           root="$(git rev-parse --show-toplevel)"
           git -C "$root" show FETCH_HEAD:ue-boom-control/assets/approved/v1/full/tropical.png > "$RUNNER_TEMP/boom-original.png"
-          swiftc Sources/ArtworkVerification.swift Sources/OriginalArtworkCatalog.swift Sources/DashboardMetrics.swift Sources/BatteryPollPolicy.swift Sources/PowerIntent.swift Tests/main.swift -o "$RUNNER_TEMP/boom-artwork-test"
+          swiftc Sources/ArtworkVerification.swift Sources/OriginalArtworkCatalog.swift Sources/DashboardMetrics.swift Sources/BatteryPollPolicy.swift Sources/PowerIntent.swift Sources/IPAUpdatePolicy.swift Tests/main.swift -o "$RUNNER_TEMP/boom-artwork-test"
           "$RUNNER_TEMP/boom-artwork-test" tropical "$RUNNER_TEMP/boom-original.png"
       - name: Generate app project and icon
         run: |
@@ -228,6 +230,22 @@ jobs:
           name: iOS-build-log
           path: mobile/ios/build-ios.log
           if-no-files-found: ignore
+      - name: Publish verified unsigned iOS update
+        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
+        env:
+          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+          VERSION: ${{ steps.ios-package.outputs.version }}
+        run: |
+          set -eu
+          cd "$(git rev-parse --show-toplevel)"
+          tag="ios-v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            tmp=$(mktemp -d)
+            gh release download "$tag" --pattern SHA256SUMS.txt --dir "$tmp"
+            cmp "$tmp/SHA256SUMS.txt" dist/ios/SHA256SUMS.txt
+            exit 0
+          fi
+          gh release create "$tag" "dist/ios/BOOM-Control-$VERSION-unsigned.ipa" dist/ios/SHA256SUMS.txt --target "$GITHUB_SHA" --title "BOOM Control iOS $VERSION" --notes "ARM64 unsigned IPA; SHA-256 verified. Signing is required before installation." --prerelease --latest=false
       - name: Compile and capture actual iOS simulator app
         run: bash ../ci/capture-ios.sh
       - uses: actions/upload-artifact@v4

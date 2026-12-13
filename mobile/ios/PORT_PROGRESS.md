@@ -33,3 +33,6 @@ Round 1 iOS 0.2.3 (02cc8bd0c7a0), CI 48903610930: device and simulator builds pa
 
 ## iOS 0.3.5 build 17 — Android 0.4.44 / LAB.44 review
 - Ported actual BLE SOC history per verified UUID, bounded persistence and time-scaled graph with gaps; explicit conservative SOC-only discharge trend. No fabricated voltage, current or plug state. Android approved current-based forecast and direct32 require RFCOMM not exposed by this iOS transport; intentionally not claimed as ported. Regression assertions added. Device testing and CI pending.
+
+## iOS 0.3.6 build 18 — direct IPA updates
+- Settings: compare numeric iOS-only release tags, download exact versioned unsigned IPA, verify file size and SHA-256, share/save via iOS system sheet, cancel and retry. CI publishes versioned iOS prerelease and checksum after package verification. No automatic installation or signing claimed. Added policy tests; real network and device validation pending.

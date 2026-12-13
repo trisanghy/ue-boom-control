@@ -425,6 +425,7 @@ private struct PressFeedback: ButtonStyle {
 }
 struct Home: View {
     @StateObject private var ble = BoomBLE()
+    @StateObject private var updater = IPAUpdater()
     @AppStorage("speakerFinishID") private var finishID = "tropical"
     @AppStorage("speakerImagePercent") private var size = 125
     @AppStorage("autoBattery") private var autoBattery = true
@@ -765,9 +766,29 @@ struct Home: View {
                 action("Đọc pin") { ble.refreshBattery() }
                 Text("Nguồn và pin qua BLE. Âm lượng đầu ra iOS qua điều khiển hệ thống.").font(.caption).foregroundStyle(.secondary)
             }
+            section("Cập nhật ứng dụng")
+            card {
+                Text("Phiên bản hiện tại: \(IPAUpdater.installed)").font(.caption).foregroundStyle(.secondary)
+                if updater.busy {
+                    if let value = updater.progress {
+                        ProgressView(value: value)
+                        Text("\(Int(value * 100))%").font(.caption.monospacedDigit())
+                    } else { ProgressView() }
+                    action("Hủy tải cập nhật") { updater.cancel() }
+                } else {
+                    action("Kiểm tra và tải IPA mới nhất") { updater.start() }
+                }
+                if !updater.message.isEmpty { Text(updater.message).font(.caption).foregroundStyle(.secondary) }
+                if let file = updater.file {
+                    ShareLink(item: file) {
+                        Label("Lưu IPA vào Tệp / Chia sẻ", systemImage: "square.and.arrow.up").padding(12)
+                    }
+                }
+                Text("IPA cần được ký và cài bằng phương thức iOS hỗ trợ. Không tự cài đè trong ứng dụng.").font(.caption2).foregroundStyle(.secondary)
+            }
             section("Giới thiệu")
             card {
-                Text("BOOM Control • 0.3.1").font(.headline)
+                Text("BOOM Control • " + IPAUpdater.installed).font(.headline)
                 Text("Phát triển bởi Nguyễn Trí Sang · trisanghy").font(.caption)
                 action("Website", detail: "trisanghy.github.io") { open("https://trisanghy.github.io/") }
                 action("GitHub") { open("https://github.com/trisanghy/ue-boom-control") }
