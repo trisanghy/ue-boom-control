@@ -1,0 +1,6 @@
+BOOM_TEST_RESULT_V1
+id=lab29-1039-suite
+status=suite_finished
+epoch_ms=1797133878251
+model=BOOM 3 firmware=1.4.38 hardware=0 color=0x113 app=0.4.35-lab.29 bas=none
+Hoàn tất: 10/10 thành công · trùng 9 byte 3/8 cặp
