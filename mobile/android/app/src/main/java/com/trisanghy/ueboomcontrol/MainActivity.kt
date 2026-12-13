@@ -750,7 +750,7 @@ class MainActivity : Activity() {
             textSize=16f;setTextColor(Color.WHITE);setHintTextColor(accent)
             background=bg(0x18ffffff,12);setPadding(dp(12),dp(10),dp(12),dp(10))
             minHeight=dp(48);setText(initial);this.hint="Nhập tên loa"
-            isSelectAllOnFocus=true
+            setSelectAllOnFocus(true)
         }
         panel.addBlock(field,12)
         val error=label("",12f,0xffff9f91.toInt()).apply{visibility=View.GONE}
