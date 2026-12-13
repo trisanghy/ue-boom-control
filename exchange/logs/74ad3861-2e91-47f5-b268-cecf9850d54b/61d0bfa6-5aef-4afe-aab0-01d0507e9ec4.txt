@@ -1,0 +1,15 @@
+BOOM_BATTERY_LOG_V1
+model=BOOM 3 firmware=1.4.38 hardware=0 color=0x113 app=0.4.35-lab.30 bas=none
+mode: 1=playing,0=idle,2=mic,-1=unknown; volume=0..31; raw units unverified; plug_annotation=user observation; '-'=missing
+rows=2/2; interval_ms=60000
+epoch_ms	elapsed_ms	read_duration_ms	volume31_start	volume31_end	volume_verified	media_mode_start	media_mode_end	phone_music_active	selected_audio_route	ble_percent_cached	ble_age_ms	plug_annotation	charging_response_ms	soc_response_ms	battery_raw	soc_raw	soc_charging	soc_variables_first_byte	voltage_raw	temperature_raw	load_raw	flags_hex	time_raw	vendor_time_raw	counter_raw	soc_matches	status
+1797134199368	1084046065	443	9	9	true	1	1	true	true	96	7040	unplugged	422	439	017F10366008005B01090000	607F10366008005B0109	96	96	4150	383	91	8	265	265	0	true	ok
+1797134260433	1084107130	465	9	9	true	1	1	true	true	96	7456	unplugged	425	460	017F10386008005A00AA0000	607F10386008005A00AA	96	96	4152	383	90	8	170	426	0	true	ok
+
+BOOM_BATTERY_PROBE_V1
+run_epoch_ms	case	requested_gap_ms	actual_gap_ms	case_epoch_ms	volume31_start	volume31_end	mode_start	mode_end	phone_music_active	selected_route	plug_annotation	plug_annotation_epoch_ms	ble_cached	ble_age_ms	first_tx	first_tx_at_ms	first_rx	first_rx_at_ms	first_latency_ms	first_ignored_ids	second_tx	second_tx_at_ms	second_rx	second_rx_at_ms	second_latency_ms	second_ignored_ids	overlap9	same_soc	status
+1797134268515	CHARGING_alone	0	-	1797134268558	9	9	1	1	true	true	unplugged	1797131107712	96	15581	020175	398	0E0176017F10386008005A00AB0000	425	27		-	-	-	-	-	-	-	-	ok
+1797134268515	SOC_alone	0	-	1797134271487	9	9	1	1	true	true	unplugged	1797131107712	96	18511	020183	415	0C0184607F10386008005A00AB	452	37		-	-	-	-	-	-	-	-	ok
+1797134268515	CHARGING_SOC_0	0	0	1797134273504	9	9	1	1	true	true	unplugged	1797131107712	96	20528	020175	394	0E0176017F10386008005A00EC0000	431	37		020183	431	0C0184607F10386008005A00EC	448	17		true	true	ok
+1797134268515	SOC_CHARGING_0	0	4	1797134275529	9	9	1	1	true	true	unplugged	1797131107712	96	22552	020183	376	0C0184607F10386008005A00EC	412	36		020175	416	0E0176017F10396008005A00EC0000	452	36		false	true	ok
+1797134268515	CHARGING_SOC_200	200	201	1797134277533	9	9	1	1	true	true	unplugged	1797131107712	96	24556	020175	410	0E0176017F10366008005B00FD0000	448	38		020183	649	0C0184607F10366008005B00FD	691	42		true	true	ok
