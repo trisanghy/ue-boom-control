@@ -25,6 +25,14 @@ struct PowerIntent {
         let selected = normalized(name)
         return !selected.isEmpty && outputs.filter { normalized($0) == selected }.count == 1
     }
+    // FE61 advertisement and 61FE GATT service observed on the user’s BOOM 3.
+    // Advertisement is a discovery hint only, never proof of identity.
+    static func hasObservedBoomAdvertisement(_ services: [String]) -> Bool {
+        services.contains { value in
+            let upper = value.uppercased()
+            return upper == "FE61" || upper == "61FE" || upper == "0000FE61-0000-1000-8000-00805F9B34FB" || upper == "000061FE-0000-1000-8000-00805F9B34FB"
+        }
+    }
     static func ueAudioRoute(_ outputs: [String]) -> String? {
         let candidates = outputs.filter {
             let name = $0.lowercased()

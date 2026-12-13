@@ -42,3 +42,6 @@ Round 1 iOS 0.2.3 (02cc8bd0c7a0), CI 48903610930: device and simulator builds pa
 
 ## iOS 0.3.8 build 20 — connected audio route and BLE discovery
 - User evidence: audio route NTS UE BOOM, recovered=0 and unnamed BLE advertisements. Show audio connection separately from verified control; avoid automatic rescans after existing selection or completed discovery. Surface nearby unidentified candidates even with all-BLE off. Read-only GATT probe detects exact UE power characteristic, never writes or silently binds unknown peripheral. Explicit selection required; no inferred FE61 identity. Tests added; physical validation pending.
+
+## iOS 0.3.9 build 21 — real BOOM 3 discovery evidence
+- User device 7C2D5B advertised FE61 and exposed service 61FE, exact power characteristic and battery 2A19 (95%). FE61 becomes a candidate hint, not identity proof. Auto-probe once when one FE61 candidate and a UE audio route exist, read-only GATT; user selects verified target explicitly. Read actual 2A00 name on selection to avoid generic BOOM 3 route mismatch. No automatic power write. Added hint tests. Real behavior pending.

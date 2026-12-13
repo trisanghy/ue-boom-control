@@ -99,3 +99,8 @@ precondition(PowerIntent.ueAudioRoute(["AirPods"]) == nil)
 precondition(PowerIntent.ueAudioRoute(["BOOM 3", "NTS UE BOOM"]) == nil)
 precondition(!PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["NTS UE BOOM"]))
 print("Audio route and BLE identity separation checks passed")
+
+precondition(PowerIntent.hasObservedBoomAdvertisement(["FE61"]))
+precondition(PowerIntent.hasObservedBoomAdvertisement(["000061fe-0000-1000-8000-00805f9b34fb"]))
+precondition(!PowerIntent.hasObservedBoomAdvertisement(["180F", "FCF1"]))
+print("Observed BOOM advertisement hint checks passed")

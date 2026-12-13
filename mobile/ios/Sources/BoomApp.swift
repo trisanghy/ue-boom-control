@@ -8,7 +8,8 @@ import UIKit
 
 private let powerUUID = CBUUID(string: "C6D6DC0D-07F5-47EF-9B59-630622B01FD3")
 private let batteryUUID = CBUUID(string: "2A19")
-private let hints = [CBUUID(string: "61FE"), CBUUID(string: "FE9F"), CBUUID(string: "180F")]
+private let deviceNameUUID = CBUUID(string: "2A00")
+private let hints = [CBUUID(string: "61FE"), CBUUID(string: "FE61"), CBUUID(string: "FE9F"), CBUUID(string: "180F")]
 
 final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private struct ScanSnapshot {
@@ -69,7 +70,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             .sorted { (signals[$0.identifier] ?? -127) > (signals[$1.identifier] ?? -127) }
     }
     func candidateLabel(_ p: CBPeripheral) -> String {
-        verifiedNames[p.identifier] ?? advertisedNames[p.identifier] ?? p.name ?? "BLE " + p.identifier.uuidString.suffix(6)
+        verifiedNames[p.identifier] ?? advertisedNames[p.identifier] ?? p.name ?? (fe61Candidates.contains(p.identifier) ? "Ứng viên UE BOOM • " : "BLE ") + p.identifier.uuidString.suffix(6)
     }
     func isSaved(_ p: CBPeripheral) -> Bool { savedID == p.identifier }
     @Published private(set) var scanCount = 0
@@ -105,6 +106,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         audioRouteNames = names
         let speaker = PowerIntent.ueAudioRoute(names)
         if audioSpeaker != speaker { audioSpeaker = speaker }
+        scheduleAutoProbe()
         let matched = savedID != nil && PowerIntent.matchesRoute(name: name, outputs: names)
         let wasMatched = matchedAudioRoute
         if matched != matchedAudioRoute { matchedAudioRoute = matched }
@@ -131,6 +133,11 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private var target: CBPeripheral?
     private var power: CBCharacteristic?
     private var batteryChar: CBCharacteristic?
+    private var deviceNameChar: CBCharacteristic?
+    private var readingDeviceName = false
+    private var fe61Candidates = Set<UUID>()
+    private var autoProbeScheduled = false
+    private var autoProbeUsed = false
     private var pendingServices = Set<ObjectIdentifier>()
     private var discoveryComplete = false
     private var scanToken = UUID()
@@ -217,7 +224,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard foreground, central.state == .poweredOn else { note = bluetoothInfo + " • Sẽ quét khi sẵn sàng."; return }
         guard !writing, draining == nil, queuedPower == nil else { note = "Đang xử lý BLE; sẽ tự quét tiếp."; return }
         scanRequested = false
-        stopScan(); scanCompleted = false; scanBuffer = ScanSnapshot(); scanCount = 0; advertisedNames.removeAll(); signals.removeAll(); rejected.removeAll(); verifiedNames.removeAll()
+        stopScan(); scanCompleted = false; scanBuffer = ScanSnapshot(); scanCount = 0; advertisedNames.removeAll(); signals.removeAll(); rejected.removeAll(); verifiedNames.removeAll(); fe61Candidates.removeAll(); autoProbeScheduled = false; autoProbeUsed = false
         recoverKnownDevices()
         scanning = true; note = "Đang quét BLE trong 60 giây. Bật loa bằng nút vật lý nếu cần."
         trace("Start scan; recovered=\(scanBuffer.devices.count), route=\(audioRouteNames.joined(separator: ","))")
@@ -243,7 +250,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         let logitech = manufacturer.map { Array($0.prefix(2)) == [0xE0, 0x00] } ?? false
         let markers = (logitech ? ["Logitech 00E0"] : []) + uuids.map { $0.uuidString }
         let connectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? true
-        let likely = peripheral.identifier == savedID || n.lowercased().contains("boom") || n.lowercased().contains("ultimate ears") || PowerIntent.matchesRoute(name: n, outputs: audioRouteNames) || logitech || hints.contains(where: { uuids.contains($0) })
+        let likely = peripheral.identifier == savedID || n.lowercased().contains("boom") || n.lowercased().contains("ultimate ears") || PowerIntent.matchesRoute(name: n, outputs: audioRouteNames) || logitech || PowerIntent.hasObservedBoomAdvertisement(uuids.map { $0.uuidString }) || uuids.contains(CBUUID(string: "FE9F"))
         guard connectable else { return }
         guard likely || scanBuffer.nearby.count < 160 || scanBuffer.nearby.contains(where: { $0.identifier == peripheral.identifier }) else { return }
         if !scanBuffer.nearby.contains(where: { $0.identifier == peripheral.identifier }) {
@@ -254,8 +261,26 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         let signal = Int((Double(truncating: RSSI) / 5).rounded()) * 5
         signals[peripheral.identifier] = signal
         scanBuffer.details[peripheral.identifier] = [n, markers.joined(separator: "/"), "\(signal) dBm"].filter { !$0.isEmpty }.joined(separator: " · ")
+        if PowerIntent.hasObservedBoomAdvertisement(uuids.map { $0.uuidString }) { fe61Candidates.insert(peripheral.identifier) }
         if likely { addCandidate(peripheral) }
         scheduleScanPublish()
+        scheduleAutoProbe()
+    }
+    private func scheduleAutoProbe() {
+        guard scanning, savedID == nil, audioSpeaker != nil, !autoProbeUsed, !autoProbeScheduled,
+              fe61Candidates.count == 1 else { return }
+        autoProbeScheduled = true
+        let token = scanToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            guard let self = self, self.scanToken == token else { return }
+            self.autoProbeScheduled = false
+            guard self.scanning, !self.writing, self.savedID == nil, self.audioSpeaker != nil,
+                  !self.autoProbeUsed, self.fe61Candidates.count == 1,
+                  let id = self.fe61Candidates.first,
+                  let p = self.scanBuffer.devices.first(where: { $0.identifier == id }) else { return }
+            self.autoProbeUsed = true
+            self.probe(p)
+        }
     }
     func disconnect() {
         guard !writing else { return }
@@ -279,7 +304,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         stopScan(); scanCompleted = true; self.task = task; self.attempt = attempt
         target = p; submitted = false; writing = true
         if case .power(let on) = task { powerInFlight = on } else { powerInFlight = nil }
-        power = nil; batteryChar = nil; pendingServices = []; discoveryComplete = false
+        power = nil; batteryChar = nil; deviceNameChar = nil; readingDeviceName = false; pendingServices = []; discoveryComplete = false
         ownsConnection = p.state != .connected
         p.delegate = self
         status = "Đang kết nối BLE"; note = "Đang xác minh dịch vụ 61FE…"
@@ -297,7 +322,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private func finish(_ message: String) {
         operationToken = UUID(); let p = target; let close = ownsConnection
         target = nil; ownsConnection = false; submitted = false; writing = false; powerInFlight = nil
-        power = nil; batteryChar = nil; pendingServices = []; discoveryComplete = false
+        power = nil; batteryChar = nil; deviceNameChar = nil; readingDeviceName = false; pendingServices = []; discoveryComplete = false
         ready = central.state == .poweredOn && savedID != nil
         status = ready ? (selectedVerified ? "BLE đã xác minh" : "Loa đã lưu") : (audioSpeaker != nil ? "Đã kết nối âm thanh • chưa xác minh BLE" : "Chưa chọn loa")
         note = message; trace(message)
@@ -353,6 +378,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
                 trace("GATT \(c.uuid.uuidString)/\(c.properties.rawValue)")
                 if c.uuid == powerUUID && (c.properties.contains(.write) || c.properties.contains(.writeWithoutResponse)) { power = c }
                 if c.uuid == batteryUUID && c.properties.contains(.read) { batteryChar = c }
+                if c.uuid == deviceNameUUID && c.properties.contains(.read) { deviceNameChar = c }
             }
         }
         guard pendingServices.isEmpty else { return }
@@ -378,7 +404,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             if !same { loadHistory(peripheral.identifier) }
             UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: savedPeripheralKey)
             let cleanName = advertisedNames[peripheral.identifier] ?? peripheral.name?.trimmingCharacters(in: .controlCharacters.union(.whitespacesAndNewlines)) ?? ""
-            name = cleanName.isEmpty ? (same ? name : "BOOM 3") : cleanName
+            if !same || name == "BOOM 3" { name = cleanName.isEmpty ? (same ? name : "BOOM 3") : cleanName }
             UserDefaults.standard.set(name, forKey: "verifiedBoomName")
             selectedVerified = true
             ready = true
@@ -386,9 +412,11 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         }
         switch task {
         case .probe: return
-        case .verify, .battery:
-            guard let c = batteryChar else { finish("BLE đã xác minh nhưng không có đặc tính pin."); return }
-            peripheral.readValue(for: c)
+        case .verify:
+            if let c = deviceNameChar { readingDeviceName = true; peripheral.readValue(for: c) }
+            else { readVerifiedBattery(peripheral) }
+        case .battery:
+            readVerifiedBattery(peripheral)
         case .power(let on):
             guard let c = power else { finish("Không có đặc tính nguồn."); return }
             sendPower(peripheral, characteristic: c, on: on)
@@ -425,8 +453,24 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         batteryPoll.markAttempt(target: id, now: Date())
         refreshBattery()
     }
+    private func readVerifiedBattery(_ peripheral: CBPeripheral) {
+        guard let c = batteryChar else { finish("BLE đã xác minh nhưng không có đặc tính pin."); return }
+        peripheral.readValue(for: c)
+    }
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard target === peripheral, characteristic === batteryChar else { return }
+        guard writing, target === peripheral else { return }
+        if readingDeviceName, characteristic === deviceNameChar {
+            readingDeviceName = false
+            if error == nil, let data = characteristic.value, let actual = String(data: data, encoding: .utf8) {
+                let clean = actual.trimmingCharacters(in: .controlCharacters.union(.whitespacesAndNewlines))
+                if !clean.isEmpty, clean.count <= 128 {
+                    name = clean; UserDefaults.standard.set(clean, forKey: "verifiedBoomName")
+                    updateAudioRoute(audioRouteNames); trace("GATT name: " + clean)
+                }
+            }
+            readVerifiedBattery(peripheral); return
+        }
+        guard characteristic === batteryChar else { return }
         if case .power = task { return }
         if error == nil, let value = characteristic.value, value.count == 1, let v = value.first, v <= 100 {
             let readAt = Date()
@@ -855,7 +899,7 @@ struct Home: View {
             Text(ble.bluetoothInfo).font(.caption).foregroundStyle(.secondary)
             if let speaker = ble.audioSpeaker {
                 Text("Đã kết nối âm thanh: " + speaker).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
-                if !ble.hasSelection { Text("iOS tách kết nối âm thanh và BLE điều khiển. Xác minh loa một lần để đọc pin và bật/tắt.").font(.caption).foregroundStyle(.secondary) }
+                if !ble.hasSelection { Text("Chọn loa UE đã nhận diện để kết nối điều khiển.").font(.caption).foregroundStyle(.secondary) }
             } else if !route.isEmpty { Text("Đầu ra âm thanh: " + route).font(.caption).foregroundStyle(tint) }
             if ble.scanning { ProgressView("Đang tìm loa… \(ble.scanCount) BLE") }
             if ble.writing { ProgressView("Đang xác minh GATT…") }
