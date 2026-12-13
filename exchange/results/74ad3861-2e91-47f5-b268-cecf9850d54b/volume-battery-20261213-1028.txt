@@ -1,0 +1,15 @@
+BOOM_TEST_RESULT_V1
+id=volume-battery-20261213-1028
+status=ok
+epoch_ms=1797132934510
+model=BOOM 3 firmware=1.4.38 hardware=0 color=0x113 app=0.4.35-lab.28 bas=none
+volume_before=12
+volume_requested=9
+volume_after=9
+first_tx=020183
+first_rx=0C018461000000000000000000
+second_tx=020175
+second_rx=0E0176017E103D6108005C01890000
+gap_ms=500
+overlap9=false
+status=ok
