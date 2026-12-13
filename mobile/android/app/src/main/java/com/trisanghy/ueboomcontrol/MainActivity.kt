@@ -577,7 +577,7 @@ class MainActivity : Activity() {
                 body.addBlock(label("Chụm để zoom · Kéo ngang · Chạm đúp để đặt lại",10f,0xffb6c7ca.toInt()),3)
                 val voltage=data.lastOrNull{it.voltageMv!=null}
                 if(voltage!=null){
-                    body.addBlock(label(String.format(java.util.Locale.US,"Điện áp pin: %.3f V",voltage.voltageMv!!/1000.0)+if(now-voltage.at>120000L)" · số đo cũ" else "",13f,0xffffa04d.toInt(),true),6)
+                    body.addBlock(label(String.format(java.util.Locale.US,"Điện áp pin: %.3f V",voltage.voltageMv!!/1000.0)+if(now-voltage.at>120000L)" · số đo cũ" else "",13f,Color.WHITE,true),4)
                 }
                 if(capacity!=null){
                     if(percent!=null)body.addBlock(label("Dung lượng còn lại: "+(capacity*percent/100.0).roundToInt()+" mAh (ước tính)",13f,Color.WHITE,true),4)
@@ -587,10 +587,9 @@ class MainActivity : Activity() {
                         cachedTrial!=null->String.format(java.util.Locale.US,"Dòng xả TB lần trước: %.0f mA (ước tính)",trial.average)
                         else->String.format(java.util.Locale.US,"Dòng xả gần nhất: %.0f mA (ước tính sơ bộ)",trial.average)
                     }
-                    body.addBlock(label(trialText,13f,0xffffa04d.toInt(),true),4)
+                    body.addBlock(label(trialText,13f,Color.WHITE,true),4)
                 }
                 if(voltage?.voltageMv?.let{it>4250}==true)body.addBlock(label("Loa báo vượt 4,25 V · nếu đang sạc, rút sạc và kiểm tra.",12f,0xffffa04d.toInt(),true),4)
-                body.addBlock(label("Nét liền: lịch sử đã làm mượt và nội suy. Nét đứt: dự báo. Cam: điện áp loa báo.",10f,0xffb6c7ca.toInt()),4)
                 val hero=card()
                 hero.addBlock(label(name,13f,accent,true),0)
                 hero.addBlock(label(percent?.let{"$it%"} ?: "—",38f,Color.WHITE,true),2)
