@@ -11,7 +11,9 @@ ACTIVE = BASE / "tasks" / (CHANNEL + ".json")
 RESULTS = BASE / "results" / CHANNEL
 MAX_WINDOW = 32
 LEASE_MS = 55 * 60 * 1000
-VALID_ACTIONS = {"battery_pair", "read_volume", "volume_battery", "volume_step", "probe_suite"}
+VALID_ACTIONS = {"battery_pair", "read_volume", "volume_battery", "volume_step", "probe_suite", "media_test", "read_identity", "read_firmware", "read_hardware", "sound_test", "announce_battery"}
+MEDIA_ACTIONS = {"play": "Phát nhạc", "pause": "Dừng nhạc", "next": "Bài tiếp", "previous": "Bài trước"}
+FUNCTION_NAMES = {"read_identity": "Đọc model và màu", "read_firmware": "Đọc firmware", "read_hardware": "Đọc phần cứng", "sound_test": "Thử âm báo (ACK)", "announce_battery": "Loa đọc pin (ACK)"}
 
 def window(plan, completed, now):
     assert plan["format"] == "BOOM_TEST_PLAN_V1" and plan["channel"] == CHANNEL
@@ -24,6 +26,8 @@ def window(plan, completed, now):
         assert t["action"] in VALID_ACTIONS
         if t["action"] in {"volume_step", "volume_battery"}:
             assert type(t["target31"]) is int and 0 <= t["target31"] <= 9
+        if t["action"] == "media_test":
+            assert t.get("media") in MEDIA_ACTIONS
         assert t.get("gap_ms", 500) in {0, 200, 500, 1000}
         assert type(t.get("reverse", False)) is bool
     deadline = plan["deadline_epoch_ms"]
@@ -38,6 +42,10 @@ def result_ok(text):
 
 def step_name(task):
     action = task["action"]
+    if action == "media_test":
+        return MEDIA_ACTIONS[task["media"]]
+    if action in FUNCTION_NAMES:
+        return FUNCTION_NAMES[action]
     if action == "read_volume":
         return "Đọc âm lượng"
     if action == "probe_suite":

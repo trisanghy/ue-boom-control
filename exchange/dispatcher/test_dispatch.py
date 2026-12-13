@@ -1,5 +1,5 @@
 import unittest
-from dispatch import window, CHANNEL, batch_summary
+from dispatch import window, CHANNEL, batch_summary, step_name
 class TestWindow(unittest.TestCase):
     def test_roll(self):
         p={"format":"BOOM_TEST_PLAN_V1","channel":CHANNEL,"deadline_epoch_ms":10000000,
@@ -21,6 +21,16 @@ class TestWindow(unittest.TestCase):
         self.assertEqual(b["steps"][0]["duration_ms"],1234)
         self.assertIsNone(b["steps"][1]["duration_ms"])
         self.assertIsNone(b["finished_epoch_ms"])
+    def test_function_actions(self):
+        actions = ["read_identity", "read_firmware", "read_hardware", "sound_test", "announce_battery"]
+        tasks = [{"id": str(i), "action": action} for i, action in enumerate(actions)]
+        tasks += [{"id": media, "action": "media_test", "media": media} for media in ("play", "pause", "next", "previous")]
+        plan = {"format": "BOOM_TEST_PLAN_V1", "channel": CHANNEL, "deadline_epoch_ms": 1000, "tasks": tasks}
+        self.assertEqual(len(window(plan, set(), 100)), 9)
+        self.assertEqual(step_name(tasks[-1]), "Bài trước")
+        tasks[-1]["media"] = "arbitrary"
+        with self.assertRaises(AssertionError):
+            window(plan, set(), 100)
     def test_limit(self):
         p={"format":"BOOM_TEST_PLAN_V1","channel":CHANNEL,"deadline_epoch_ms":1000,
            "tasks":[{"id":"x","action":"volume_battery","target31":10}]}
