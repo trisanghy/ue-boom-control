@@ -704,52 +704,8 @@ struct Home: View {
         }
     }
     private var batteryChart: some View {
-        let samples = BatteryHistoryPolicy.retained(ble.batteryHistory, now: Date())
-        let end = Date()
-        let start = max(end.addingTimeInterval(-86400), min(samples.first?.at ?? end, end.addingTimeInterval(-3600)))
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("LỊCH SỬ PIN").font(.system(size: 11, weight: .bold)).tracking(1)
-                Spacer()
-                Text(ble.battery.map { "\($0)%" } ?? "—").font(.headline.monospacedDigit())
-            }
-            if samples.isEmpty {
-                Text("Chưa có dữ liệu pin của loa.").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 68)
-            } else {
-                Canvas { context, size in
-                    let seconds = max(1, end.timeIntervalSince(start))
-                    func point(_ item: BatteryObservation) -> CGPoint {
-                        CGPoint(x: size.width * CGFloat(min(1, max(0, item.at.timeIntervalSince(start) / seconds))),
-                                y: size.height * (1 - CGFloat(item.percent) / 100))
-                    }
-                    for level in [0.0, 0.5, 1.0] {
-                        var grid = Path()
-                        let y = size.height * CGFloat(level)
-                        grid.move(to: CGPoint(x: 0, y: y)); grid.addLine(to: CGPoint(x: size.width, y: y))
-                        context.stroke(grid, with: .color(.white.opacity(0.14)), lineWidth: 1)
-                    }
-                    for (a,b) in zip(samples, samples.dropFirst()) where BatteryHistoryPolicy.linked(a,b) {
-                        var line = Path(); line.move(to: point(a)); line.addLine(to: point(b))
-                        context.stroke(line, with: .color(.orange), lineWidth: 2)
-                    }
-                    if let last = samples.last {
-                        let p = point(last)
-                        context.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(.orange))
-                    }
-                }.frame(height: 72).padding(.vertical, 3)
-                HStack {
-                    Text(start.formatted(date: .omitted, time: .shortened))
-                    Spacer()
-                    Text("Hiện tại")
-                }.font(.caption2).foregroundStyle(.secondary)
-            }
-            if let hours = BatteryHistoryPolicy.trendHours(samples, now: end) {
-                Text("Ước tính theo xu hướng % pin: \(hours, specifier: "%.1f") giờ").font(.caption.weight(.medium))
-            } else {
-                Text("Chưa đủ dữ liệu dự báo theo % pin").font(.caption).foregroundStyle(.secondary)
-            }
-            Text("Điện áp / dòng loa: chưa hỗ trợ qua BLE").font(.caption2).foregroundStyle(.secondary)
-        }.padding(12).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+        MobileBatteryChart(samples: ble.batteryHistory, percent: ble.battery, tint: tint)
+            .id(ble.name)
     }
     private func legacyDashboard(width: CGFloat) -> some View {
         let canvas = DashboardMetrics.canvasWidth(available: max(0, min(width, 510) - 76), percent: size, expanded: false)

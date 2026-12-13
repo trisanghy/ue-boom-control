@@ -77,7 +77,9 @@ precondition(BatteryHistoryPolicy.trendHours(Array(history.suffix(2)), now: hist
 precondition(BatteryHistoryPolicy.trendHours(history, now: historyEnd.addingTimeInterval(901)) == nil)
 precondition(!BatteryHistoryPolicy.linked(history[0], history[4]))
 precondition(BatteryHistoryPolicy.append(BatteryObservation(at: historyEnd.addingTimeInterval(10), percent: 74), to: history).count == history.count)
-precondition(BatteryHistoryPolicy.retained(history, now: historyEnd.addingTimeInterval(86401)).isEmpty)
+precondition(BatteryHistoryPolicy.retained(history, now: historyEnd.addingTimeInterval(86401), horizon: 86400).isEmpty)
+precondition(!BatteryHistoryPolicy.retained(history, now: historyEnd.addingTimeInterval(86401)).isEmpty)
+precondition(BatteryHistoryPolicy.retained(history, now: historyEnd.addingTimeInterval(7*86400+1)).isEmpty)
 precondition(BatteryHistoryPolicy.trendHours([BatteryObservation(at: historyEnd, percent: 100)], now: historyEnd) == nil)
 print("Battery history and conservative SOC trend checks passed")
 
@@ -104,3 +106,21 @@ precondition(PowerIntent.hasObservedBoomAdvertisement(["FE61"]))
 precondition(PowerIntent.hasObservedBoomAdvertisement(["000061fe-0000-1000-8000-00805f9b34fb"]))
 precondition(!PowerIntent.hasObservedBoomAdvertisement(["180F", "FCF1"]))
 print("Observed BOOM advertisement hint checks passed")
+
+let demoPoints = [99,98,99,98,99,90,97].enumerated().map {
+    BatteryObservation(at: historyStart.addingTimeInterval(Double($0.offset)*300), percent:$0.element)
+}
+let demoCurve = BatteryTrendCurve.segments(demoPoints)
+precondition(demoCurve.count < demoPoints.count-1)
+precondition(demoCurve.first?.start == demoPoints.first && demoCurve.last?.end == demoPoints.last)
+for s in demoCurve {
+    for i in 0...100 {
+        let v = s.value(Double(i)/100)
+        precondition(v >= Double(min(s.start.percent,s.end.percent))-1e-8 && v <= Double(max(s.start.percent,s.end.percent))+1e-8)
+    }
+}
+let fullWindow = BatteryChartWindow(start:historyStart,end:historyStart.addingTimeInterval(86400))
+let zoomedWindow = fullWindow.zoom(4,within:fullWindow)
+precondition(abs(zoomedWindow.span-21600)<0.01)
+precondition(zoomedWindow.pan(100,within:fullWindow).end == fullWindow.end)
+print("Smoothed battery chart and time viewport checks passed")

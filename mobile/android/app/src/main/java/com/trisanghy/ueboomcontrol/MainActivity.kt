@@ -450,6 +450,8 @@ class MainActivity : Activity() {
     private var batteryBody:LinearLayout?=null
     private var batteryViewToken=0L
     private var batteryRangeHours=24
+    private var batteryViewport=BatteryTimeViewport()
+    private var batteryViewportAddress:String?=null
     private fun batteryMode():Int{
         if(!routedToSpeaker())return -1
         if(micState==2)return 2
@@ -521,6 +523,7 @@ class MainActivity : Activity() {
         val body=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
         val scroll=ScrollView(this).apply{addView(body);isVerticalScrollBarEnabled=false}
         val dialog=AlertDialog.Builder(this).setTitle("Quản lý pin").setView(scroll).setNegativeButton("Đóng",null).setPositiveButton("Đọc pin",null).create()
+        batteryViewport=BatteryTimeViewport();batteryViewportAddress=classic?.address
         batteryBody=body;batteryDialog=dialog
         showThemedDialog(dialog){batteryViewToken++;batteryBody=null;batteryDialog=null}
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{readBattery()}
@@ -556,43 +559,22 @@ class MainActivity : Activity() {
             val sessions=BatteryAnalytics.charges(data,now)
             main.post{
                 if(destroyed || token!=batteryViewToken || batteryDialog?.isShowing!=true || classic?.address!=address)return@post
+                if(batteryViewportAddress!=address){batteryViewport=BatteryTimeViewport();batteryViewportAddress=address}
+                if(batteryViewport.touching)return@post
                 body.removeAllViews()
                 val latest=data.lastOrNull()
                 val percent=batteryValue ?: latest?.percent
-                val hero=card()
-                hero.addBlock(label(name,13f,accent,true),0)
-                hero.addBlock(label(percent?.let{"$it%"} ?: "—",38f,Color.WHITE,true),2)
-                if(forecast.plugged==true)hero.addBlock(label(if(percent==100)"Đã đầy · đang cắm sạc" else "⚡ Đang sạc",14f,0xffa7d8b2.toInt(),true),4)
-                else if(forecast.plugged==false)hero.addBlock(label("Đang dùng pin",12f,accent),4)
-                val updated=latest?.let{java.text.SimpleDateFormat("HH:mm · dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date(it.at))}
-                hero.addBlock(label(if(updated==null)"Chưa có dữ liệu BLE" else "Lần đọc gần nhất: $updated",11f,0xffb6c7ca.toInt()),4)
-                if(latest!=null && now-latest.at>BatteryAnalytics.MAX_GAP)hero.addBlock(label("Dữ liệu đã cũ, nhấn Đọc pin để cập nhật.",11f,accent),4)
-                body.addBlock(hero,0)
-                val metrics=row().apply{gravity=Gravity.TOP}
-                val left=card();left.addBlock(label(if(forecast.charging)"Còn lại khi rút sạc" else "Còn lại",12f,accent,true),0);left.addBlock(label(batteryDuration(trial?.hours ?: forecast.remainingHours),16f,Color.WHITE,true),6)
-                left.addBlock(label(when{
-                    liveTrial!=null->"Ước tính từ dòng xả TB 5 phút"
-                    cachedTrial!=null->"Kết quả lần trước · chờ mẫu xả mới"
-                    provisionalTrial!=null->"Ước tính sơ bộ · mẫu xả gần nhất"
-                    forecast.remainingHours==null->"Chưa đủ mẫu pin"
-                    forecast.charging->"Ước tính từ lịch sử xả"
-                    else->"Ước tính theo cách sử dụng hiện tại"
-                },10f,0xffb6c7ca.toInt()),4)
-                if(trial!=null && forecast.remainingHours!=null)left.addBlock(label("Theo lịch sử: "+batteryDuration(forecast.remainingHours),10f,0xffb6c7ca.toInt()),4)
-                val right=card();right.addBlock(label("Đến 100%",12f,accent,true),0);right.addBlock(label(if(percent==100)"Đã đầy" else batteryDuration(forecast.chargeHours),16f,Color.WHITE,true),6)
-                right.addBlock(label(if(forecast.charging)"Theo tốc độ sạc hiện tại" else "Nếu bắt đầu sạc với tốc độ đã quan sát",10f,0xffb6c7ca.toInt()),4)
-                metrics.addView(left,LinearLayout.LayoutParams(0,-1,1f));metrics.addView(right,LinearLayout.LayoutParams(0,-1,1f).apply{leftMargin=dp(8)});body.addBlock(metrics,8)
-                settingToggle(body,"Ghi pin khi chạy nền","backgroundBattery",true,"Chỉ đọc loa BLE đã xác minh, khoảng 5 phút/lần"){refreshScheduleService()}
-                body.addBlock(label("Lịch sử pin",15f,Color.WHITE,true),14)
+                body.addBlock(label("Lịch sử pin",15f,Color.WHITE,true),0)
                 val ranges=row()
                 for((hours,title) in listOf(6 to "6 giờ",24 to "24 giờ",168 to "7 ngày")){
-                    ranges.addWeight(button(title,hours==range){batteryRangeHours=hours;refreshBatteryDashboard()},if(hours==6)0 else 6)
+                    ranges.addWeight(button(title,hours==range){batteryRangeHours=hours;batteryViewport.reset();refreshBatteryDashboard()},if(hours==6)0 else 6)
                 }
                 body.addBlock(ranges,6)
                 val from=now-range*3600000L
-                val graph=BatteryGraph(this,data.filter{it.at>=from},from,now,accent,forecast)
-                graph.contentDescription="Biểu đồ phần trăm pin và điện áp loa báo theo thời gian"
+                val graph=BatteryGraph(this,data.filter{it.at>=from},from,now,accent,forecast,batteryViewport)
+                graph.contentDescription="Biểu đồ phần trăm pin và điện áp theo thời gian. Chụm để zoom, kéo ngang, chạm đúp đặt lại."
                 body.addView(graph,LinearLayout.LayoutParams(-1,dp(210)).apply{topMargin=dp(8)})
+                body.addBlock(label("Chụm để zoom · Kéo ngang · Chạm đúp để đặt lại",10f,0xffb6c7ca.toInt()),3)
                 val voltage=data.lastOrNull{it.voltageMv!=null}
                 if(voltage!=null){
                     body.addBlock(label(String.format(java.util.Locale.US,"Điện áp pin: %.3f V",voltage.voltageMv!!/1000.0)+if(now-voltage.at>120000L)" · số đo cũ" else "",13f,0xffffa04d.toInt(),true),6)
@@ -608,6 +590,31 @@ class MainActivity : Activity() {
                     body.addBlock(label(trialText,13f,0xffffa04d.toInt(),true),4)
                 }
                 if(voltage?.voltageMv?.let{it>4250}==true)body.addBlock(label("Loa báo vượt 4,25 V · nếu đang sạc, rút sạc và kiểm tra.",12f,0xffffa04d.toInt(),true),4)
+                body.addBlock(label("Nét liền: lịch sử đã làm mượt và nội suy. Nét đứt: dự báo. Cam: điện áp loa báo.",10f,0xffb6c7ca.toInt()),4)
+                val hero=card()
+                hero.addBlock(label(name,13f,accent,true),0)
+                hero.addBlock(label(percent?.let{"$it%"} ?: "—",38f,Color.WHITE,true),2)
+                if(forecast.plugged==true)hero.addBlock(label(if(percent==100)"Đã đầy · đang cắm sạc" else "⚡ Đang sạc",14f,0xffa7d8b2.toInt(),true),4)
+                else if(forecast.plugged==false)hero.addBlock(label("Đang dùng pin",12f,accent),4)
+                val updated=latest?.let{java.text.SimpleDateFormat("HH:mm · dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date(it.at))}
+                hero.addBlock(label(if(updated==null)"Chưa có dữ liệu BLE" else "Lần đọc gần nhất: $updated",11f,0xffb6c7ca.toInt()),4)
+                if(latest!=null && now-latest.at>BatteryAnalytics.MAX_GAP)hero.addBlock(label("Dữ liệu đã cũ, nhấn Đọc pin để cập nhật.",11f,accent),4)
+                body.addBlock(hero,10)
+                val metrics=row().apply{gravity=Gravity.TOP}
+                val left=card();left.addBlock(label(if(forecast.charging)"Còn lại khi rút sạc" else "Còn lại",12f,accent,true),0);left.addBlock(label(batteryDuration(trial?.hours ?: forecast.remainingHours),16f,Color.WHITE,true),6)
+                left.addBlock(label(when{
+                    liveTrial!=null->"Ước tính từ dòng xả TB 5 phút"
+                    cachedTrial!=null->"Kết quả lần trước · chờ mẫu xả mới"
+                    provisionalTrial!=null->"Ước tính sơ bộ · mẫu xả gần nhất"
+                    forecast.remainingHours==null->"Chưa đủ mẫu pin"
+                    forecast.charging->"Ước tính từ lịch sử xả"
+                    else->"Ước tính theo cách sử dụng hiện tại"
+                },10f,0xffb6c7ca.toInt()),4)
+                if(trial!=null && forecast.remainingHours!=null)left.addBlock(label("Theo lịch sử: "+batteryDuration(forecast.remainingHours),10f,0xffb6c7ca.toInt()),4)
+                val right=card();right.addBlock(label("Đến 100%",12f,accent,true),0);right.addBlock(label(if(percent==100)"Đã đầy" else batteryDuration(forecast.chargeHours),16f,Color.WHITE,true),6)
+                right.addBlock(label(if(forecast.charging)"Theo tốc độ sạc hiện tại" else "Nếu bắt đầu sạc với tốc độ đã quan sát",10f,0xffb6c7ca.toInt()),4)
+                metrics.addView(left,LinearLayout.LayoutParams(0,-1,1f));metrics.addView(right,LinearLayout.LayoutParams(0,-1,1f).apply{leftMargin=dp(8)});body.addBlock(metrics,8)
+                settingToggle(body,"Ghi pin khi chạy nền","backgroundBattery",true,"Chỉ đọc loa BLE đã xác minh, khoảng 5 phút/lần"){refreshScheduleService()}
                 body.addBlock(label("5 lần sạc gần nhất",15f,Color.WHITE,true),14)
                 if(sessions.isEmpty())body.addBlock(label("Chưa quan sát được phiên sạc đủ dữ liệu.",12f,0xffb6c7ca.toInt()),6)
                 for(session in sessions.take(5)){

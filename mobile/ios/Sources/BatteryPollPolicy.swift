@@ -27,9 +27,9 @@ struct BatteryObservation: Codable, Equatable {
 }
 
 enum BatteryHistoryPolicy {
-    static func retained(_ samples: [BatteryObservation], now: Date) -> [BatteryObservation] {
-        Array(samples.filter { (0...100).contains($0.percent) && now.timeIntervalSince($0.at) >= 0 && now.timeIntervalSince($0.at) <= 86400 }
-            .sorted { $0.at < $1.at }.suffix(1440))
+    static func retained(_ samples: [BatteryObservation], now: Date, horizon: TimeInterval = 7 * 86400) -> [BatteryObservation] {
+        Array(samples.filter { (0...100).contains($0.percent) && now.timeIntervalSince($0.at) >= 0 && now.timeIntervalSince($0.at) <= horizon }
+            .sorted { $0.at < $1.at }.suffix(10080))
     }
 
     static func append(_ sample: BatteryObservation, to samples: [BatteryObservation]) -> [BatteryObservation] {
@@ -40,7 +40,7 @@ enum BatteryHistoryPolicy {
             result.removeLast()
         }
         result.append(sample)
-        return Array(result.suffix(1440))
+        return Array(result.suffix(10080))
     }
 
     static func linked(_ a: BatteryObservation, _ b: BatteryObservation) -> Bool {
@@ -65,5 +65,85 @@ enum BatteryHistoryPolicy {
         guard elapsed >= 0.5, drop >= 3, (0.5...20).contains(drop / elapsed) else { return nil }
         let hours = Double(last.percent) * elapsed / drop
         return (0...240).contains(hours) ? hours : nil
+    }
+}
+
+struct BatteryTrendSegment {
+    let start: BatteryObservation
+    let end: BatteryObservation
+    let c1: Double
+    let c2: Double
+    func value(_ t: Double) -> Double {
+        let u = 1 - t
+        return u*u*u*Double(start.percent) + 3*u*u*t*c1 + 3*u*t*t*c2 + t*t*t*Double(end.percent)
+    }
+}
+enum BatteryTrendCurve {
+    // Display-only time-aware anchor simplification, then monotone shared tangents.
+    static func segments(_ input: [BatteryObservation]) -> [BatteryTrendSegment] {
+        var points: [BatteryObservation] = []
+        for p in input.sorted(by: { $0.at < $1.at }) where (0...100).contains(p.percent) {
+            if points.last?.at != p.at { points.append(p) }
+        }
+        guard points.count > 1 else { return [] }
+        var keep = Set([0, points.count-1])
+        var pending = [(0, points.count-1)]
+        while let (first,last) = pending.popLast() {
+            guard last-first > 1 else { continue }
+            let a = points[first], b = points[last]
+            var error = 1.2, split: Int? = nil
+            for i in (first+1)..<last {
+                let f = points[i].at.timeIntervalSince(a.at) / b.at.timeIntervalSince(a.at)
+                let e = abs(Double(points[i].percent) - (Double(a.percent) + Double(b.percent-a.percent)*f))
+                if e > error { error = e; split = i }
+            }
+            if let k = split { keep.insert(k); pending.append((first,k)); pending.append((k,last)) }
+        }
+        let a = keep.sorted().map { points[$0] }
+        let n = a.count
+        let h = (0..<(n-1)).map { a[$0+1].at.timeIntervalSince(a[$0].at) }
+        let d = (0..<(n-1)).map { Double(a[$0+1].percent-a[$0].percent)/h[$0] }
+        var m = Array(repeating: 0.0, count: n)
+        m[0] = d[0]; m[n-1] = d[n-2]
+        if n > 2 {
+            for i in 1..<(n-1) where d[i-1]*d[i] > 0 {
+                let w1 = 2*h[i]+h[i-1], w2 = h[i]+2*h[i-1]
+                m[i] = (w1+w2)/(w1/d[i-1]+w2/d[i])
+            }
+        }
+        for i in d.indices {
+            if d[i] == 0 { m[i] = 0; m[i+1] = 0; continue }
+            if m[i]/d[i] < 0 { m[i] = 0 }
+            if m[i+1]/d[i] < 0 { m[i+1] = 0 }
+            let total = m[i]/d[i]+m[i+1]/d[i]
+            if total > 3 { m[i] *= 3/total; m[i+1] *= 3/total }
+        }
+        if n > 2 { m = m.map { $0*0.38 } }
+        return d.indices.map { i in
+            BatteryTrendSegment(start: a[i], end: a[i+1],
+                c1: Double(a[i].percent)+h[i]*m[i]/3,
+                c2: Double(a[i+1].percent)-h[i]*m[i+1]/3)
+        }
+    }
+}
+struct BatteryChartWindow: Equatable {
+    let start: Date
+    let end: Date
+    var span: Double { max(1, end.timeIntervalSince(start)) }
+    func bounded(to full: Self) -> Self {
+        let duration = min(full.span, max(min(300, full.span), span))
+        let left = min(max(start, full.start), full.end.addingTimeInterval(-duration))
+        return Self(start: left, end: left.addingTimeInterval(duration))
+    }
+    func zoom(_ factor: Double, within full: Self) -> Self {
+        guard factor.isFinite, factor > 0 else { return self }
+        let duration = min(full.span, max(min(300,full.span),span/factor))
+        let left = start.addingTimeInterval((span-duration)/2)
+        return Self(start: left,end:left.addingTimeInterval(duration)).bounded(to:full)
+    }
+    func pan(_ fraction: Double, within full: Self) -> Self {
+        guard fraction.isFinite else { return self }
+        let delta = fraction*span
+        return Self(start:start.addingTimeInterval(delta),end:end.addingTimeInterval(delta)).bounded(to:full)
     }
 }
