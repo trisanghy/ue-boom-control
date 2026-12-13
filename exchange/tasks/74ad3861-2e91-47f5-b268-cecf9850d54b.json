@@ -1,8 +1,113 @@
 {
-  "id": "volume-battery-23pct-20261213-1037",
+  "id": "lab29-1039-v5",
   "action": "volume_battery",
-  "target31": 7,
+  "expires_epoch_ms": 1797136740000,
+  "target31": 5,
   "gap_ms": 1000,
   "reverse": true,
-  "expires_epoch_ms": 1797136560000
+  "tasks": [
+    {
+      "id": "lab29-1039-v5",
+      "action": "volume_battery",
+      "expires_epoch_ms": 1797136740000,
+      "target31": 5,
+      "gap_ms": 1000,
+      "reverse": true
+    },
+    {
+      "id": "lab29-1039-v3",
+      "action": "volume_battery",
+      "expires_epoch_ms": 1797136740000,
+      "target31": 3,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "lab29-1039-v1",
+      "action": "volume_battery",
+      "expires_epoch_ms": 1797136740000,
+      "target31": 1,
+      "gap_ms": 1000,
+      "reverse": true
+    },
+    {
+      "id": "lab29-1039-v0",
+      "action": "volume_battery",
+      "expires_epoch_ms": 1797136740000,
+      "target31": 0,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "lab29-1039-v2",
+      "action": "volume_battery",
+      "expires_epoch_ms": 1797136740000,
+      "target31": 2,
+      "gap_ms": 1000,
+      "reverse": true
+    },
+    {
+      "id": "lab29-1039-v4",
+      "action": "volume_battery",
+      "expires_epoch_ms": 1797136740000,
+      "target31": 4,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "lab29-1039-v6",
+      "action": "volume_battery",
+      "expires_epoch_ms": 1797136740000,
+      "target31": 6,
+      "gap_ms": 1000,
+      "reverse": true
+    },
+    {
+      "id": "lab29-1039-v8",
+      "action": "volume_battery",
+      "expires_epoch_ms": 1797136740000,
+      "target31": 8,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "lab29-1039-v9",
+      "action": "volume_battery",
+      "expires_epoch_ms": 1797136740000,
+      "target31": 9,
+      "gap_ms": 1000,
+      "reverse": true
+    },
+    {
+      "id": "lab29-1039-steady9-forward",
+      "action": "battery_pair",
+      "expires_epoch_ms": 1797136740000,
+      "gap_ms": 0,
+      "reverse": false
+    },
+    {
+      "id": "lab29-1039-steady9-reverse",
+      "action": "battery_pair",
+      "expires_epoch_ms": 1797136740000,
+      "gap_ms": 1000,
+      "reverse": true
+    },
+    {
+      "id": "lab29-1039-steady9-repeat",
+      "action": "battery_pair",
+      "expires_epoch_ms": 1797136740000,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "lab29-1039-suite",
+      "action": "probe_suite",
+      "expires_epoch_ms": 1797136740000
+    },
+    {
+      "id": "lab29-1039-final-volume",
+      "action": "read_volume",
+      "expires_epoch_ms": 1797136740000
+    }
+  ]
 }
