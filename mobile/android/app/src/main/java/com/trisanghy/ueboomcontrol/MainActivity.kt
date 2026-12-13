@@ -737,7 +737,7 @@ class MainActivity : Activity() {
         if(!destroyed && foreground && batteryDialog?.isShowing==true)refreshBatteryDashboard()
     }
     private fun labProbeStart(address:String,source:String="Kiểm tra trực tiếp"){
-        if(classic?.address!=address || !foreground || destroyed || labProbeRun!=null || labProbeInFlight)return
+        if(classic?.address!=address || !labRuntimeAllowed(address) || (!foreground && !source.startsWith("GitHub")) || labProbeRun!=null || labProbeInFlight)return
         if(labCachedCode(address)?.let{LabIdentity.canRename(it)}!=true)return
         if(!routedToSpeaker() && !freshVolumeEvidence()){
             Toast.makeText(this,"Hãy kết nối loa trước khi kiểm tra.",Toast.LENGTH_SHORT).show();return
@@ -760,12 +760,12 @@ class MainActivity : Activity() {
         val run=labProbeRun ?: return labProbeInFlight
         val device=classic
         val now=SystemClock.elapsedRealtime()
-        if(destroyed || !foreground || device?.address!=run.address || powerRequestedOff || now-run.started>180000L){
+        if(!labRuntimeAllowed(run.address) || device?.address!=run.address || powerRequestedOff || now-run.started>180000L){
             labProbeStop();return labProbeInFlight
         }
         if(labProbeInFlight || now<run.nextAt || connectionBusy() || labLogRunning || magicSession!=null ||
             labQueuedAction!=null || !powerReady() || scanCallback!=null || draggingVolume || mediaDragging || micState!=0 ||
-            desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute || (!routedToSpeaker() && !freshVolumeEvidence()))return true
+            desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute || !labTestRouteReady())return true
         val case=LabBatteryProbe.cases.getOrNull(run.index) ?: run{labProbeStop();return false}
         val wall=System.currentTimeMillis()
         val startVolume=knownVolume();val mode=batteryMode()
@@ -837,6 +837,49 @@ class MainActivity : Activity() {
         return id
     }
     private fun labRemoteEnabled(address:String)=prefs.getBoolean("lab.git.remote."+address,false)
+    private fun labBackgroundAllowed(address:String)=!destroyed && labRemoteEnabled(address) &&
+        classic?.address==address && LabBackgroundService.activeFor(address)
+    private fun labRuntimeAllowed(address:String)=!destroyed && (foreground || labBackgroundAllowed(address))
+    private fun labTestRouteReady()=routedToSpeaker() || (foreground && freshVolumeEvidence())
+    private fun labStartBackgroundIfEnabled(){
+        val address=classic?.address ?: return
+        if(foreground && labRemoteEnabled(address) && labUploadConfig()!=null){
+            if(!LabBackgroundService.begin(this,address))labRemoteMessage="Không bật được chạy nền · vẫn test khi app mở"
+        }
+    }
+    private fun labCancelActiveBackground(){
+        if(labProgressRemoteActive)labStopProgress()
+        labProbeStop()
+        if(labLogRunning && passiveVolumeSocket)runCatching{socket?.close()}
+    }
+    private val labBackgroundPoll=object:Runnable{
+        override fun run(){
+            if(destroyed || foreground)return
+            val address=classic?.address ?: return
+            if(!labBackgroundAllowed(address)){
+                if(labRemoteEnabled(address) && LabBackgroundService.requestedFor(address)){
+                    main.postDelayed(this,1000);return
+                }
+                labCancelActiveBackground()
+                LabBackgroundService.end(this,address)
+                return
+            }
+            // Do not run UI recovery, artwork, media commands, scan or power automation here.
+            if(!labProbePoll())labLogPoll()
+            labRemotePoll()
+            labUploadPoll()
+            main.postDelayed(this,1000)
+        }
+    }
+    private val labModeListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener{_,key->
+        val address=classic?.address
+        if(!destroyed && address!=null && key=="lab.git.remote."+address && !labRemoteEnabled(address)){
+            labCancelActiveBackground()
+            LabBackgroundService.end(this,address)
+            labUpdateBatch()
+        }
+    }
+
     private fun labRemoteResult(address:String,id:String,status:String,details:String){
         val key="lab.git.result."+address
         val body="BOOM_TEST_RESULT_V1\nid="+id+"\nstatus="+status+"\nepoch_ms="+System.currentTimeMillis()+"\n"+labUploadHeader(address)+"\n"+details
@@ -849,9 +892,10 @@ class MainActivity : Activity() {
     private fun labRemotePoll(){
         val device=classic ?: return
         val address=device.address
-        if(destroyed || !foreground || labRemoteBusy || labUploadBusy || labProgressRemoteActive || !labRemoteEnabled(address))return
+        if(!labRuntimeAllowed(address) || labRemoteBusy || labUploadBusy || labProgressRemoteActive || !labRemoteEnabled(address))return
         val config=labUploadConfig() ?: return
         val now=SystemClock.elapsedRealtime()
+        if(!foreground && !labTestRouteReady() && prefs.getString("lab.git.result."+address,null)==null && labRemoteSuiteId==null)return
         if(now<labRemoteDue)return
         if(labRemoteSuiteAddress==address && labRemoteSuiteId!=null){
             if(labProbeRun!=null || labProbeInFlight)return
@@ -894,19 +938,19 @@ class MainActivity : Activity() {
                     labRemoteDue=0
                     if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
                 }
-                if(batch!=null && classic==device && foreground && labRemoteEnabled(address) && labUploadConfig()==config)labAcceptBatch(address,batch)
+                if(batch!=null && classic==device && labRuntimeAllowed(address) && labRemoteEnabled(address) && labUploadConfig()==config)labAcceptBatch(address,batch)
                 if(candidates!=null && classic==device){
                     val changed=labRemoteQueueAddress!=address || labRemoteQueueCount!=candidates.size
                     labRemoteQueueAddress=address;labRemoteQueueCount=candidates.size
                     if(changed && batteryDialog?.isShowing==true)refreshBatteryDashboard()
                 }
-                if(task==null || !foreground || classic!=device || !labRemoteEnabled(address) || labUploadConfig()!=config || System.currentTimeMillis()>=task.expires)return@post
+                if(task==null || !labRuntimeAllowed(address) || classic!=device || !labRemoteEnabled(address) || labUploadConfig()!=config || System.currentTimeMillis()>=task.expires)return@post
                 val doneKey="lab.git.done."+address
                 val done=prefs.getStringSet(doneKey,emptySet()).orEmpty()
                 if(task.id in done || connectionBusy() || labLogRunning || labProbeRun!=null || labProbeInFlight ||
                     labQueuedAction!=null || !powerReady() || powerRequestedOff || draggingVolume || mediaDragging ||
                     desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute || micState!=0 ||
-                    (!routedToSpeaker() && !freshVolumeEvidence()))return@post
+                    !labTestRouteReady())return@post
                 if(labCachedCode(address)?.let{LabIdentity.canRename(it)}!=true)return@post
                 if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED ||
                     checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return@post
@@ -934,7 +978,7 @@ class MainActivity : Activity() {
                 var ok=false
                 val testRevision=volumeRevision
                 val testEpoch=recoveryEpoch
-                val allowedToContinue={ !labProgressRemoteCancelled && volumeRevision==testRevision && recoveryEpoch==testEpoch && !Thread.currentThread().isInterrupted && System.currentTimeMillis()<task.expires }
+                val allowedToContinue={ labRemoteEnabled(address) && !labProgressRemoteCancelled && volumeRevision==testRevision && recoveryEpoch==testEpoch && !Thread.currentThread().isInterrupted && System.currentTimeMillis()<task.expires }
                 direct("Kiểm tra giao thức pin",passive=true,completion={result->
                     val cancelled=labProgressRemoteCancelled || volumeRevision!=testRevision || recoveryEpoch!=testEpoch
                     labProgressRemoteActive=false;labProgressRemoteCancelled=false
@@ -1009,7 +1053,7 @@ class MainActivity : Activity() {
     }
     private fun labUploadPoll(manual:Boolean=false){
         val address=classic?.address ?: return
-        if(destroyed || !foreground || labUploadBusy || labRemoteBusy || (!manual && !labUploadEnabled(address)))return
+        if(!labRuntimeAllowed(address) || labUploadBusy || labRemoteBusy || (manual && !foreground) || (!manual && !labUploadEnabled(address)))return
         val config=labUploadConfig() ?: run{
             if(manual)labUploadSetup(address)
             return
@@ -1026,7 +1070,7 @@ class MainActivity : Activity() {
             main.post{
                 if(destroyed)return@post
                 val batch=prepared.getOrNull()
-                if(batch==null || classic?.address!=address || !foreground || (!manual && !labUploadEnabled(address)) || labUploadConfig()!=config){
+                if(batch==null || classic?.address!=address || !labRuntimeAllowed(address) || (!manual && !labUploadEnabled(address)) || labUploadConfig()!=config){
                     labUploadBusy=false
                     if(prepared.isFailure)labUploadMessage="Không chuẩn bị được nhật ký; giữ nguyên dữ liệu"
                     else if(manual && batch==null)labUploadMessage="Chưa có mẫu để gửi"
@@ -1092,10 +1136,14 @@ class MainActivity : Activity() {
             .putBoolean("lab.keepScreenOn."+address,true).apply()
         labRemoteDue=0;labUploadDue=0;labLogDue=0
         if(!on){
+            LabBackgroundService.end(this,address)
             if(labProbeRun?.address==address)labProbeStop()
             if(labProgressRemoteActive && labProgress?.address==address)labStopProgress()
             labRemoteMessage="Đã tắt chế độ test · giữ dữ liệu chưa gửi"
-        }else labRemoteMessage="Đang chờ bài test mới từ GitHub"
+        }else{
+            labRemoteMessage="Đang chờ bài test mới từ GitHub"
+            labStartBackgroundIfEnabled()
+        }
         labRefreshScreenPolicy()
         labUpdateBatch()
         if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
@@ -1108,7 +1156,7 @@ class MainActivity : Activity() {
         tile.addBlock(button(if(remote)"Dừng chế độ test" else "Bật chế độ test",primary=!remote){
             labSetTestMode(address,!remote)
         },8)
-        tile.addBlock(label("Tự nhận bài, điều khiển âm lượng 0–30%, giữ màn hình sáng, ghi pin và gửi kết quả. Không cần xác nhận từng bài. Log kỹ thuật được lưu trên GitHub công khai.",11f,0xffb6c7ca.toInt()),5)
+        tile.addBlock(label("Tự nhận bài, điều khiển âm lượng 0–30%, ghi pin và gửi kết quả cả khi thu nhỏ app. Có thông báo Dừng test. Chạy nền tối đa 3 giờ mỗi phiên; có thể hao pin điện thoại. Log kỹ thuật được lưu trên GitHub công khai.",11f,0xffb6c7ca.toInt()),5)
         val batch=labBatch?.takeIf{labBatchAddress==address}
         if(batch!=null){
             tile.addBlock(label("Đợt kiểm thử: "+batch.done+"/"+batch.total+" · "+batch.percent+"%",12f,accent,true),4)
@@ -1160,11 +1208,11 @@ class MainActivity : Activity() {
         val now=SystemClock.elapsedRealtime()
         if(labLogAddress!=address){labLogAddress=address;labLogDue=0;labLogCount=0;labLogStatus=""}
         if(!manual && !labLogEnabled(address))return
-        if(destroyed || !foreground || labLogRunning || labProbeRun!=null || labProbeInFlight || (!manual && now<labLogDue) ||
+        if(!labRuntimeAllowed(address) || (manual && !foreground) || labLogRunning || labProbeRun!=null || labProbeInFlight || (!manual && now<labLogDue) ||
             connectionBusy() || labQueuedAction!=null || magicSession!=null || !powerReady() ||
             powerRequestedOff || scanCallback!=null || draggingVolume || mediaDragging || micState!=0 ||
             desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute ||
-            (!routedToSpeaker() && !freshVolumeEvidence())) {
+            !labTestRouteReady()) {
             if(manual)Toast.makeText(this,"Loa chưa sẵn sàng, thử lại khi đang kết nối.",Toast.LENGTH_SHORT).show()
             return
         }
@@ -1295,7 +1343,7 @@ class MainActivity : Activity() {
                     }
                 }.create())
         },6)
-        tile.addBlock(label("Lưu riêng theo loa, tối đa 720 mẫu; sao chép 100 mẫu và 40 phép thử mới nhất. Không gửi tên bài hát, serial hoặc MAC. Dừng lấy mẫu khi app không còn ở tiền cảnh.",10f,0xffb6c7ca.toInt()),5)
+        tile.addBlock(label("Lưu riêng theo loa, tối đa 720 mẫu; sao chép 100 mẫu và 40 phép thử mới nhất. Không gửi tên bài hát, serial hoặc MAC. Khi bật test, có thể tiếp tục lấy mẫu trong nền nếu Android cho phép.",10f,0xffb6c7ca.toInt()),5)
         body.addBlock(tile,10)
     }
     private fun labBatteryCards(body:LinearLayout,address:String,data:List<BatterySample>,now:Long,level:Int){
@@ -2863,8 +2911,8 @@ class MainActivity : Activity() {
             try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; labRestoreAppearance();render();sync() } catch(_:Exception){}
         }
     }
-    override fun onResume(){super.onResume();foreground=true;labRefreshScreenPolicy();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){foreground=false;labRefreshScreenPolicy();if(labProgressRemoteActive)labStopProgress();labProbeStop();labProgressDialog?.dismiss();labBatchDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
+    override fun onResume(){super.onResume();foreground=true;main.removeCallbacks(labBackgroundPoll);prefs.unregisterOnSharedPreferenceChangeListener(labModeListener);prefs.registerOnSharedPreferenceChangeListener(labModeListener);labStartBackgroundIfEnabled();labRefreshScreenPolicy();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
+    override fun onPause(){val address=classic?.address;val keep=address!=null && labRemoteEnabled(address) && LabBackgroundService.requestedFor(address);foreground=false;labRefreshScreenPolicy();if(!keep){if(labProgressRemoteActive)labStopProgress();labProbeStop();recoveryEpoch++}else if(labProbeRun!=null && labRemoteSuiteAddress!=address)labProbeStop();labProgressDialog?.dismiss();labBatchDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);main.removeCallbacks(labBackgroundPoll);if(keep)main.post(labBackgroundPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
         window.statusBarColor=base
@@ -3125,12 +3173,13 @@ class MainActivity : Activity() {
         val perms=if(Build.VERSION.SDK_INT>=31) arrayOf(Manifest.permission.BLUETOOTH_CONNECT,Manifest.permission.BLUETOOTH_SCAN) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
         val missing=perms.filter { checkSelfPermission(it)!=PackageManager.PERMISSION_GRANTED }
         if(missing.isNotEmpty()){
+            if(!foreground){onDenied();return}
             if(pendingPermission!=null){onDenied();feedback("Đang chờ cấp quyền Bluetooth.");return}
             pendingPermission=action;pendingPermissionDenied=onDenied
             try{requestPermissions(missing.toTypedArray(),42)}catch(e:Exception){pendingPermission=null;pendingPermissionDenied=null;onDenied();feedback("Không mở được quyền Bluetooth.")}
             return
         }
-        if(adapter==null || !adapter.isEnabled){onDenied();note("Hãy bật Bluetooth.");runCatching{startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))};return}
+        if(adapter==null || !adapter.isEnabled){onDenied();if(foreground){note("Hãy bật Bluetooth.");runCatching{startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}};return}
         action()
     }
     override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray) {
@@ -3199,6 +3248,7 @@ class MainActivity : Activity() {
             if(connectionBusy()){feedback("Loa đang xử lý, chưa thể đổi lựa chọn.")}
             else if(device==classic){feedback("Loa này đã được chọn.");if(volume==null)direct("Đọc âm lượng"){readVolume(it)}}
             else{
+                classic?.address?.let{LabBackgroundService.end(this,it)}
                 idleSince=0;lowBatteryWarned=false;paintSleep()
                 if(micState!=0)stopMic()
                 pendingWake=false;closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;batteryRetryAfter=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;volumeVerified=false;soundRequest=null;classic=device
@@ -4130,7 +4180,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
     }
     override fun onDestroy(){
-        foreground=false;labRefreshScreenPolicy()
+        foreground=false;main.removeCallbacks(labBackgroundPoll);prefs.unregisterOnSharedPreferenceChangeListener(labModeListener);LabBackgroundService.end(this,classic?.address);labRefreshScreenPolicy()
         labProbeStop()
         stopMagic()
         updateCancellation?.cancel()

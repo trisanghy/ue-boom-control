@@ -33,6 +33,7 @@
         <receiver android:name=".BoomWidget" android:exported="false" android:label="BOOM Control"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/boom_widget_info"/></receiver>
         <service android:name=".BoomTile" android:exported="true" android:label="BOOM Control" android:icon="@drawable/boom_power" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"><intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter></service>
         <service android:name=".ScheduleService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
+        <service android:name=".LabBackgroundService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="connectedDevice"/>
         <provider android:name=".UpdateProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true"/>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
