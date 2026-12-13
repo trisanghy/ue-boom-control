@@ -96,7 +96,7 @@ internal object BatteryAnalytics{
             val t=(b.at-a.at)/HOUR
             val d=a.percent-b.percent
             if(d>20*t+1)continue
-            if(a.plugged==null && b.plugged==null && a.mode!=mode)continue
+            if(a.plugged==null && b.plugged==null && (a.mode!=mode || (mode!=0 && (volume<0 || a.volume<0 || b.volume<0 || kotlin.math.abs(a.volume-volume)>5 || kotlin.math.abs(b.volume-volume)>5))))continue
             priorDrop+=d;priorTime+=t
         }
         val prior=if(priorTime>=0.1 && priorDrop>=2)(priorDrop/priorTime).takeIf{it in 0.2..30.0} else null
