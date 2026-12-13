@@ -25,5 +25,12 @@ struct PowerIntent {
         let selected = normalized(name)
         return !selected.isEmpty && outputs.filter { normalized($0) == selected }.count == 1
     }
+    static func ueAudioRoute(_ outputs: [String]) -> String? {
+        let candidates = outputs.filter {
+            let name = $0.lowercased()
+            return name.contains("boom") || name.contains("ultimate ears")
+        }
+        return candidates.count == 1 ? candidates[0] : nil
+    }
     static func payload(on: Bool) -> Data { Data([0, 0, 0, 0, 0, 0, on ? 1 : 2]) }
 }

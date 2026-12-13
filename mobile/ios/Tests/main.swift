@@ -93,3 +93,9 @@ precondition(IPAUpdatePolicy.assetURL(version: "0.3.6", name: ipaName, url: IPAU
 precondition(IPAUpdatePolicy.assetURL(version: "0.3.6", name: ipaName, url: "https://evil.example/" + ipaName) == nil)
 precondition(!IPAUpdatePolicy.allowedHost(URL(string: "http://github.com/")))
 print("IPA update version, URL and checksum checks passed")
+
+precondition(PowerIntent.ueAudioRoute(["NTS UE BOOM"]) == "NTS UE BOOM")
+precondition(PowerIntent.ueAudioRoute(["AirPods"]) == nil)
+precondition(PowerIntent.ueAudioRoute(["BOOM 3", "NTS UE BOOM"]) == nil)
+precondition(!PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["NTS UE BOOM"]))
+print("Audio route and BLE identity separation checks passed")
