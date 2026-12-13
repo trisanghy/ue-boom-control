@@ -115,10 +115,10 @@ internal object BatteryAnalytics{
         if(designMah !in 100..50000 || percent !in 0..100)return null
         val from=now-300000L
         val ordered=samples.filter{it.at in (from-90000L)..now}.sortedBy{it.at}.distinctBy{it.at}
-        val latest=ordered.lastOrNull() ?: return null
+        val latest=ordered.lastOrNull{it.currentRaw!=null && it.plugged!=null} ?: return null
         if(now-latest.at>90000L || latest.plugged!=false || latest.currentRaw?.let{it in 1..10000}!=true)return null
         var weighted=0.0;var duration=0L
-        for((a,b) in ordered.zipWithNext()){
+        for((a,b) in ordered.filter{it.currentRaw!=null && it.plugged!=null}.zipWithNext()){
             val dt=b.at-a.at
             val x=a.currentRaw;val y=b.currentRaw
             // Only explicit unplugged observations. Do not bridge missing data,
@@ -141,6 +141,18 @@ internal object BatteryAnalytics{
         val hours=if(percent==0)0.0 else if(raw>0)(remaining/raw).takeIf{it.isFinite() && it in 0.0..240.0} else null
         return TrialDischarge(raw,duration,remaining,hours)
     }
+    // When the five-minute window is sparse or the speaker is charging,
+    // use a recent actual unplugged reading, not the charging current.
+    // This is explicitly provisional, not a five-minute average.
+    fun recentDischarge(samples:List<BatterySample>,capacity:Int,percent:Int,now:Long):TrialSnapshot?{
+        if(capacity !in 100..50000 || percent !in 0..100)return null
+        val last=samples.lastOrNull{it.at in (now-WEEK)..now && it.plugged==false && it.currentRaw?.let{v->v in 1..10000}==true} ?: return null
+        val raw=last.currentRaw!!.toDouble()
+        val remaining=capacity*percent/100.0
+        val hours=remaining/raw
+        if(hours !in 0.0..240.0)return null
+        return TrialSnapshot(raw,hours,remaining,last.at,percent,capacity)
+    }
     data class TrialSnapshot(val average:Double,val hours:Double,val remainingMah:Double,val at:Long,val percent:Int,val capacityMah:Int)
     fun trialSnapshot(trial:TrialDischarge?,at:Long,percent:Int,capacityMah:Int):TrialSnapshot?{
         val hours=trial?.hours ?: return null
@@ -152,6 +164,13 @@ internal object BatteryAnalytics{
         value?.takeIf{it.at in 1..now && it.capacityMah==capacityMah && it.percent in 0..100 &&
             it.average.isFinite() && it.average in 1.0..10000.0 && it.hours.isFinite() && it.hours in 0.0..240.0 &&
             it.remainingMah.isFinite() && it.remainingMah in 0.0..capacityMah.toDouble()}
+    // Single-cell reference scale, not a charger control limit.
+    fun voltageAxis(samples:List<Int>):Pair<Int,Int>{
+        val valid=samples.filter{it in 2000..5000}
+        val low=minOf(2500,valid.minOrNull() ?: 2500)
+        val high=maxOf(4250,((valid.maxOrNull() ?: 4250)+49)/50*50)
+        return low to high
+    }
     const val MAX_GAP=15*60000L
     // Visualization only: 0 = gap, 1 = observed close segment, 2 = short uncertain gap.
     // Never use this interpolation to estimate charge sessions or runtime.
