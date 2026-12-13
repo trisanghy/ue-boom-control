@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "date": "2026-12-13",
   "status": "research_inventory_not_runtime_allowlist",
   "scope": "60-entry reference index reviewed selectively; no claim of exhaustive source or hardware coverage. 166 legacy enum entries include UNKNOWN sentinel. CPP full mapping incomplete.",
@@ -27,7 +27,24 @@
     "whayn": "https://github.com/whayn/ueboom-ctl/blob/main/docs/write_up.md",
     "homebridge": "https://github.com/alessandroaime/homebridge-ueboom",
     "serialCapture": "https://reverseengineering.stackexchange.com/questions/20293/ue-megaboom-serial-protocol",
-    "ownLab": "https://github.com/trisanghy/ue-boom-control/tree/experiment/ue-boom-lab"
+    "ownLab": "https://github.com/trisanghy/ue-boom-control/tree/experiment/ue-boom-lab",
+    "rollApp": "https://github.com/smpanaro/ue-speaker-app",
+    "rollBLE": "https://github.com/smpanaro/ue-speaker-app/blob/master/UEControlKit/UELowEnergyBluetoothConnection.swift",
+    "rollEA": "https://github.com/smpanaro/ue-speaker-app/blob/master/UEControlKit/UEClassicBluetoothConnection.swift",
+    "rollCommands": "https://github.com/smpanaro/ue-speaker-app/blob/master/UEControlKit/UEClassicBluetoothCommands.swift",
+    "rollGist": "https://gist.github.com/mlalkaka/bc066e55d59e445a310fa37b9a6a661c",
+    "marcusGist": "https://gist.github.com/marcust/af93ff47899583f5a52f",
+    "appleEA": "https://developer.apple.com/documentation/externalaccessory",
+    "appleProtocolStrings": "https://developer.apple.com/documentation/ExternalAccessory/EAAccessory/protocolStrings",
+    "sigAssigned": "https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Assigned_Numbers/out/en/index-en.html",
+    "officialEverboom": "https://support.logi.com/hc/en-hk/articles/22067951753751-Getting-Started-UE-EVERBOOM",
+    "officialEpicboom": "https://support.logi.com/hc/en-au/articles/15737936632983-Getting-Started-UE-EPICBOOM",
+    "officialBoom4": "https://support.logi.com/hc/en-za/articles/17139008505879-Getting-Started-UE-MEGABOOM-4",
+    "officialHyperboomC": "https://support.logi.com/hc/it/articles/24438147824151-Getting-Started-UE-HYPERBOOM-Type-C",
+    "officialMiniroll": "https://support.logi.com/hc/vi/articles/25595548767255-PartyUp-for-MINIROLL",
+    "officialWonderboom": "https://support.logi.com/hc/en-150/articles/19529940506647-Is-there-an-app-I-can-download-for-my-WONDERBOOM",
+    "officialBlast": "https://support.logi.com/hc/en-us/articles/360023181934-Does-BLAST-and-MEGABLAST-work-with-other-Ultimate-Ears-speakers",
+    "blastApp": "https://play.google.com/store/apps/details?id=com.logitech.newjackcity"
   },
   "model_profiles": [
     {
@@ -182,8 +199,34 @@
       "protocol": "com.logitech.ue.uemegaboom",
       "evidence": "community MEGABOOM only",
       "source_ids": [
-        "ea"
-      ]
+        "ea",
+        "rollEA",
+        "appleEA",
+        "appleProtocolStrings"
+      ],
+      "profiles": [
+        {
+          "model": "MEGABOOM",
+          "protocol": "com.logitech.ue.uemegaboom",
+          "source_ids": [
+            "ea"
+          ],
+          "evidence": "community app source",
+          "auto_enable": false
+        },
+        {
+          "model": "ROLL",
+          "protocol": "com.logitech.ue.ueroll",
+          "source_ids": [
+            "rollApp",
+            "rollEA",
+            "rollCommands"
+          ],
+          "evidence": "community app reports power control; no new physical validation",
+          "auto_enable": false
+        }
+      ],
+      "policy": "Use only the exact supported protocol string reported by the user's connected accessory, and a permitted EASession. Public API does not provide arbitrary RFCOMM access. No assumed entitlement or manufacturer authorization."
     }
   },
   "ble": {
@@ -356,6 +399,18 @@
         "notes": "AUID + FF; default constant exists in app; authorization and support not validated",
         "evidence": "static only",
         "auto_enable": false
+      },
+      {
+        "id": "appearance",
+        "uuid": "2a01",
+        "access": "read candidate",
+        "notes": "Standard Appearance listed in ROLL iOS implementation; not a UE retail model or finish identifier.",
+        "evidence": "community source",
+        "source_ids": [
+          "rollBLE",
+          "sigAssigned"
+        ],
+        "auto_enable": false
       }
     ],
     "advertisement": {
@@ -400,7 +455,43 @@
       "linux": "Dual-mode devices can route generic BlueZ connect over BR/EDR while awake; explicit LE bearer required on tested MEGABOOM3. Linux-specific implementation not portable to Android/iOS.",
       "android_ios": "Do not assume access to real adapter MAC; use OS-supported identity and explicit verified pairing",
       "verification": "transport acknowledgement plus fresh speaker state; absence of advertisement alone is not proof of power off"
-    }
+    },
+    "service_status": "Unverified literal from previous inventory; NOT equivalent to FE61. Retained for historical compatibility only; never use as sole service filter or runtime capability.",
+    "service_candidates": [
+      {
+        "uuid": "0000fe61-0000-1000-8000-00805f9b34fb",
+        "role": "advertised UUID",
+        "evidence": "MEGABOOM3 community capture; SIG assigned Logitech",
+        "source_ids": [
+          "implementation",
+          "sigAssigned"
+        ],
+        "auto_enable": false
+      },
+      {
+        "uuid": "757ed3e4-1828-4a0c-8362-c229c3a6da72",
+        "role": "primary GATT service in ROLL iOS implementation",
+        "evidence": "community source code; not verified on all models",
+        "source_ids": [
+          "rollBLE"
+        ],
+        "auto_enable": false
+      },
+      {
+        "uuid": "000061fe-0000-1000-8000-00805f9b34fb",
+        "role": "historical candidate",
+        "evidence": "not independently verified; may be byte-order transcription error",
+        "source_ids": [
+          "own"
+        ],
+        "auto_enable": false
+      }
+    ],
+    "discovery_notes": [
+      "FE61 is assigned to Logitech; FE9F is assigned to Google and alone is not evidence of UE identity.",
+      "The 128-bit ROLL primary service is separate from advertisement markers. Scan and discover live services; never rely solely on device name or advertisement UUID.",
+      "Validate power characteristic properties and selected paired device identity."
+    ]
   },
   "legacy_catalog": {
     "source_apk_sha256": "018e9d6159311034327780480ee3798a7cdf31c5e7d174b6c496bf2254410e76",
@@ -1937,6 +2028,32 @@
         "android"
       ],
       "auto_enable": false
+    },
+    {
+      "id": "audio_source_address",
+      "query": "01AC",
+      "response": "01AD",
+      "set": null,
+      "evidence": "community ROLL source plus static Legacy enum; response payload six bytes on ROLL",
+      "source_ids": [
+        "rollCommands",
+        "rollEA",
+        "catalog"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "device_bluetooth_address",
+      "query": "01AE",
+      "response": "01AF",
+      "set": null,
+      "evidence": "community ROLL source plus static Legacy enum; response payload six bytes on ROLL",
+      "source_ids": [
+        "rollCommands",
+        "rollEA",
+        "catalog"
+      ],
+      "auto_enable": false
     }
   ],
   "parameters": {
@@ -2062,6 +2179,14 @@
         }
       },
       "notes": "Do not infer model or write permissions from color alone; unknown code uses neutral artwork."
+    },
+    "address_readback": {
+      "scope": "ROLL community implementation only; 9 byte total frame including 3 byte header; source address may represent selected source, not necessarily local adapter. Validate with selected paired device. Never publish raw addresses.",
+      "source_ids": [
+        "rollEA",
+        "rollCommands"
+      ],
+      "response_ack_note": "ROLL implementation ACKs expected responses with explicit uncertainty; newer Legacy implementation does not ACK expected responses and ACKs recognized notifications. Do not generalize."
     }
   },
   "policy": [
@@ -2162,14 +2287,6 @@
       "status": "community SPP stereo project; many inherited opcodes not reliable"
     },
     {
-      "model": "ROLL / ROLL 2",
-      "family": "unresolved",
-      "source_ids": [
-        "switch"
-      ],
-      "status": "community remote power unconfirmed"
-    },
-    {
       "model": "BOOM 4 / MEGABOOM 4 / EPICBOOM / EVERBOOM / HYPERBOOM / BOOM 3 CPP variant",
       "family": "cpp",
       "source_ids": [
@@ -2177,6 +2294,44 @@
         "officialModels"
       ],
       "status": "static model mapping, no complete CPP codec or hardware control evidence"
+    },
+    {
+      "model": "ROLL / ROLL 2",
+      "family": "legacy candidate",
+      "source_ids": [
+        "rollApp",
+        "rollGist",
+        "marcusGist",
+        "rollBLE",
+        "rollEA"
+      ],
+      "status": "community report of BLE wake and Classic/EA off; ROLL2 report in gist discussion. Not confirmed by this project; do not assume every revision."
+    },
+    {
+      "model": "MINIROLL",
+      "family": "separate Auracast grouping",
+      "source_ids": [
+        "officialMiniroll"
+      ],
+      "status": "official product behavior only, command map not recovered; no Legacy PartyUp assumption"
+    },
+    {
+      "model": "WONDERBOOM",
+      "family": "standard audio fallback",
+      "source_ids": [
+        "officialWonderboom",
+        "switch"
+      ],
+      "status": "official first-generation support says no app; not proof of no BLE on all variants"
+    },
+    {
+      "model": "BLAST / MEGABLAST",
+      "family": "separate Wi-Fi grouping",
+      "source_ids": [
+        "officialBlast",
+        "blastApp"
+      ],
+      "status": "separate official app com.logitech.newjackcity; private protocol not recovered"
     }
   ],
   "selection_policy": {
@@ -2217,5 +2372,111 @@
     ],
     "cpp_search_result": "No complete independently verified CPP feature/function table found in this round. No authorized APK bytes available in this session for direct decompilation.",
     "notes": "Selective deeper review, not audit of every one of 60 entries."
+  },
+  "official_feature_evidence": [
+    {
+      "models": [
+        "BOOM 4",
+        "MEGABOOM 4"
+      ],
+      "features": [
+        "remote_power",
+        "EQ",
+        "PartyUp",
+        "Magic Button",
+        "megaphone",
+        "standby"
+      ],
+      "source_ids": [
+        "officialBoom4"
+      ],
+      "protocol_verified": false
+    },
+    {
+      "models": [
+        "EVERBOOM"
+      ],
+      "features": [
+        "remote_power",
+        "EQ",
+        "PartyUp",
+        "Magic Button",
+        "megaphone",
+        "remote_activation",
+        "rename",
+        "outdoor_boost"
+      ],
+      "source_ids": [
+        "officialEverboom"
+      ],
+      "protocol_verified": false
+    },
+    {
+      "models": [
+        "EPICBOOM",
+        "HYPERBOOM"
+      ],
+      "features": [
+        "adaptive_EQ"
+      ],
+      "source_ids": [
+        "officialEpicboom"
+      ],
+      "protocol_verified": false
+    },
+    {
+      "models": [
+        "HYPERBOOM Type C"
+      ],
+      "features": [
+        "remote_power",
+        "EQ",
+        "PartyUp",
+        "Magic Button",
+        "megaphone"
+      ],
+      "source_ids": [
+        "officialHyperboomC"
+      ],
+      "protocol_verified": false
+    },
+    {
+      "models": [
+        "MINIROLL"
+      ],
+      "features": [
+        "Auracast-based MINIROLL-only grouping"
+      ],
+      "source_ids": [
+        "officialMiniroll"
+      ],
+      "protocol_verified": false
+    },
+    {
+      "models": [
+        "BLAST",
+        "MEGABLAST"
+      ],
+      "features": [
+        "separate Wi-Fi grouping",
+        "Alexa"
+      ],
+      "source_ids": [
+        "blastApp",
+        "officialBlast"
+      ],
+      "protocol_verified": false
+    }
+  ],
+  "review_round_3": {
+    "date": "2026-12-13",
+    "findings": [
+      "ROLL community BLE and iOS ExternalAccessory evidence recovered from independent sources",
+      "Corrected FE61 vs 61FE confusion; separate advertised UUID and GATT service",
+      "FE9F is Google-assigned, not a UE identity",
+      "MINIROLL Auracast, BLAST Wi-Fi and WONDERBOOM controls must be separated",
+      "Verified official product features without treating them as known wire commands"
+    ],
+    "cpp_status": "No complete public CPP mapping found. No APK directly decompiled; no new hardware tests."
   }
 }
