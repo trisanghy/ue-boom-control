@@ -96,7 +96,10 @@ internal object ApkUpdater{
                 while(entry!=null){
                     cancellation.check()
                     require(++count<=32){"Gói CI không hợp lệ"}
-                    val entryName=entry.name
+                    // GitHub/proxy ZIPs can include a common directory prefix. Never extract to entry paths.
+                    val parts=entry.name.split('/').filter{it.isNotEmpty()}
+                    require(!entry.name.startsWith("/") && !entry.name.contains('\\\\') && parts.none{it==".." || it=="."}){"Đường dẫn gói CI không hợp lệ"}
+                    val entryName=parts.lastOrNull().orEmpty()
                     if(!entry.isDirectory && entryName in listOf(name,"SHA256SUMS.txt")){
                         val limit=if(entryName==name)maxBytes else 65536L
                         var bytes=0L
@@ -173,7 +176,8 @@ internal object ApkUpdater{
         val artifactResult=runCatching{newestArtifact(installed.versionName ?: "0.0.0",cancellation)}
         cancellation.check()
         val artifact=artifactResult.getOrNull()?.first
-        if(artifact!=null && (apkUrl==null || ComfortPolicy.newer(artifact.version,bestVersion)))return downloadArtifact(context,installed,artifact,cancellation,progress)
+        // Prefer a verified published release over a CI artifact which may still be staging.
+        if(artifact!=null && apkUrl==null)return downloadArtifact(context,installed,artifact,cancellation,progress)
         val url=apkUrl ?: run{
             if(artifactResult.isFailure)throw IllegalStateException("Không kiểm tra được APK từ CI.",artifactResult.exceptionOrNull())
             if(!artifactResult.getOrThrow().second && releases.length()==0)error("Chưa có APK được công bố; không thể xác nhận đây là bản mới nhất.")
