@@ -2571,11 +2571,11 @@ private enum SpeakerHotspotLayout {
         let scale = min(canvas.width / image.width, canvas.height / image.height)
         let w = image.width * scale, h = image.height * scale
         let left = (canvas.width - w) / 2, top = (canvas.height - h) / 2
-        // The vertical minus is centered at ~43.5%, not 50% of the image.
+        // Calibrated against the ten approved solid-color PNGs.
         // Leave a small gap between the two targets to prevent accidental presses.
-        let width = w * (up ? 0.43 : 0.28)
-        let height = h * (up ? 0.195 : 0.185)
-        let center = top + h * (up ? 0.235 : 0.435)
+        let width = w * (up ? 0.46 : 0.24)
+        let height = h * (up ? 0.22 : 0.22)
+        let center = top + h * (up ? 0.25 : 0.49)
         return CGRect(x: left + (w - width) / 2, y: center - height / 2, width: width, height: height)
     }
 }
@@ -2629,7 +2629,7 @@ private struct VolumeHoldHotspot: View {
         ZStack {
             RoundedRectangle(cornerRadius: 5).fill(visible ? Color.black.opacity(0.65) : Color.white.opacity(0.001))
             if visible { Image(systemName: up ? "plus" : "minus").foregroundStyle(.white) }
-            RoundedRectangle(cornerRadius: 5).fill(accent.opacity(hold.pressed ? 0.28 : 0))
+            RoundedRectangle(cornerRadius: 5).fill(accent.opacity(hold.pressed && visible ? 0.28 : 0))
         }
         .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
@@ -2857,7 +2857,7 @@ private struct SpeakerFinish: Identifiable {
 private enum ApprovedSpeakerArt {
     static let ids = ["night","lagoon","ultraviolet","heather-gray","forest","sunset","azure-blue","berry-pink","cotton-white","graphite","unicorn","tropical","avocado","peach","lagoon-waves","love","graffiti","monochrome-art","geo-pacific","camo"]
     // Immutable asset revision. The app fetches only the chosen full PNG, never an archive.
-    static let revision = "bdb0d43bb5a13a55db7a6c001ce9b9c00b023b2d"
+    static let revision = "85f80c137a76e0c8905d42b4c67be167e795249c"
     private static let previews = NSCache<NSString, NSImage>()
     static func thumbnail(_ id: String) -> NSImage? {
         guard ids.contains(id) else { return nil }

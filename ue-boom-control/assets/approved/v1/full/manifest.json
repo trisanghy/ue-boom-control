@@ -23,7 +23,7 @@
     "camo"
   ],
   "referenceGrade": {
-    "revision": "bdb0d43bb5a13a55db7a6c001ce9b9c00b023b2d",
+    "revision": "85f80c137a76e0c8905d42b4c67be167e795249c",
     "solidIds": [
       "night",
       "lagoon",
@@ -47,16 +47,16 @@
       "berry-pink": "249a6514612f77a810136c3f888ed4e0dff335e945482181726e1677cccc912d",
       "cotton-white": "981fe4ef3a6c530945061dfbf90f546a1e8440eb165cbdd254b8dea98c6b2508",
       "graphite": "a0c7ee38561438286ea900233b05f7296aebae7c097966ccc3c83e376170de04",
-      "unicorn": "15be095035af9578bc5306bdb633f43d39f5fe9c74617d5455bd814bc388ca08",
-      "tropical": "b6da944ed4f0fea9a810136ac77a28fbcdb0561ed889f9bb3b0165eee474bab7",
-      "avocado": "9a5ab303864658da437721ce88f33aadcbd7225ef5395b54db042b6023b2b854",
-      "peach": "e1fbd4809b3a99af3960920629598d94c5e657964985427c97b13eeb43c05d1e",
-      "lagoon-waves": "025cb193c84050bf16a3d3330837f707bf18f2472596412a322ad39430e0ebd1",
-      "love": "b08a5736f87f0673bb9e64eef10e8e2c8c927b6271b0a28dc4f13e0dcaef4289",
-      "graffiti": "43b1a2bb456e616257dec759fc485b68cca66d430fb116a242b7b71e4f925e1e",
-      "monochrome-art": "8b8454f78244617910f63e29d0c38354b2bf74c26a8d2cf3d4d7af071f18f1a4",
-      "geo-pacific": "d896f4f4da6aa22eec599f3de2e9c9c13b45f4d7ee2456d43e0c2e3c3cb1f2cf",
-      "camo": "80ecc17b30b7725f42168ceb85a1598e2eceafbeb026c4f8431756452141abff"
+      "unicorn": "b8d1459e14a1a85d086f0b10d2b0fb0460f274fd0bad8f4e9a6a5ea8b082116f",
+      "tropical": "1f8792fdb7b827b612930e4a2ed1b95eb00d8807d21187e3ff77dcd000d89800",
+      "avocado": "5a93d09896c03e14032a0a2e6adf09ac69eb43ff66036f4e8969d5a6ebf01656",
+      "peach": "60d8f490642f58526887e76a810ed0a4559a88aa0e58f9677c35b34b170b73c5",
+      "lagoon-waves": "225f21f09963aa673774588539359a46f7ada9b2ae9cc376a771688e31e8e769",
+      "love": "6dbe6e2364aeb28fbfb45102916a4cef77e1df8e01cd9260776472fa7ec28e4b",
+      "graffiti": "26f0447565327d7300e63be179579428fe39738414be538172edc8b71b788cb9",
+      "monochrome-art": "681c137d12560059e6aaa9b8d8edf5dd75f5fe16579947c5e5d4f72d3e981ff6",
+      "geo-pacific": "1cdba0c9b3433b41982794740c6f67907b364a774146cef2fb25844d87652f4d",
+      "camo": "b9f1deed8ff7644ded282329c3e82ce92ea8412c038605156d3148be9186a5f0"
     },
     "approvedSourceSha256": {
       "azure-blue": "9948bb28847bb6f2f7de761469c9fc6ca6bff462b44d5b2796db221bd0ab90e5",
@@ -70,6 +70,47 @@
       "sunset": "533cf36e454316dd5ec44d685736a046653258dd38d437820dc9a434d852a4c0",
       "ultraviolet": "e9bb019cf21dabbae3b244fbcfe2f6749342fa699bacfef49da3eaa678c93ea2"
     },
-    "method": "exact approved files; background removal on five opaque images and aspect-preserving resize only"
+    "method": "exact approved files; background removal on five opaque images and aspect-preserving resize only",
+    "previousRevision": "bdb0d43bb5a13a55db7a6c001ce9b9c00b023b2d",
+    "buttonCalibration": {
+      "reference": "azure-blue",
+      "solidUnchanged": [
+        "night",
+        "lagoon",
+        "ultraviolet",
+        "heather-gray",
+        "forest",
+        "sunset",
+        "azure-blue",
+        "berry-pink",
+        "cotton-white",
+        "graphite"
+      ],
+      "patternEdited": [
+        "unicorn",
+        "tropical",
+        "avocado",
+        "peach",
+        "lagoon-waves",
+        "love",
+        "graffiti",
+        "monochrome-art",
+        "geo-pacific",
+        "camo"
+      ],
+      "hotspots": {
+        "plus": {
+          "centerY": 0.25,
+          "width": 0.46,
+          "height": 0.22
+        },
+        "minus": {
+          "centerY": 0.49,
+          "width": 0.24,
+          "height": 0.22
+        }
+      },
+      "method": "Actual approved rubber donor, original button color sample, narrow local repair; alpha, dimensions and all pixels outside edit mask preserved"
+    }
   }
 }
