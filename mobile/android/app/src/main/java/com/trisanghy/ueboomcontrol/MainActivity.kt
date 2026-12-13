@@ -1920,7 +1920,7 @@ class MainActivity : Activity() {
                 body.addBlock(label("Cam: điện áp loa báo. Nét đứt cam: tham chiếu 4,20 V (Li-ion 1 cell). Chưa hiệu chuẩn bằng đồng hồ đo.",10f,0xffb6c7ca.toInt()),4)
                 if(data.lastOrNull{it.voltageMv!=null}?.voltageMv?.let{it>4250}==true)
                     body.addBlock(label("Điện áp loa báo vượt 4,25 V · nếu đang sạc, rút sạc và kiểm tra bằng thiết bị đo phù hợp.",12f,0xffffa04d.toInt(),true),4)
-                body.addBlock(label("Nét liền: lịch sử, có nội suy giữa các mẫu đo. Nét đứt: dự báo. Cùng trục thời gian. "+if(forecast.provisional)"Ước tính sơ bộ từ ít mẫu." else "Không suy ra khi chưa có xu hướng đủ tin cậy.",10f,0xffb6c7ca.toInt()),4)
+                body.addBlock(label("Nét liền: lịch sử đã làm mượt và nội suy. Nét đứt: dự báo. Cùng trục thời gian. "+if(forecast.provisional)"Ước tính sơ bộ từ ít mẫu." else "Không suy ra khi chưa có xu hướng đủ tin cậy.",10f,0xffb6c7ca.toInt()),4)
                 val hero=card()
                 hero.addBlock(label(name,13f,accent,true),0)
                 hero.addBlock(label(percent?.let{"$it%"} ?: "—",38f,Color.WHITE,true),2)

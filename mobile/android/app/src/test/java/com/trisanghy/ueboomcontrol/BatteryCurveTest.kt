@@ -63,6 +63,29 @@ class BatteryCurveTest{
         }
         assertTrue(BatteryCurve.graph(data.take(1),voltage=true).isEmpty())
     }
+    @Test fun displaySuppressesSmallZigzagsButPreservesTrendAndEndpoints(){
+        val data=points(0 to 99,1 to 98,2 to 99,3 to 98,4 to 99,10 to 90,20 to 97)
+        val curves=BatteryCurve.displayGraph(data).map{it.curve}
+        assertTrue(curves.size<data.size-1)
+        assertEquals(99.0,curves.first().p0,1e-9)
+        assertEquals(97.0,curves.last().p1,1e-9)
+        assertTrue(curves.any{it.p1==90.0})
+        for((a,b) in curves.zipWithNext()){
+            assertEquals(a.end,b.start)
+            assertEquals(3*(a.p1-a.c2)/(a.end-a.start),3*(b.c1-b.p0)/(b.end-b.start),1e-12)
+        }
+        for(s in curves)for(i in 0..100)
+            assertTrue(s.value(i/100.0) in (minOf(s.p0,s.p1)-1e-9)..(maxOf(s.p0,s.p1)+1e-9))
+    }
+    @Test fun displayVoltagePreservesEndpointsAndRemovesMinorNoise(){
+        val data=points(0 to 97,1 to 97,2 to 97,3 to 97,4 to 97).mapIndexed{i,s->
+            s.copy(voltageMv=listOf(4122,4115,4120,4112,4114)[i])
+        }
+        val s=BatteryCurve.displayGraph(data,voltage=true).single().curve
+        assertEquals(4122.0,s.p0,1e-9)
+        assertEquals(4114.0,s.p1,1e-9)
+        assertTrue(BatteryCurve.displayGraph(data.take(1),voltage=true).isEmpty())
+    }
     @Test fun twoReadingsFormStraightLine(){
         val s=BatteryCurve.smooth(points(0 to 60,5 to 70)).single()
         assertEquals(65.0,s.value(0.5),1e-9)

@@ -20,8 +20,8 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
     private fun dp(n:Float)=n*resources.displayMetrics.density
     private val ordered=samples.filter{it.at in from..to && it.percent in 0..100}.sortedBy{it.at}.distinctBy{it.at}
     private val voltage=ordered.filter{it.voltageMv?.let{v->v in 2500..5000}==true}
-    private val percentCurves by lazy{BatteryCurve.graph(ordered)}
-    private val voltageCurves by lazy{BatteryCurve.graph(voltage,voltage=true)}
+    private val percentCurves by lazy{BatteryCurve.displayGraph(ordered)}
+    private val voltageCurves by lazy{BatteryCurve.displayGraph(voltage,voltage=true)}
     private var fullAxis:BatteryGraphAxis?=null
     private var downX=0f
     private var downY=0f
@@ -142,7 +142,7 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.CENTER;canvas.drawText("Chưa có mẫu pin trong khoảng này",(left+right)/2,(top+bottom)/2,paint);return
         }
         canvas.save();canvas.clipRect(left-dp(2f),top-dp(3f),right+dp(2f),bottom+dp(3f))
-        // Render one continuous solid history path through measured endpoints.
+        // Render one continuous solid history trend through retained measured anchors.
         // Interpolation is display-only; never add synthetic readings to analytics.
         fun drawSeries(segments:List<BatteryCurve.GraphSegment>,color:Int,stroke:Float,ordinate:(Double)->Float){
             val path=Path()
