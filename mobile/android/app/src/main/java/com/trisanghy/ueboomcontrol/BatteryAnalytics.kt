@@ -116,7 +116,7 @@ internal object BatteryAnalytics{
         val from=now-300000L
         val ordered=samples.filter{it.at in (from-90000L)..now}.sortedBy{it.at}.distinctBy{it.at}
         val latest=ordered.lastOrNull() ?: return null
-        if(now-latest.at>90000L || latest.plugged!=false || latest.currentRaw?.let{it in 0..10000}!=true)return null
+        if(now-latest.at>90000L || latest.plugged!=false || latest.currentRaw?.let{it in 1..10000}!=true)return null
         var weighted=0.0;var duration=0L
         for((a,b) in ordered.zipWithNext()){
             val dt=b.at-a.at
@@ -124,7 +124,7 @@ internal object BatteryAnalytics{
             // Only explicit unplugged observations. Do not bridge missing data,
             // charging, invalid values, or a change of operating mode.
             if(dt !in 1..90000L || a.plugged!=false || b.plugged!=false ||
-                x==null || y==null || x !in 0..10000 || y !in 0..10000 ||
+                x==null || y==null || x !in 1..10000 || y !in 1..10000 ||
                 a.mode<0 || a.mode!=b.mode || b.mode!=latest.mode)continue
             val begin=maxOf(a.at,from)
             val end=minOf(b.at,now)
@@ -141,6 +141,17 @@ internal object BatteryAnalytics{
         val hours=if(percent==0)0.0 else if(raw>0)(remaining/raw).takeIf{it.isFinite() && it in 0.0..240.0} else null
         return TrialDischarge(raw,duration,remaining,hours)
     }
+    data class TrialSnapshot(val average:Double,val hours:Double,val remainingMah:Double,val at:Long,val percent:Int,val capacityMah:Int)
+    fun trialSnapshot(trial:TrialDischarge?,at:Long,percent:Int,capacityMah:Int):TrialSnapshot?{
+        val hours=trial?.hours ?: return null
+        if(!trial.rawAverage.isFinite() || trial.rawAverage<=0 || !hours.isFinite() || hours !in 0.0..240.0 ||
+            !trial.remainingMah.isFinite() || at<=0 || percent !in 0..100 || capacityMah !in 100..50000)return null
+        return TrialSnapshot(trial.rawAverage,hours,trial.remainingMah,at,percent,capacityMah)
+    }
+    fun validTrialSnapshot(value:TrialSnapshot?,now:Long,capacityMah:Int):TrialSnapshot?=
+        value?.takeIf{it.at in 1..now && it.capacityMah==capacityMah && it.percent in 0..100 &&
+            it.average.isFinite() && it.average in 1.0..10000.0 && it.hours.isFinite() && it.hours in 0.0..240.0 &&
+            it.remainingMah.isFinite() && it.remainingMah in 0.0..capacityMah.toDouble()}
     const val MAX_GAP=15*60000L
     // Visualization only: 0 = gap, 1 = observed close segment, 2 = short uncertain gap.
     // Never use this interpolation to estimate charge sessions or runtime.
