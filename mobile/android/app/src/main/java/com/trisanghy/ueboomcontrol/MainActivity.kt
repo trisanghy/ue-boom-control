@@ -581,7 +581,7 @@ class MainActivity : Activity() {
                     }
                 }
                 batteryWorker.execute{
-                    val saved=runCatching{LabBatteryLog.append(labProbeFile(run.address),line)}.isSuccess
+                    val saved=runCatching{LabBatteryLog.append(labProbeFile(run.address),line,labUploadEnabled(run.address) || labUploadPending(run.address).exists())}.isSuccess
                     main.post{
                         if(!destroyed && classic?.address==run.address){
                             if(!saved)labProbeStatus+=" · lỗi lưu nhật ký"
@@ -596,6 +596,117 @@ class MainActivity : Activity() {
             null
         }
         return true
+    }
+    private val labUploadWorker=Executors.newSingleThreadExecutor()
+    private var labUploadBusy=false
+    private var labUploadDue=0L
+    private var labUploadAddress:String?=null
+    private var labUploadMessage=""
+    private fun labUploadEnabled(address:String)=prefs.getBoolean("lab.upload.enabled."+address,false)
+    private fun labUploadPending(address:String)=java.io.File(filesDir,labLogFile(address).name.removeSuffix(".tsv")+"-pending")
+    private fun labUploadConfig()=LabLogUpload.config(prefs.getString("lab.upload.url","").orEmpty(),prefs.getString("lab.upload.token","").orEmpty())
+    private fun labUploadHeader(address:String):String{
+        val model=labCachedCode(address)?.let{LabIdentity.lookup(it)?.model} ?: "unknown"
+        val firmware=labCachedInfo(address,"firmware") ?: "unknown"
+        val hw=labCachedInfo(address,"hardwareRevision") ?: labCachedInfo(address,"hardware") ?: "unknown"
+        val code=labCachedCode(address)?.toString(16) ?: "unknown"
+        return "model="+model+" firmware="+firmware+" hardware="+hw+" color=0x"+code+
+            " app="+packageManager.getPackageInfo(packageName,0).versionName+" bas="+(labCachedInfo(address,"basCapabilities") ?: "unknown")
+    }
+    private fun labUploadPoll(manual:Boolean=false){
+        val address=classic?.address ?: return
+        if(destroyed || !foreground || labUploadBusy || (!manual && !labUploadEnabled(address)))return
+        val config=labUploadConfig() ?: run{
+            if(manual)labUploadSetup(address)
+            return
+        }
+        val now=SystemClock.elapsedRealtime()
+        if(labUploadAddress!=address){labUploadAddress=address;labUploadDue=0;labUploadMessage=""}
+        if(!manual && now<labUploadDue)return
+        labUploadBusy=true;labUploadDue=now+60000
+        val header=labUploadHeader(address)
+        val samples=labLogFile(address);val probes=labProbeFile(address);val pending=labUploadPending(address)
+        batteryWorker.execute{
+            val prepared=runCatching{LabLogUpload.prepare(pending,LabBatteryLog.read(samples),LabBatteryLog.read(probes),header,manual)}
+            main.post{
+                if(destroyed)return@post
+                val batch=prepared.getOrNull()
+                if(batch==null || classic?.address!=address || !foreground || (!manual && !labUploadEnabled(address)) || labUploadConfig()!=config){
+                    labUploadBusy=false
+                    if(prepared.isFailure)labUploadMessage="Không chuẩn bị được nhật ký; giữ nguyên dữ liệu"
+                    else if(manual && batch==null)labUploadMessage="Chưa có mẫu để gửi"
+                    if(batteryDialog?.isShowing==true && manual)refreshBatteryDashboard()
+                    return@post
+                }
+                labUploadMessage="Đang gửi "+batch.samples.size+" mẫu…"
+                if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
+                labUploadWorker.execute{
+                    val ack=runCatching{LabLogUpload.send(config,batch)}.getOrDefault(false)
+                    main.post{
+                        if(destroyed)return@post // durable pending retained; retry is idempotent
+                        if(!ack){
+                            labUploadBusy=false;labUploadMessage="Chưa nhận xác nhận; giữ log và tự thử lại"
+                            if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
+                            return@post
+                        }
+                        // A valid receipt only confirms storage at the relay, not ChatGPT analysis.
+                        batteryWorker.execute{
+                            val saved=runCatching{LabLogUpload.acknowledge(pending,samples,probes,batch);LabBatteryLog.read(samples).size}
+                            main.post{
+                                if(destroyed)return@post
+                                labUploadBusy=false
+                                if(saved.isSuccess){
+                                    if(classic?.address==address){labLogCount=saved.getOrThrow();labLogStatus="Còn "+labLogCount+" mẫu chờ"}
+                                    labUploadMessage="Máy chủ đã nhận "+batch.samples.size+" mẫu · đã xóa phần gửi thành công"
+                                    prefs.edit().putLong("lab.upload.last."+address,System.currentTimeMillis()).apply()
+                                    labUploadDue=0
+                                }else labUploadMessage="Máy chủ đã nhận; chưa dọn được log, sẽ thử lại"
+                                if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    private fun labUploadSetup(address:String){
+        if(classic?.address!=address || labUploadBusy)return
+        val form=column()
+        val endpoint=EditText(this).apply{setSingleLine(true);hint="https://…/v1/batches";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI;setText(prefs.getString("lab.upload.url",""))}
+        val token=EditText(this).apply{setSingleLine(true);hint="Mã kết nối riêng";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD;setText(prefs.getString("lab.upload.token",""))}
+        form.addBlock(endpoint,0);form.addBlock(token,8)
+        val dialog=AlertDialog.Builder(this).setTitle("Kết nối nơi nhận log")
+            .setMessage("Chỉ gửi dữ liệu pin tới máy chủ HTTPS bạn cấu hình. Máy chủ xác nhận lưu thành công mới xóa log đã gửi. Không gửi tên, serial, MAC hay tên bài hát.")
+            .setView(form).setNegativeButton("Hủy",null).setPositiveButton("Lưu và bật",null).create()
+        showThemedDialog(dialog)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            val config=LabLogUpload.config(endpoint.text.toString(),token.text.toString().trim())
+            if(config==null){token.error="Cần địa chỉ HTTPS và mã kết nối hợp lệ";return@setOnClickListener}
+            if(classic?.address==address && !labUploadBusy){
+                prefs.edit().putString("lab.upload.url",config.endpoint).putString("lab.upload.token",config.token)
+                    .putBoolean("lab.upload.enabled."+address,true).putBoolean("lab.batteryLog."+address,true).apply()
+                labUploadDue=0;labLogDue=0;dialog.dismiss();refreshBatteryDashboard()
+            }
+        }
+    }
+    private fun labUploadControls(tile:LinearLayout,address:String){
+        val enabled=labUploadEnabled(address)
+        tile.addBlock(label("Tự gửi log · mỗi 10 mẫu",13f,Color.WHITE,true),10)
+        tile.addBlock(label(if(enabled)"Đang bật · chỉ xóa sau xác nhận lưu thành công" else "Đang tắt · dữ liệu giữ trên điện thoại",11f,0xffb6c7ca.toInt()),4)
+        if(labUploadAddress==address && labUploadMessage.isNotBlank())tile.addBlock(label(labUploadMessage,11f,accent),4)
+        val at=prefs.getLong("lab.upload.last."+address,0)
+        if(at>0)tile.addBlock(label("Lần gửi thành công: "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(at)),10f,0xffb6c7ca.toInt()),4)
+        val toggle=button(if(enabled)"Tắt tự gửi" else "Bật tự gửi"){
+            if(enabled){prefs.edit().putBoolean("lab.upload.enabled."+address,false).apply();refreshBatteryDashboard()}
+            else if(labUploadConfig()==null)labUploadSetup(address)
+            else{prefs.edit().putBoolean("lab.upload.enabled."+address,true).putBoolean("lab.batteryLog."+address,true).apply();labUploadDue=0;labLogDue=0;refreshBatteryDashboard();labUploadPoll()}
+        }
+        tile.addBlock(toggle,6)
+        val setup=button("Cài đặt nơi nhận log"){labUploadSetup(address)}
+        setup.isEnabled=!labUploadBusy;tile.addBlock(setup,6)
+        val send=button("Gửi ngay"){labUploadPoll(true)}
+        send.isEnabled=!labUploadBusy;tile.addBlock(send,6)
+        tile.addBlock(label("Nếu mất mạng, giữ log để gửi lại. Khi đầy 720 mẫu, ngừng thêm mẫu thay vì ghi đè dữ liệu chờ gửi.",10f,0xffb6c7ca.toInt()),4)
     }
     private var labLogDue=0L
     private var labLogAddress:String?=null
@@ -648,11 +759,11 @@ class MainActivity : Activity() {
                 soc?.takeIf{socBytes?.size==10}?.let{editor.putString("lab.info.socRaw."+address,it).putLong("lab.infoAt.socRaw."+address,wall+(socAt ?: 0L))}
                 editor.apply()
                 batteryWorker.execute{
-                    val count=runCatching{LabBatteryLog.append(labLogFile(address),row)}.getOrNull()
+                    val count=runCatching{LabBatteryLog.append(labLogFile(address),row,labUploadEnabled(address) || labUploadPending(address).exists())}.getOrNull()
                     main.post{
                         if(!destroyed && classic?.address==address){
-                            if(count!=null)labLogCount=count
-                            labLogStatus=if(count==null)"Không lưu được mẫu" else "Đã lưu "+count+" mẫu · "+if(failure=="ok")"lần đọc thành công" else "lần đọc chưa đủ dữ liệu"
+                            if(count!=null){labLogCount=count;if(labUploadEnabled(address) && count>=10 && !labUploadBusy)labUploadDue=0}
+                            labLogStatus=if(count==null)"Không lưu mẫu: hàng đợi đầy hoặc lỗi lưu" else "Đã lưu "+count+" mẫu · "+if(failure=="ok")"lần đọc thành công" else "lần đọc chưa đủ dữ liệu"
                             if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
                         }
                     }
@@ -731,6 +842,7 @@ class MainActivity : Activity() {
         if(labProbeStatusAddress==address && labProbeStatus.isNotBlank())tile.addBlock(label(labProbeStatus,11f,accent),4)
         tile.addBlock(label("10 phép thử đọc pin. Không đổi âm lượng, nhạc hay nguồn. Có thể thử lại khi cắm/rút sạc.",10f,0xffb6c7ca.toInt()),4)
         tile.addBlock(button("Sao chép nhật ký và kết quả kiểm tra"){labLogCopy(address)},6)
+        labUploadControls(tile,address)
         val annotation=prefs.getString("lab.batteryPlug."+address,"unknown")
         tile.addBlock(button("Đánh dấu sạc: "+when(annotation){"plugged"->"Đã cắm";"unplugged"->"Đã rút";else->"Chưa đánh dấu"}){
             showChoices("Trạng thái dây sạc","Tùy chọn để đối chiếu với dữ liệu tự đọc; không điều khiển sạc.",listOf(
@@ -744,11 +856,11 @@ class MainActivity : Activity() {
                 .setMessage("Không xóa lịch sử pin thông thường.").setNegativeButton("Hủy",null)
                 .setPositiveButton("Xóa"){_,_->
                     if(classic?.address==address){
-                        prefs.edit().putBoolean("lab.batteryLog."+address,false).apply()
+                        prefs.edit().putBoolean("lab.batteryLog."+address,false).putBoolean("lab.upload.enabled."+address,false).apply()
                         if(labProbeRun!=null)labProbeStop()
-                        if(labLogRunning || labProbeInFlight){Toast.makeText(this,"Đang ghi mẫu, hãy xóa lại sau khi hoàn tất.",Toast.LENGTH_SHORT).show();refreshBatteryDashboard()}
+                        if(labLogRunning || labProbeInFlight || labUploadBusy){Toast.makeText(this,"Đang ghi hoặc gửi mẫu; hãy xóa lại sau khi hoàn tất.",Toast.LENGTH_SHORT).show();refreshBatteryDashboard()}
                         else batteryWorker.execute{
-                            val ok=runCatching{listOf(labLogFile(address),labProbeFile(address)).map{!it.exists() || it.delete()}.all{it}}.getOrDefault(false)
+                            val ok=runCatching{listOf(labLogFile(address),labProbeFile(address),labUploadPending(address)).map{!it.exists() || it.delete()}.all{it}}.getOrDefault(false)
                             main.post{if(!destroyed && classic?.address==address){if(ok){labLogCount=0;labLogStatus="Đã xóa nhật ký"}else labLogStatus="Không xóa được nhật ký";refreshBatteryDashboard()}}
                         }
                     }
@@ -1858,6 +1970,7 @@ class MainActivity : Activity() {
             val ready=classic!=null && powerReady() && !busy && !gattBusy && !liveVolume && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence())
             pollSchedules();labMaybePrompt();if(!volumeVerified && !draggingVolume && desiredVolume.get()<0)sync();if(!labDrainQueue() && labQueuedAction==null && !autoBattery())autoVolumeRecovery()
             if(!labProbePoll()){labLogPoll();magicPoll()}
+            labUploadPoll()
             val idleMinutes=prefs.getInt("idleMinutes",0)
             val state=mediaSnapshot.state?.state
             val playing=state==PlaybackState.STATE_PLAYING
@@ -3587,7 +3700,7 @@ class MainActivity : Activity() {
         labProbeStop()
         stopMagic()
         updateCancellation?.cancel()
-        destroyed=true;ScheduleService.uiForeground=false;ScheduleService.uiBusy=busy || gattBusy || liveVolume;Handler(Looper.getMainLooper()).postDelayed({if(!ScheduleService.uiForeground)ScheduleService.uiBusy=false},1500);stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);runCatching{audio.unregisterAudioDeviceCallback(routeCallback)};artworkWorker.shutdownNow();mediaWorker.shutdownNow();mediaCommands.shutdownNow();maintenanceWorker.shutdownNow();batteryWorker.execute{batteryHistory.close()};batteryWorker.shutdown();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
+        destroyed=true;ScheduleService.uiForeground=false;ScheduleService.uiBusy=busy || gattBusy || liveVolume;Handler(Looper.getMainLooper()).postDelayed({if(!ScheduleService.uiForeground)ScheduleService.uiBusy=false},1500);stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);runCatching{audio.unregisterAudioDeviceCallback(routeCallback)};artworkWorker.shutdownNow();mediaWorker.shutdownNow();mediaCommands.shutdownNow();maintenanceWorker.shutdownNow();labUploadWorker.shutdownNow();batteryWorker.execute{batteryHistory.close()};batteryWorker.shutdown();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
     }
     private fun appearance(){
         val scroll=ScrollView(this)
