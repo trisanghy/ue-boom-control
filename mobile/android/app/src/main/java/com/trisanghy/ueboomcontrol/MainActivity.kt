@@ -4229,7 +4229,7 @@ class MainActivity : Activity() {
         }
     }
     private enum class BleTask { VERIFY, BATTERY, WAKE, OFF, IDENTITY }
-    private data class BleCandidate(val device:BluetoothDevice,val name:String,val hints:String,val rssi:Int?,val strong:Boolean,val connectable:Boolean)
+    private data class BleCandidate(val device:BluetoothDevice,val name:String,val hints:String,val rssi:Int?,val strong:Boolean,val connectable:Boolean,val beacon:LabPassiveBeacon.Observation?=null,val observedAt:Long=0L)
     private var bleTask=BleTask.VERIFY
     private var bleGeneration=0
     private var gattDeadlineToken=0
@@ -4267,7 +4267,7 @@ class MainActivity : Activity() {
         box.addBlock(scanStatus,0);box.addBlock(toggle,4)
         box.addView(listView,LinearLayout.LayoutParams(-1,dp(340)))
         val dialog=AlertDialog.Builder(this).setTitle("Tìm loa BLE").setView(box).setNegativeButton("Đóng",null).create()
-        fun isLikely(c:BleCandidate)=c.strong || c.name.contains("boom",true) || c.name.contains("ultimate ears",true) || c.hints.contains("Logitech") || c.hints.contains("61FE") || c.hints.contains("FE9F")
+        fun isLikely(c:BleCandidate)=c.strong || c.name.contains("boom",true) || c.name.contains("ultimate ears",true) || c.name.contains("roll",true) || c.hints.contains("61FE") || c.hints.contains("FE61") || c.hints.contains("MAC gợi ý")
         val items=object:BaseAdapter(){
             override fun getCount()=rows.size
             override fun getItem(position:Int)=rows[position]
@@ -4277,7 +4277,9 @@ class MainActivity : Activity() {
             override fun getView(position:Int,convertView:View?,parent:ViewGroup):View{
                 val hit=getItem(position)
                 val heading=hit.name.trim().ifEmpty{if(hit.strong)selected.name ?: "Loa đã lưu" else "Thiết bị không tên"}
-                val subtitle=listOfNotNull(if(hit.strong)"Khớp loa" else null,if(hit.hints.contains("Đã lưu"))"Đã lưu" else null,hit.device.address.takeLast(5),hit.rssi?.let{"$it dBm"},if(!hit.connectable)"Không kết nối" else null).joinToString(" · ")
+                val observation=hit.beacon?.takeIf{LabPassiveBeacon.fresh(hit.observedAt,SystemClock.elapsedRealtime())}
+                val passive=observation?.let{v->listOfNotNull(v.battery?.let{"Pin $it%"},if(v.awake)"Đang bật" else "Standby",if(v.audioConnected)"Có kết nối âm thanh" else null).joinToString(" · ")+" (gói BLE lúc quét)"}
+                val subtitle=listOfNotNull(if(hit.strong)"Khớp loa" else null,if(hit.hints.contains("Đã lưu"))"Đã lưu" else null,hit.device.address.takeLast(5),hit.rssi?.let{"$it dBm"},if(!hit.connectable)"Không kết nối" else null,passive).joinToString(" · ")
                 return choiceRow(Choice(heading,subtitle,hit.strong,hit.connectable){}).apply{
                     setOnTouchListener(null);setOnClickListener(null);isClickable=false;isFocusable=false;tag=hit.device.address
                 }
@@ -4305,7 +4307,7 @@ class MainActivity : Activity() {
         val refreshTask=Runnable{if(scanDialog===dialog){lastRefresh=SystemClock.elapsedRealtime();refreshRows()}}
         fun add(c:BleCandidate){
             val old=found[c.device.address]
-            found[c.device.address]=if(old==null)c else c.copy(name=c.name.trim().ifEmpty{old.name},hints=(old.hints.split("/")+c.hints.split("/")).filter{it.isNotEmpty()}.distinct().joinToString("/"),strong=c.strong || old.strong,rssi=c.rssi ?: old.rssi)
+            found[c.device.address]=if(old==null)c else c.copy(name=c.name.trim().ifEmpty{old.name},hints=(old.hints.split("/")+c.hints.split("/")).filter{it.isNotEmpty()}.distinct().joinToString("/"),strong=c.strong || old.strong,rssi=c.rssi ?: old.rssi,beacon=c.beacon ?: old.beacon,observedAt=if(c.beacon!=null)c.observedAt else old.observedAt)
             val now=SystemClock.elapsedRealtime()
             if(now-lastRefresh>=700){main.removeCallbacks(refreshTask);lastRefresh=now;refreshRows()}else if(scanDialog===dialog){main.removeCallbacks(refreshTask);main.postDelayed(refreshTask,700-(now-lastRefresh))}
         }
@@ -4330,10 +4332,14 @@ class MainActivity : Activity() {
                 val blobs=rec?.serviceData.orEmpty().values.toList()+listOfNotNull(mfr)
                 val macMatch=mac!=null && blobs.any{blob->blob.asList().windowed(6).any{it==mac || it==mac.reversed()}}
                 val nameMatch=n.isNotBlank() && n.equals(selected?.name,true)
-                val strong=d.address==selected.address || macMatch || d.address==linkedBle()?.address
-                val hints=listOfNotNull(if(mfr!=null)"Logitech 00E0" else null,if("000061fe" in uuids)"61FE" else null,if("0000fe9f" in uuids)"FE9F" else null,if("0000180f" in uuids)"Pin" else null,if(macMatch)"MAC khớp" else null,if(nameMatch)"Tên khớp" else null).joinToString("/")
+                val selectedModel=labCachedCode(selected.address)?.let{LabIdentity.lookup(it)?.model}
+                val beacon=LabPassiveBeacon.decode(rec?.getManufacturerSpecificData(0x0003),"0000fe61" in uuids,selected.address,selectedModel)
+                // A MAC at an arbitrary offset can be the audio host, not the speaker.
+                // Only exact address, saved verified BLE, or the scoped decoded layout is strong.
+                val strong=d.address==selected.address || beacon!=null || d.address==linkedBle()?.address
+                val hints=listOfNotNull(if(mfr!=null)"MFR 00E0" else null,if("000061fe" in uuids)"61FE" else null,if("0000fe61" in uuids)"FE61" else null,if("0000180f" in uuids)"Pin" else null,if(macMatch)"MAC gợi ý" else null,if(nameMatch)"Tên khớp" else null).joinToString("/")
                 if(!found.containsKey(d.address))bleTrace("Scan ${d.address.takeLast(5)} $n $hints RSSI=${result.rssi} connectable=${result.isConnectable}")
-                add(BleCandidate(d,n,hints,result.rssi,strong,result.isConnectable))
+                add(BleCandidate(d,n,hints,result.rssi,strong,result.isConnectable,beacon,SystemClock.elapsedRealtime()))
             }}
             override fun onScanFailed(code:Int){main.post{if(scanCallback===this){stopScan();scanningNow=false;refreshRows();scanStatus.text="Quét thất bại ($code)";bleTrace("Scan error $code")}}}
         }
