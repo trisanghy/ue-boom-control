@@ -8,9 +8,11 @@
 
 ## Tải và cài đặt
 
+**Stable:** macOS 0.4.49 và Android 0.4.55 đã phát hành chính thức trên GitHub Releases; mã nguồn hai bản nằm trên `main`. iOS vẫn là preview. [CI xác minh stable](https://github.com/trisanghy/ue-boom-control/actions/runs/49104614933).
+
 | Nền tảng | Bản đã xác minh tại lần cập nhật tài liệu | Cách cài |
 |---|---|---|
-| macOS Apple Silicon | 0.4.49 | [DMG](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) |
+| macOS Apple Silicon | 0.4.49 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.49/UE-Boom-Control-arm64.dmg) |
 | Android 8+ | 0.4.55 | [APK](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.55) · [Các phiên bản mới](https://github.com/trisanghy/ue-boom-control/releases) |
 | iOS 16+ | 0.3.12 | [IPA chưa ký](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.12) |
 
@@ -162,8 +164,8 @@ Mac: mở Lịch tự động, chọn hành động nguồn/âm lượng/media, 
 
 ## Mã nguồn, build và kỹ thuật
 - [macOS – SwiftUI](https://github.com/trisanghy/ue-boom-control/tree/main/ue-boom-control)
-- [Android – Kotlin](https://github.com/trisanghy/ue-boom-control/tree/experiment/mobile-ios-android/mobile/android) · [iOS – SwiftUI/CoreBluetooth](https://github.com/trisanghy/ue-boom-control/tree/experiment/mobile-ios-android/mobile/ios)
-- [Hướng dẫn build mobile và kiểm thử](https://github.com/trisanghy/ue-boom-control/tree/experiment/mobile-ios-android/mobile/README.md)
+- [Android – Kotlin](https://github.com/trisanghy/ue-boom-control/tree/main/mobile/android) · [iOS – SwiftUI/CoreBluetooth](https://github.com/trisanghy/ue-boom-control/tree/experiment/mobile-ios-android/mobile/ios)
+- [Hướng dẫn build mobile và kiểm thử](https://github.com/trisanghy/ue-boom-control/blob/main/mobile/README.md)
 - [Giao thức Bluetooth chi tiết (VI)](https://github.com/trisanghy/ue-boom-control/blob/main/ue-boom-control/docs/PROTOCOL.vi.md) · [EN](https://github.com/trisanghy/ue-boom-control/blob/main/ue-boom-control/docs/PROTOCOL.en.md)
 - [CI và bản build](https://github.com/trisanghy/ue-boom-control/actions) · [Báo lỗi](https://github.com/trisanghy/ue-boom-control/issues)
 

@@ -8,9 +8,11 @@ Native speaker control for macOS, Android and iOS, focused on Ultimate Ears BOOM
 
 ## Install
 
+**Stable:** macOS 0.4.49 and Android 0.4.55 are published as stable releases, with source on `main`. iOS remains a preview. [Stable verification](https://github.com/trisanghy/ue-boom-control/actions/runs/49104614933).
+
 | Platform | Verified release at documentation update | Download |
 |---|---|---|
-| macOS 13+, Apple Silicon | 0.4.49 | [DMG](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) |
+| macOS 13+, Apple Silicon | 0.4.49 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.49/UE-Boom-Control-arm64.dmg) |
 | Android 8+ | 0.4.55 | [APK release](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.55) |
 | iOS 16+ | 0.3.12 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.12) |
 
@@ -85,6 +87,6 @@ CI captures running app UI, not AI-generated mockups. The Mac uses labeled sampl
 ## Troubleshooting and engineering
 Check pairing, permissions and the selected audio route before using control commands. Remote power may require Bluetooth Standby and verified host identity. Never infer power from an ACK or disconnect alone. Missing battery estimates require valid observations, not invented values. If an APK update fails, use the verified release and matching signature; do not uninstall unless necessary. Unsigned IPA requires signing.
 
-[Complete Vietnamese instructions](README.md) · [Mobile build and testing](https://github.com/trisanghy/ue-boom-control/tree/experiment/mobile-ios-android/mobile/README.md) · [Protocol EN](https://github.com/trisanghy/ue-boom-control/blob/main/ue-boom-control/docs/PROTOCOL.en.md) · [Protocol VI](https://github.com/trisanghy/ue-boom-control/blob/main/ue-boom-control/docs/PROTOCOL.vi.md) · [Issues](https://github.com/trisanghy/ue-boom-control/issues).
+[Complete Vietnamese instructions](README.md) · [Mobile build and testing](https://github.com/trisanghy/ue-boom-control/blob/main/mobile/README.md) · [Protocol EN](https://github.com/trisanghy/ue-boom-control/blob/main/ue-boom-control/docs/PROTOCOL.en.md) · [Protocol VI](https://github.com/trisanghy/ue-boom-control/blob/main/ue-boom-control/docs/PROTOCOL.vi.md) · [Issues](https://github.com/trisanghy/ue-boom-control/issues).
 
 No account required. Local speaker settings, schedules and battery history; GitHub downloads for artwork and updates. This is not an official Logitech app. No claim of support for all UE models, EQ, firmware updates, PartyUp or charger control.
