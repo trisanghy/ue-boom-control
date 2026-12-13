@@ -17,6 +17,6 @@ class LabBatteryLogTest {
     }
     @Test fun rowSanitizesFields(){
         assertEquals("1\t-\ta b c",LabBatteryLog.row(listOf(1,null,"a\tb\nc")))
-        assertEquals(25,LabBatteryLog.HEADER.split('\t').size)
+        assertEquals(28,LabBatteryLog.HEADER.split('\t').size)
     }
 }

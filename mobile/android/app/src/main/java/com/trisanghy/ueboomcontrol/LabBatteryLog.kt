@@ -12,7 +12,7 @@ internal object LabBatteryLog {
         require(address.matches(Regex("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")))
         return File(directory,"battery-research-"+address.replace(":","").uppercase(Locale.US)+".tsv")
     }
-    const val HEADER="epoch_ms\telapsed_ms\tread_duration_ms\tvolume31_start\tvolume31_end\tvolume_verified\tmedia_mode_start\tmedia_mode_end\tphone_music_active\tselected_audio_route\tble_percent_cached\tble_age_ms\tplug_annotation\tcharging_response_ms\tsoc_response_ms\tbattery_raw\tsoc_raw\tvoltage_raw\ttemperature_raw\tload_raw\tflags_hex\ttime_raw\tvendor_time_raw\tcounter_raw\tsoc_matches\tstatus"
+    const val HEADER="epoch_ms\telapsed_ms\tread_duration_ms\tvolume31_start\tvolume31_end\tvolume_verified\tmedia_mode_start\tmedia_mode_end\tphone_music_active\tselected_audio_route\tble_percent_cached\tble_age_ms\tplug_annotation\tcharging_response_ms\tsoc_response_ms\tbattery_raw\tsoc_raw\tsoc_charging\tsoc_variables_first_byte\tvoltage_raw\ttemperature_raw\tload_raw\tflags_hex\ttime_raw\tvendor_time_raw\tcounter_raw\tsoc_matches\tstatus"
     fun row(fields:List<Any?>)=fields.joinToString("\t"){it?.toString()?.replace('\t',' ')?.replace('\r',' ')?.replace('\n',' ') ?: "-"}
     fun append(file:File,line:String):Int {
         require(line.length<=2048 && !line.contains('\n') && !line.contains('\r'))

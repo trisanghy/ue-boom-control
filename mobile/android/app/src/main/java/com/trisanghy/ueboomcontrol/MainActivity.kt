@@ -546,11 +546,11 @@ class MainActivity : Activity() {
                 val sample=charging?.let{LabDiagnostics.unhex(it)}?.let{LabDiagnostics.charging(it)}
                 val socBytes=soc?.let{LabDiagnostics.unhex(it)}
                 val same=if(sample!=null && socBytes?.size==10) (socBytes[0].toInt() and 255)==sample.chargeRaw else null
-                val row=LabBatteryLog.row(listOf(wall,now,SystemClock.elapsedRealtime()-now,startVolume,knownVolume(),verified,mode,batteryMode(),music,route,cached,age,annotation,chargingAt,socAt,charging,soc,sample?.voltageRaw,sample?.temperatureRaw,sample?.currentRaw,sample?.flags?.toString(16),sample?.timeRaw,sample?.vendorTimeRaw,sample?.counterRaw,same,failure))
+                val row=LabBatteryLog.row(listOf(wall,now,SystemClock.elapsedRealtime()-now,startVolume,knownVolume(),verified,mode,batteryMode(),music,route,cached,age,annotation,chargingAt,socAt,charging,soc,sample?.chargeRaw,socBytes?.firstOrNull()?.toInt()?.and(255),sample?.voltageRaw,sample?.temperatureRaw,sample?.currentRaw,sample?.flags?.toString(16),sample?.timeRaw,sample?.vendorTimeRaw,sample?.counterRaw,same,failure))
                 val editor=prefs.edit()
                 // Only fresh successful reads replace the existing samples.
-                charging?.let{editor.putString("lab.info.chargingRaw."+address,it).putLong("lab.infoAt.chargingRaw."+address,wall+(chargingAt ?: 0L))}
-                soc?.let{editor.putString("lab.info.socRaw."+address,it).putLong("lab.infoAt.socRaw."+address,wall+(socAt ?: 0L))}
+                charging?.takeIf{sample!=null}?.let{editor.putString("lab.info.chargingRaw."+address,it).putLong("lab.infoAt.chargingRaw."+address,wall+(chargingAt ?: 0L))}
+                soc?.takeIf{socBytes?.size==10}?.let{editor.putString("lab.info.socRaw."+address,it).putLong("lab.infoAt.socRaw."+address,wall+(socAt ?: 0L))}
                 editor.apply()
                 batteryWorker.execute{
                     val count=runCatching{LabBatteryLog.append(labLogFile(address),row)}.getOrNull()
