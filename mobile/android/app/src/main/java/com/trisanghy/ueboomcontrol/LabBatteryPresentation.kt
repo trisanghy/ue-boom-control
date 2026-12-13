@@ -27,6 +27,12 @@ internal object LabBatteryPresentation {
         15->ObservedState(true,true)
         else->null
     }
+    // Raw vendor voltage field, not a reconstruction from battery percentage.
+    // Millivolt scale is consistent with captured BOOM 3 packets; no external meter calibration.
+    fun voltageMv(raw:Int):Int?=raw.takeIf{it in 2500..5000}
+    fun reportedVoltage(raw:Int):String?=voltageMv(raw)?.let{
+        String.format(java.util.Locale.US,"%.3f V",it/1000.0)
+    }
     fun candidateVoltage(raw:Int):String?=raw.takeIf{it in 2000..17000}?.let{
         String.format(java.util.Locale.US,"%.2f V (ước tính)",it/1000.0)
     }
