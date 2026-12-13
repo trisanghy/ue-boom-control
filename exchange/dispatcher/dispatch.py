@@ -32,9 +32,22 @@ def window(plan, completed, now):
     lease = min(deadline, now + LEASE_MS)
     return [dict(t, expires_epoch_ms=lease) for t in tasks if t["id"] not in completed][:MAX_WINDOW]
 
+def result_ok(text):
+    status = next((line[7:] for line in text.splitlines() if line.startswith("status=")), "")
+    return status == "ok" or (status == "suite_finished" and "Hoàn tất: 10/10 thành công" in text)
+
+def batch_summary(plan, results):
+    ids = {t["id"] for t in plan["tasks"]}
+    confirmed = {k: v for k, v in results.items() if k in ids}
+    ok = sum(result_ok(v) for v in confirmed.values())
+    return {"id": "batch-" + str(plan["created_epoch_ms"]), "total": len(ids),
+            "done": len(confirmed), "ok": ok, "failed": len(confirmed)-ok,
+            "started_epoch_ms": plan["created_epoch_ms"], "deadline_epoch_ms": plan["deadline_epoch_ms"]}
+
 def main():
     plan = json.loads(PLAN.read_text(encoding="utf-8"))
-    completed = {p.stem for p in RESULTS.glob("*.txt") if p.is_file()}
+    results = {p.stem: p.read_text(encoding="utf-8") for p in RESULTS.glob("*.txt") if p.is_file()}
+    completed = set(results)
     now = int(time.time() * 1000)
     pending = window(plan, completed, now)
     if not pending:
@@ -43,8 +56,9 @@ def main():
     else:
         # Older LAB.28 reads the top-level task; LAB.29 reads the array.
         data = dict(pending[0], tasks=pending)
+    data["batch"] = batch_summary(plan, results)
     previous = json.loads(ACTIVE.read_text(encoding="utf-8")) if ACTIVE.exists() else {}
-    if previous.get("id") == data["id"] and [x.get("id") for x in previous.get("tasks", [])] == [x["id"] for x in pending] and previous.get("expires_epoch_ms",0) > now+60000:
+    if previous.get("batch") == data["batch"] and previous.get("id") == data["id"] and [x.get("id") for x in previous.get("tasks", [])] == [x["id"] for x in pending] and previous.get("expires_epoch_ms",0) > now+60000:
         print("Window unchanged.")
         return
     ACTIVE.write_text(json.dumps(data, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")

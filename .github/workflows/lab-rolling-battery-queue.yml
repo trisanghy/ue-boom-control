@@ -5,6 +5,8 @@ on:
     paths:
       - 'exchange/results/74ad3861-2e91-47f5-b268-cecf9850d54b/**'
       - 'exchange/plans/74ad3861-2e91-47f5-b268-cecf9850d54b.json'
+      - 'exchange/dispatcher/**'
+      - '.github/workflows/lab-rolling-battery-queue.yml'
 permissions:
   contents: write
 concurrency:

@@ -1,5 +1,5 @@
 import unittest
-from dispatch import window, CHANNEL
+from dispatch import window, CHANNEL, batch_summary
 class TestWindow(unittest.TestCase):
     def test_roll(self):
         p={"format":"BOOM_TEST_PLAN_V1","channel":CHANNEL,"deadline_epoch_ms":10000000,
@@ -13,6 +13,10 @@ class TestWindow(unittest.TestCase):
         self.assertEqual(b[-1]["id"],"62")
         self.assertEqual(window(p,{str(i) for i in range(100)},300),[])
         self.assertEqual(window(p,set(),10000000),[])
+    def test_batch_summary(self):
+        p={"created_epoch_ms":100,"deadline_epoch_ms":200,"tasks":[{"id":"a"},{"id":"b"},{"id":"c"}]}
+        b=batch_summary(p,{"a":"status=ok","b":"status=suite_finished\nHoàn tất: 9/10 thành công","other":"status=ok"})
+        self.assertEqual((b["total"],b["done"],b["ok"],b["failed"]),(3,2,1,1))
     def test_limit(self):
         p={"format":"BOOM_TEST_PLAN_V1","channel":CHANNEL,"deadline_epoch_ms":1000,
            "tasks":[{"id":"x","action":"volume_battery","target31":10}]}
