@@ -523,7 +523,7 @@ class MainActivity : Activity() {
         val address=device.address
         if(!foreground || destroyed || classic!=device || !labTestRouteReady() ||
             labCachedCode(address)?.let{LabIdentity.canRename(it)}!=true ||
-            labRemoteEnabled(address) || labControlStress!=null || labProbeRun!=null ||
+            (labRemoteEnabled(address) && (batteryDialog?.isShowing!=true || labRemoteBusy || (labRemoteQueueAddress==address && labRemoteQueueCount>0))) || labControlStress!=null || labProbeRun!=null ||
             labProbeInFlight || labLogRunning || labProgressRemoteActive || labQueuedAction!=null ||
             magicSession!=null || micState!=0 || connectionBusy() || !powerReady() ||
             desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute || draggingVolume || mediaDragging)return false
@@ -1325,6 +1325,8 @@ class MainActivity : Activity() {
                 val annotation=prefs.getString("lab.batteryPlug."+address,"unknown")
                 val vStart=knownVolume()
                 var details="No response"
+                var remoteCharging:String?=null
+                var remoteChargingAt=0L
                 var ok=false
                 val testRevision=volumeRevision
                 val testEpoch=recoveryEpoch
@@ -1332,6 +1334,7 @@ class MainActivity : Activity() {
                 direct(name,passive=true,testTimeoutSeconds=if(task.action=="volume_ab")18 else null,completion={result->
                     val cancelled=labProgressRemoteCancelled || volumeRevision!=testRevision || recoveryEpoch!=testEpoch
                     labProgressRemoteActive=false;labProgressRemoteCancelled=false
+                    if(!cancelled && classic==device)remoteCharging?.let{storePairedBattery(address,it,remoteChargingAt,modeStart,vStart ?: -1)}
                     progress.finish(0,SystemClock.elapsedRealtime(),ok && !cancelled)
                     labUpdateProgress()
                     if(!destroyed){
@@ -1380,6 +1383,7 @@ class MainActivity : Activity() {
                             {SystemClock.elapsedRealtime()-start},{Thread.sleep(it)},{!allowedToContinue()})
                         details="first_tx="+r.first.tx+"\nfirst_rx="+r.first.rx+"\nsecond_tx="+r.second?.tx+"\nsecond_rx="+r.second?.rx+
                             "\ngap_ms="+r.actualGap+"\noverlap9="+r.overlap9+"\nstatus="+r.status
+                        r.charging?.let{remoteCharging=LabDiagnostics.hex(it);remoteChargingAt=System.currentTimeMillis()}
                         ok=r.status=="ok";null
                     }else{
                         val before=readVolume(socket)
@@ -1406,6 +1410,7 @@ class MainActivity : Activity() {
                                         {SystemClock.elapsedRealtime()-start},{Thread.sleep(it)},{!allowedToContinue()})
                                     details+="\nfirst_tx="+r.first.tx+"\nfirst_rx="+r.first.rx+"\nsecond_tx="+r.second?.tx+"\nsecond_rx="+r.second?.rx+
                                         "\ngap_ms="+r.actualGap+"\noverlap9="+r.overlap9+"\nstatus="+r.status
+                                    r.charging?.let{remoteCharging=LabDiagnostics.hex(it);remoteChargingAt=System.currentTimeMillis()}
                                     ok=r.status=="ok" && allowedToContinue()
                                 }
                                 if(allowedToContinue())after else null
@@ -1867,11 +1872,13 @@ class MainActivity : Activity() {
             val data=runCatching{batteryHistory.read(address,now)}.getOrElse{emptyList()}
             val forecast=BatteryAnalytics.forecast(data,mode,level,now)
             val last=data.lastOrNull()
-            val liveTrial=if(capacity!=null && last!=null)
-                BatteryAnalytics.trialSnapshot(BatteryAnalytics.trialDischarge(data,capacity,last.percent,now),last.at,last.percent,capacity) else null
+            val lastRaw=data.lastOrNull{it.currentRaw!=null && it.plugged!=null}
+            val liveTrial=if(capacity!=null && last!=null && lastRaw!=null)
+                BatteryAnalytics.trialSnapshot(BatteryAnalytics.trialDischarge(data,capacity,last.percent,now),lastRaw.at,last.percent,capacity) else null
             if(liveTrial!=null)saveTrialCache(address,liveTrial)
             val cachedTrial=capacity?.let{readTrialCache(address,it,now)}
-            val trial=liveTrial ?: cachedTrial
+            val provisionalTrial=if(capacity!=null && last!=null)BatteryAnalytics.recentDischarge(data,capacity,last.percent,now) else null
+            val trial=liveTrial ?: cachedTrial ?: provisionalTrial
             val sessions=BatteryAnalytics.charges(data,now)
             main.post{
                 if(destroyed || token!=batteryViewToken || batteryDialog?.isShowing!=true || classic?.address!=address)return@post
@@ -1891,14 +1898,20 @@ class MainActivity : Activity() {
                 body.addView(graph,LinearLayout.LayoutParams(-1,dp(210)).apply{topMargin=dp(8)})
                 body.addBlock(label(batteryVoltageText(data.lastOrNull{it.voltageMv!=null},now),16f,0xffffa04d.toInt(),true),6)
                 body.addBlock(label(batteryCapacityText(capacity,percent),13f,Color.WHITE,true),4)
-                val trialText=if(trial==null)"Dòng xả TB 5 phút: — (chờ đủ mẫu)"
-                    else String.format(java.util.Locale.US,"Dòng xả TB 5 phút: %.0f mA (thử nghiệm)",trial.average)
-                body.addBlock(label(trialText,13f,0xffffa04d.toInt(),true),4)
-                if(liveTrial==null && cachedTrial!=null){
-                    val stamp=java.text.SimpleDateFormat("HH:mm · dd/MM",java.util.Locale.getDefault()).format(java.util.Date(cachedTrial.at))
-                    body.addBlock(label("Kết quả gần nhất · $stamp · pin "+cachedTrial.percent+"%",10f,0xffb6c7ca.toInt()),3)
+                val trialText=when{
+                    trial==null->if(forecast.charging)"Dòng xả: chưa có mẫu khi rút sạc" else "Dòng xả: chưa có mẫu hợp lệ"
+                    liveTrial!=null->String.format(java.util.Locale.US,"Dòng xả TB 5 phút: %.0f mA (thử nghiệm)",trial.average)
+                    cachedTrial!=null->String.format(java.util.Locale.US,"Dòng xả TB lần trước: %.0f mA (thử nghiệm)",trial.average)
+                    else->String.format(java.util.Locale.US,"Dòng xả gần nhất: %.0f mA (ước tính sơ bộ)",trial.average)
                 }
-                body.addBlock(label("Cam: điện áp từ gói pin loa (V, trục phải). Quy đổi mV chưa đối chiếu đồng hồ đo; không nội suy điện áp khi thiếu mẫu.",10f,0xffb6c7ca.toInt()),4)
+                body.addBlock(label(trialText,13f,0xffffa04d.toInt(),true),4)
+                if(liveTrial==null && trial!=null){
+                    val stamp=java.text.SimpleDateFormat("HH:mm · dd/MM",java.util.Locale.getDefault()).format(java.util.Date(trial.at))
+                    body.addBlock(label(if(cachedTrial!=null)"Kết quả gần nhất · $stamp · pin "+trial.percent+"%" else "Mẫu xả thực tế gần nhất · $stamp · chưa đủ trung bình 5 phút",10f,0xffb6c7ca.toInt()),3)
+                }
+                body.addBlock(label("Cam: điện áp loa báo. Nét đứt cam: tham chiếu 4,20 V (Li-ion 1 cell). Chưa hiệu chuẩn bằng đồng hồ đo.",10f,0xffb6c7ca.toInt()),4)
+                if(data.lastOrNull{it.voltageMv!=null}?.voltageMv?.let{it>4250}==true)
+                    body.addBlock(label("Điện áp loa báo vượt 4,25 V · nếu đang sạc, rút sạc và kiểm tra bằng thiết bị đo phù hợp.",12f,0xffffa04d.toInt(),true),4)
                 body.addBlock(label("Nét liền: đường cong qua các mẫu pin thực tế. Nét đứt: khoảng thiếu mẫu hoặc dự báo. Cùng trục thời gian. "+if(forecast.provisional)"Ước tính sơ bộ từ ít mẫu." else "Không suy ra khi chưa có xu hướng đủ tin cậy.",10f,0xffb6c7ca.toInt()),4)
                 val hero=card()
                 hero.addBlock(label(name,13f,accent,true),0)
@@ -1914,7 +1927,8 @@ class MainActivity : Activity() {
                 val left=card();left.addBlock(label("Còn lại",12f,accent,true),0);left.addBlock(label(batteryDuration(trial?.hours ?: forecast.remainingHours),16f,Color.WHITE,true),6)
                 left.addBlock(label(when{
                     liveTrial!=null->"Thử nghiệm theo dòng xả TB 5 phút"
-                    cachedTrial!=null->"Kết quả gần nhất · chờ mẫu mới"
+                    cachedTrial!=null->"Kết quả lần trước · chờ mẫu xả mới"
+                    provisionalTrial!=null->if(forecast.charging)"Khi rút sạc · dựa trên mẫu xả trước" else "Ước tính sơ bộ · mẫu xả gần nhất"
                     forecast.remainingHours==null->"Chưa đủ lịch sử xả pin"
                     forecast.charging->"Ước tính khi rút sạc từ lịch sử xả"
                     else->"Ước tính theo lịch sử sử dụng"
@@ -2191,7 +2205,7 @@ class MainActivity : Activity() {
             var value:String?=null
             direct("Đọc thông tin bổ sung",completion={
                 if(classic==device && !destroyed){
-                    value?.let{prefs.edit().putString("lab.info."+field+"."+device.address,it).putLong("lab.infoAt."+field+"."+device.address,System.currentTimeMillis()).apply()}
+                    value?.let{if(field=="chargingRaw")storePairedBattery(device.address,it,System.currentTimeMillis(),batteryMode(),knownVolume() ?: -1) else prefs.edit().putString("lab.info."+field+"."+device.address,it).putLong("lab.infoAt."+field+"."+device.address,System.currentTimeMillis()).apply()}
                     if(batteryDialog?.isShowing==true){refreshBatteryDashboard();if(field in listOf("chargingRaw","socRaw"))Toast.makeText(this,if(value!=null)"Đã nhận dữ liệu pin" else "Loa chưa trả dữ liệu pin nâng cao",Toast.LENGTH_SHORT).show()}
                     if(fields.size>1 && foreground && labQueuedAction==null)labReadLegacyExtras(device,fields.drop(1))
                     else feedback(if(value!=null)"Đã đọc "+when(field){"hardwareRevision"->"revision SPP";"hardwareIdRaw"->"mã phần cứng";"chargingRaw"->"gói pin";"socRaw"->"biến quản lý pin";"serial"->"serial";else->"firmware"}+"; mở lại thông tin loa." else "Loa chưa trả dữ liệu ở bước cuối; các bước thành công đã được lưu.",6000L)
@@ -4054,8 +4068,8 @@ class MainActivity : Activity() {
         if(labQueuedAction!=null)return false
         if(ScheduleService.running || activePower!=null || waitingForWake() || !foreground || !prefs.getBoolean("autoBattery",true) || classic==null || powerRequestedOff || busy || gattBusy || queuedPower!=null || scanCallback!=null || scanDialog!=null || desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute)return false
         val now=SystemClock.elapsedRealtime()
-        val interval=BatteryAnalytics.pollInterval(batteryDialog?.isShowing==true && classic?.address?.let{!labRemoteEnabled(it)}==true)
-        if(now<batteryRetryAfter || (lastBatteryAttempt!=0L && now-lastBatteryAttempt<(if(batteryValue==null)minOf(15000L,interval) else interval)) || (pinUpdated!=0L && now-pinUpdated<interval))return false
+        val interval=BatteryAnalytics.pollInterval(batteryDialog?.isShowing==true)
+        if(now<batteryRetryAfter || (lastBatteryAttempt!=0L && now-lastBatteryAttempt<(if(batteryValue==null)minOf(15000L,interval) else interval)) || (batteryDialog?.isShowing!=true && pinUpdated!=0L && now-pinUpdated<interval))return false
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return false
         if(adapter?.isEnabled!=true || (!volumeVerified && !routedToSpeaker() && batteryLinkedBle()==null))return false
         val selected=classic ?: return false
