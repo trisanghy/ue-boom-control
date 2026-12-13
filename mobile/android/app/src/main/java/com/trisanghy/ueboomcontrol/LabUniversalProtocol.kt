@@ -1,0 +1,102 @@
+package com.trisanghy.ueboomcontrol
+
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.IOException
+
+/** LAB-only, independent Legacy codec. Caller owns a bonded-device socket and deadline.
+ * Evidence: research/ue-universal-protocol.json (V4), operation-specific scopes.
+ * No generic raw-write API, CPP writes, flash or charger-register commands. */
+internal object LabUniversalProtocol {
+    data class Profile(val id:Int,val firmware:String?) {
+        val model:String get()=when(id){3->"MEGABOOM";4->"BOOM 2";8->"BOOM 3";9->"MEGABOOM 3";10,49->"HYPERBOOM";11->"BOOM 3 (CPP)";12->"MEGABOOM 4";13->"EPICBOOM";41->"EVERBOOM";48->"BOOM 4";else->"Chưa xác định"}
+        val family:String get()=when(id){3,4,8,9->"Legacy";10,11,12,13,41,48,49->"CPP";else->"Chưa xác định"}
+        val eqRead:Boolean get()=id in listOf(8,9) && firmware!=null
+        // Experimental writes require an exact documented model/firmware and a live baseline.
+        val eqWrite:Boolean get()=(id==8 && firmware=="1.4.38") || (id==9 && firmware=="1.6.45")
+        val standbyWrite:Boolean get()=id==4 && firmware=="2.4.7"
+        val groupRead:Boolean get()=id==9 && firmware=="1.6.45"
+    }
+    data class Level(val raw:Int,val maximum:Int)
+    data class Eq(val preset:Int,val bands:List<Int>)
+    data class Group(val state:Int,val audioOption:Int)
+    class Rejected(val status:Int):IOException("Loa từ chối lệnh: $status")
+    val presets=listOf("Out Loud","Vocal","Intimate","Bass Boost","Custom")
+    fun candidate(model:String?)=model in listOf("BOOM","BOOM 2","BOOM 3","MEGABOOM","MEGABOOM 3")
+    private fun u(b:Byte)=b.toInt() and 255
+    internal fun packet(code:Int,body:ByteArray=byteArrayOf()):ByteArray {
+        require(code in 0..65535 && body.size<=253)
+        return byteArrayOf((body.size+2).toByte(),(code ushr 8).toByte(),code.toByte())+body
+    }
+    class Session(private val input:InputStream,private val out:OutputStream) {
+        private fun next():Int=input.read().also{if(it<0)throw IOException("Mất kết nối hoặc thiếu phản hồi")}
+        private fun receive():ByteArray {
+            val n=next();if(n<2)throw IOException("Khung Legacy sai độ dài")
+            return ByteArray(n){next().toByte()}
+        }
+        private fun exchange(code:Int,expected:Int?,body:ByteArray=byteArrayOf()):ByteArray {
+            out.write(packet(code,body));out.flush()
+            repeat(32){
+                val f=receive();val cmd=(u(f[0]) shl 8) or u(f[1])
+                if(cmd==0 && f.size==5 && ((u(f[2]) shl 8) or u(f[3]))==code){
+                    val status=u(f[4]);if(status!=0)throw Rejected(status)
+                    if(expected==null)return byteArrayOf()
+                }else if(expected!=null && cmd==expected)return f.copyOfRange(2,f.size)
+            }
+            throw IOException("Không có phản hồi đúng mã; không gửi lại")
+        }
+        private fun query(code:Int,expected:Int)=exchange(code,expected)
+        private fun write(code:Int,body:ByteArray){exchange(code,null,body)}
+        private fun one(code:Int,expected:Int,range:IntRange):Int {
+            val b=query(code,expected);if(b.size!=1 || u(b[0]) !in range)throw IOException("Giá trị phản hồi không hợp lệ")
+            return u(b[0])
+        }
+        fun identify():Profile {
+            val hw=query(0x0170,0x0171);if(hw.size!=4)throw IOException("Hardware ID chưa xác minh")
+            val id=u(hw[0]);val initial=Profile(id,null)
+            if(initial.family!="Legacy")return initial
+            val fw=query(0x0003,0x0004);if(fw.size!=3)throw IOException("Firmware chưa xác minh")
+            return Profile(id,fw.joinToString("."){u(it).toString()})
+        }
+        fun level(p:Profile):Level {
+            require(p.family=="Legacy" && p.firmware!=null)
+            return try{Level(one(0x018e,0x018f,0..31),31)}catch(e:Rejected){if(e.status!=1)throw e;Level(one(0x0191,0x0192,0..15),15)}
+        }
+        fun preset(p:Profile):Int {require(p.eqRead);return one(0x0177,0x0178,0..4)}
+        fun bands(p:Profile):List<Int> {
+            require(p.eqRead);val b=query(0x0188,0x0189)
+            if(b.size!=5)throw IOException("Chưa xác minh định dạng EQ 5 dải")
+            return b.map{it.toInt()}
+        }
+        fun eq(p:Profile)=Eq(preset(p),bands(p))
+        fun setPreset(p:Profile,target:Int):Int {
+            require(p.eqWrite && target in 0..4)
+            if(preset(p)==target)return target
+            write(0x0179,byteArrayOf(target.toByte()))
+            val actual=preset(p);if(actual!=target)throw IOException("EQ đọc lại không khớp; không gửi lại")
+            return actual
+        }
+        fun setBands(p:Profile,target:List<Int>):Eq {
+            require(p.eqWrite && target.size==5 && target.all{it in -128..127})
+            val current=eq(p)
+            if(current.bands==target)return current
+            write(0x018a,target.map{it.toByte()}.toByteArray())
+            val actual=eq(p);if(actual.bands!=target)throw IOException("Dải EQ đọc lại không khớp; không gửi lại")
+            return actual
+        }
+        fun standby(p:Profile):Boolean {require(p.standbyWrite);return one(0x01b7,0x01b8,0..1)==1}
+        fun setStandby(p:Profile,on:Boolean):Boolean {
+            require(p.standbyWrite)
+            if(standby(p)==on)return on
+            write(0x01b9,byteArrayOf(if(on)1 else 0))
+            val actual=standby(p);if(actual!=on)throw IOException("Standby đọc lại không khớp; không gửi lại")
+            return actual
+        }
+        fun sound(p:Profile):Boolean {require(p.eqRead);return one(0x0163,0x0164,0..1)==1}
+        fun group(p:Profile):Group {
+            require(p.groupRead);val b=query(0x0414,0x0415)
+            if(b.size!=2 || u(b[0]) !in 0..3)throw IOException("Chưa xác minh cấu trúc nhóm")
+            return Group(u(b[0]),u(b[1]))
+        }
+    }
+}
