@@ -107,6 +107,63 @@ internal object BatteryAnalytics{
         fun valid(v:Double?)=v?.takeIf{it.isFinite() && it in 0.0..240.0}
         return BatteryForecast(valid(remaining),valid(charge),(remaining!=null && measured.remainingHours==null)||(charge!=null && (measured.chargeHours==null || rises<3)),charging,plugged)
     }
+    // Experimental only: interpret the vendor raw load field as mAh consumed
+    // per hour (equivalent to mA). Its physical unit is not independently verified.
+    // Never replace the SOC/history forecast with this experimental estimate.
+    data class TrialDischarge(val rawAverage:Double,val coverageMs:Long,val remainingMah:Double,val hours:Double?)
+    fun trialDischarge(samples:List<BatterySample>,designMah:Int,percent:Int,now:Long):TrialDischarge?{
+        if(designMah !in 100..50000 || percent !in 0..100)return null
+        val from=now-300000L
+        val ordered=samples.filter{it.at in (from-90000L)..now}.sortedBy{it.at}.distinctBy{it.at}
+        val latest=ordered.lastOrNull{it.currentRaw!=null && it.plugged!=null} ?: return null
+        if(now-latest.at>90000L || latest.plugged!=false || latest.currentRaw?.let{it in 1..10000}!=true)return null
+        var weighted=0.0;var duration=0L
+        for((a,b) in ordered.filter{it.currentRaw!=null && it.plugged!=null}.zipWithNext()){
+            val dt=b.at-a.at
+            val x=a.currentRaw;val y=b.currentRaw
+            // Only explicit unplugged observations. Do not bridge missing data,
+            // charging, invalid values, or a change of operating mode.
+            if(dt !in 1..90000L || a.plugged!=false || b.plugged!=false ||
+                x==null || y==null || x !in 1..10000 || y !in 1..10000 ||
+                a.mode<0 || a.mode!=b.mode || b.mode!=latest.mode)continue
+            val begin=maxOf(a.at,from)
+            val end=minOf(b.at,now)
+            if(end<=begin)continue
+            val startValue=x+(y-x)*(begin-a.at).toDouble()/dt
+            val endValue=x+(y-x)*(end-a.at).toDouble()/dt
+            weighted+=(startValue+endValue)*0.5*(end-begin)
+            duration+=end-begin
+        }
+        // Require at least 80% of the five-minute window; no extrapolation.
+        if(duration<240000L)return null
+        val raw=weighted/duration
+        val remaining=designMah*percent/100.0
+        val hours=if(percent==0)0.0 else if(raw>0)(remaining/raw).takeIf{it.isFinite() && it in 0.0..240.0} else null
+        return TrialDischarge(raw,duration,remaining,hours)
+    }
+    // When the five-minute window is sparse or the speaker is charging,
+    // use a recent actual unplugged reading, not the charging current.
+    // This is explicitly provisional, not a five-minute average.
+    fun recentDischarge(samples:List<BatterySample>,capacity:Int,percent:Int,now:Long):TrialSnapshot?{
+        if(capacity !in 100..50000 || percent !in 0..100)return null
+        val last=samples.lastOrNull{it.at in (now-WEEK)..now && it.plugged==false && it.currentRaw?.let{v->v in 1..10000}==true} ?: return null
+        val raw=last.currentRaw!!.toDouble()
+        val remaining=capacity*percent/100.0
+        val hours=remaining/raw
+        if(hours !in 0.0..240.0)return null
+        return TrialSnapshot(raw,hours,remaining,last.at,percent,capacity)
+    }
+    data class TrialSnapshot(val average:Double,val hours:Double,val remainingMah:Double,val at:Long,val percent:Int,val capacityMah:Int)
+    fun trialSnapshot(trial:TrialDischarge?,at:Long,percent:Int,capacityMah:Int):TrialSnapshot?{
+        val hours=trial?.hours ?: return null
+        if(!trial.rawAverage.isFinite() || trial.rawAverage<=0 || !hours.isFinite() || hours !in 0.0..240.0 ||
+            !trial.remainingMah.isFinite() || at<=0 || percent !in 0..100 || capacityMah !in 100..50000)return null
+        return TrialSnapshot(trial.rawAverage,hours,trial.remainingMah,at,percent,capacityMah)
+    }
+    fun validTrialSnapshot(value:TrialSnapshot?,now:Long,capacityMah:Int):TrialSnapshot?=
+        value?.takeIf{it.at in 1..now && it.capacityMah==capacityMah && it.percent in 0..100 &&
+            it.average.isFinite() && it.average in 1.0..10000.0 && it.hours.isFinite() && it.hours in 0.0..240.0 &&
+            it.remainingMah.isFinite() && it.remainingMah in 0.0..capacityMah.toDouble()}
     // Single-cell reference scale, not a charger control limit.
     fun voltageAxis(samples:List<Int>):Pair<Int,Int>{
         val valid=samples.filter{it in 2000..5000}
