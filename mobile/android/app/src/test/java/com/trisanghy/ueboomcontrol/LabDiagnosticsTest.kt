@@ -8,7 +8,8 @@ class LabDiagnosticsTest {
     @Test fun chargingPayload(){
         val data=byteArrayOf(0x0b,0xb8.toByte(),0x0f,0xa0.toByte(),95,1,0xff.toByte(),0xfe.toByte(),0,60,0,5)
         val c=LabDiagnostics.charging(data)!!
-        assertEquals(26.85,c.temperatureC,0.00001)
+        assertEquals(3000,c.temperatureRaw)
+        assertEquals(272.685,c.vendorTemperatureC,0.00001)
         assertEquals(4000,c.voltageRaw)
         assertEquals(95,c.chargeRaw)
         assertEquals(65534,c.currentRaw)

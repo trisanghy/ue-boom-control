@@ -797,7 +797,7 @@ class MainActivity : Activity() {
                 if(classic==device && !destroyed){
                     value?.let{prefs.edit().putString("lab.info."+field+"."+device.address,it).putLong("lab.infoAt."+field+"."+device.address,System.currentTimeMillis()).apply()}
                     if(fields.size>1 && foreground && labQueuedAction==null)labReadLegacyExtras(device,fields.drop(1))
-                    else feedback(if(labCachedInfo(device.address,"serial")!=null || labCachedInfo(device.address,"firmware")!=null)"Đã cập nhật thông tin loa; mở lại mục Thông tin loa." else "Loa chưa trả serial hoặc firmware.")
+                    else feedback(if(value!=null)"Đã đọc "+when(field){"hardwareRevision"->"revision SPP";"hardwareIdRaw"->"mã phần cứng";"chargingRaw"->"gói pin";"serial"->"serial";else->"firmware"}+"; mở lại thông tin loa." else "Loa chưa trả dữ liệu ở bước cuối; các bước thành công đã được lưu.",6000L)
                 }
             }){socket->
                 value=when(field){
@@ -1072,7 +1072,8 @@ class MainActivity : Activity() {
             val timestamp=prefs.getLong("lab.infoAt.chargingRaw."+address,0L)
             if(timestamp>0)append("\nLần đọc: "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(timestamp)))
             append("\nMức pin thô: "+sample.chargeRaw)
-            append("\nNhiệt độ: "+String.format(java.util.Locale.US,"%.1f °C",sample.temperatureC))
+            append("\nNhiệt độ (thô): "+sample.temperatureRaw)
+            append("\nNhiệt độ theo decoder hãng: "+String.format(java.util.Locale.US,"%.1f °C",sample.vendorTemperatureC)+" · chưa đối chiếu thực tế")
             append("\nĐiện áp (thô): "+sample.voltageRaw)
             append("\nDòng điện (thô): "+sample.currentRaw)
             append("\nThời gian còn lại (thô): "+sample.timeRaw+" / decoder hãng "+sample.vendorTimeRaw)

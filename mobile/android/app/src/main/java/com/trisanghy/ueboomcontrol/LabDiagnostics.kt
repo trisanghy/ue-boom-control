@@ -9,7 +9,7 @@ import java.util.Locale
  * Preserve undecoded payloads; do not equate counters with cycles or SOH. */
 internal object LabDiagnostics {
     data class Hardware(val color:Int,val hardwareId:Int,val secondaryColor:Int,val secondaryId:Int)
-    data class Charging(val chargeRaw:Int,val temperatureC:Double,val voltageRaw:Int,
+    data class Charging(val chargeRaw:Int,val temperatureRaw:Int,val vendorTemperatureC:Double,val voltageRaw:Int,
         val flags:Int,val currentRaw:Int,val timeRaw:Int,val vendorTimeRaw:Int,val counterRaw:Int){
         val usbFlagKnown:Boolean get()=false // constructor reads only one flag byte; USB is mask 0x400.
         val fastChargerAttached:Boolean get()=flags and 1!=0
@@ -29,10 +29,12 @@ internal object LabDiagnostics {
     }
     fun charging(data:ByteArray):Charging? {
         if(data.size!=12)return null
-        // APK ChargingInfo: temp in deci-K, byte 4 charge, byte 5 flags,
+        // APK ChargingInfo: byte 4 charge, byte 5 flags,
         // big-endian voltage/current/counter. Vendor time decoder uses byte 0
         // as high byte rather than byte 8; retain both instead of inventing minutes.
-        return Charging(b(data,4),be(data,0)*0.1-273.15,be(data,2),b(data,5),be(data,6),be(data,8),(b(data,0) shl 8) or b(data,9),be(data,10))
+        // getTemperatureC bytecode subtracts 273.15 before multiplying by 0.1.
+        // Preserve the raw number; the sensor scale remains unverified physically.
+        return Charging(b(data,4),be(data,0),(be(data,0)-273.15)*0.1,be(data,2),b(data,5),be(data,6),be(data,8),(b(data,0) shl 8) or b(data,9),be(data,10))
     }
     fun read(input:InputStream,out:OutputStream,field:String):String {
         val pair=when(field){
