@@ -1,25 +1,34 @@
-"""Build both mobile catalogs from the exact approved macOS artwork revision."""
+"""Build mobile catalogs from the verified artwork before patterned button retouch."""
 import io, json, pathlib, re, subprocess, sys, hashlib
 from PIL import Image, ImageFilter, ImageOps, ImageEnhance
 root = pathlib.Path(__file__).resolve().parent.parent
 source = (root / "ue-boom-control/Sources/Main.swift").read_text()
 ids = re.findall(r'"([^"]+)"', re.search(r'static let ids = \[(.*?)\]', source).group(1))
-revision = re.search(r'static let revision = "([0-9a-f]+)"', source).group(1)
+mac_revision = re.search(r'static let revision = "([0-9a-f]+)"', source).group(1)
+# Roll back the ten retouched patterns; the ten solid PNGs are byte-identical.
+revision = "bdb0d43bb5a13a55db7a6c001ce9b9c00b023b2d"
 assert len(ids) == len(set(ids)) == 20
 entries = {}
 for m in re.finditer(r'\.init\(id: "([^"]+)", name: "([^"]+)", localName: "([^"]+)", fabric: 0x([0-9a-f]+), cap: 0x([0-9a-f]+), button: 0x([0-9a-f]+), group:', source):
     ident, name, local, fabric, cap, button = m.groups()
     entries[ident] = dict(id=ident,name=name,fabric=fabric,cap=cap)
 catalog = [entries[i] for i in ids]
-# All platforms use the same immutable tag in the migrated repository.
+# Use the immutable pre-retouch tag, not newly synthesized or patched artwork.
+# Verify that this really is the predecessor of the currently approved Mac artwork.
+current_grade = json.loads((root / "ue-boom-control/assets/approved/v1/full/manifest.json").read_text())["referenceGrade"]
+assert current_grade["revision"] == mac_revision
+assert current_grade["previousRevision"] == revision
 subprocess.run(["git","fetch","--depth=1","origin","refs/tags/artwork-"+revision],cwd=root,check=True)
 manifest_data = subprocess.check_output(["git","show","FETCH_HEAD:ue-boom-control/assets/approved/v1/full/manifest.json"],cwd=root)
 grade = json.loads(manifest_data)["referenceGrade"]
 assert grade["revision"] == revision
+assert all(grade["fullSha256"][i] == current_grade["fullSha256"][i] for i in grade["solidIds"])
+assert set(ids) - set(grade["solidIds"]) == set(current_grade["buttonCalibration"]["patternEdited"])
 assert hashlib.sha1("".join(i+" "+grade["fullSha256"][i]+"\n" for i in ids).encode()).hexdigest() == revision
 ios = root/"mobile/ios/Sources/Assets.xcassets"
 android = root/"mobile/android/app/src/main/assets/speakers"
 android.mkdir(parents=True,exist_ok=True)
+(android / "original").mkdir(exist_ok=True)
 for item in catalog:
     ident = item["id"]
     data = subprocess.check_output(["git","show","FETCH_HEAD:ue-boom-control/assets/approved/v1/full/"+ident+".png"],cwd=root)
@@ -29,8 +38,14 @@ for item in catalog:
         item["originalSha256"] = hashlib.sha256(data).hexdigest()
         assert item["originalSha256"] == grade["fullSha256"][ident]
         item["originalBytes"] = len(data)
+        # Keep the exact original PNG in the app, independent of GitHub/network.
+        (android / "original" / (ident+".png")).write_bytes(data)
+        rawset = ios / ("original-speaker-"+ident+".dataset")
+        rawset.mkdir(parents=True, exist_ok=True)
+        (rawset / "original.png").write_bytes(data)
+        (rawset / "Contents.json").write_text(json.dumps({"data":[{"filename":"original.png","idiom":"universal"}],"info":{"author":"xcode","version":1}}))
         image = original.convert("RGBA")
-        image.thumbnail((768,768), Image.Resampling.LANCZOS)
+        image.thumbnail((1080,1080), Image.Resampling.LANCZOS)
         assert image.getchannel("A").getextrema()[0] < 255
         image.save(android/(ident+".png"), optimize=True)
         # macOS pre-migration themedBackground: aspect-fill artwork, 114%
@@ -45,11 +60,12 @@ for item in catalog:
         zoom = zoom.filter(ImageFilter.GaussianBlur(42))
         zoom.save(android/(ident+"-backdrop.png"), optimize=True)
         assert zoom.size == (width,height)
-    # Use checked-in macOS thumbnail for gallery instead of decoding large images.
-    thumb = root/"ue-boom-control/assets/approved/v1/thumbnails"/(ident+".png")
-    with Image.open(thumb) as original:
+    # Derive gallery thumbnails from the same verified original, not the newer retouched set.
+    with Image.open(io.BytesIO(data)) as original:
         assert original.format == "PNG"
-        original.convert("RGBA").save(android/(ident+"-thumb.png"), optimize=True)
+        thumb = original.convert("RGBA")
+        thumb.thumbnail((256,256), Image.Resampling.LANCZOS)
+        thumb.save(android/(ident+"-thumb.png"), optimize=True)
     for suffix in ("","-thumb","-backdrop"):
         key = "speaker-"+ident+suffix
         dest = ios/(key+".imageset")
@@ -63,4 +79,4 @@ for item in catalog:
     swift += '        .init(id: '+json.dumps(item["id"])+', name: '+json.dumps(item["name"])+', fabric: 0x'+item["fabric"]+', cap: 0x'+item["cap"]+'),\n'
 swift += '    ]\n    static func resolve(_ id: String) -> Self { all.first { $0.id == id } ?? all[0] }\n}\n'
 (root/"mobile/ios/Sources/SpeakerCatalog.swift").write_text(swift)
-print("Verified and generated",len(catalog),"approved macOS artwork variants, revision",revision)
+print("Verified and bundled",len(catalog),"original PNGs and matching previews, revision",revision)
