@@ -1,0 +1,15 @@
+BOOM_BATTERY_LOG_V1
+model=BOOM 3 firmware=1.4.38 hardware=0 color=0x113 app=0.4.35-lab.37 bas=none
+mode: 1=playing,0=idle,2=mic,-1=unknown; volume=0..31; raw units unverified; plug_annotation=user observation; '-'=missing
+rows=10/10; interval_ms=60000
+epoch_ms	elapsed_ms	read_duration_ms	volume31_start	volume31_end	volume_verified	media_mode_start	media_mode_end	phone_music_active	selected_audio_route	ble_percent_cached	ble_age_ms	plug_annotation	charging_response_ms	soc_response_ms	battery_raw	soc_raw	soc_charging	soc_variables_first_byte	voltage_raw	temperature_raw	load_raw	flags_hex	time_raw	vendor_time_raw	counter_raw	soc_matches	status
+1797136582563	1086429260	496	9	9	true	1	1	true	true	93	1179	unplugged	449	486	017F102B5D08005900770000	5D7F102B5D0800590077	93	93	4139	383	89	8	119	375	0	true	ok
+1797136642825	1086489522	494	9	9	true	1	1	true	true	93	870	unplugged	452	492	017F102C5D08005800140000	5D7F102C5D0800580014	93	93	4140	383	88	8	20	276	0	true	ok
+1797136675128	1086521825	496	9	9	true	1	1	true	true	93	33173	unplugged	447	490	018010305D08005800160000	5D8010305D0800580016	93	93	4144	384	88	8	22	278	0	true	ok
+1797136735660	1086582356	540	9	2	true	1	1	true	true	93	93704	unplugged	519	539	017F102A5D08005800110000	5D7F102A5D0800580011	93	93	4138	383	88	8	17	273	0	true	ok
+1797136816960	1086663655	546	5	4	true	1	1	true	true	93	79913	unplugged	505	545	017F102D5D08005900560000	5D7F102D5D0800590056	93	93	4141	383	89	8	86	342	0	true	ok
+1797136961697	1086808394	455	3	2	true	1	1	true	true	93	143676	unplugged	424	454	017F102D5D080059001B0000	5D7F102D5D080059001B	93	93	4141	383	89	8	27	283	0	true	ok
+1797137024101	1086870798	507	3	3	true	1	1	true	true	93	543	unplugged	439	503	0181107E5D0F005700050000	5D81107E5D0F00570005	93	93	4222	385	87	f	5	261	0	true	ok
+1797137210694	1087057391	511	2	2	true	1	1	true	true	93	187136	unplugged	471	509	017F10935E0F0056000D0000	5E7F10935E0F0056000D	94	94	4243	383	86	f	13	269	0	true	ok
+1797137644739	1087491433	574	4	4	true	1	1	true	true	94	432998	unplugged	529	568	017A109B5F0F0056001D0000	5F7A109B5F0F0056001D	95	95	4251	378	86	f	29	285	0	true	ok
+1797138245149	1088091837	513	3	4	true	1	1	true	true	95	599271	unplugged	479	504	017710A3600F0056000C0000	607710A3600F0056000C	96	96	4259	375	86	f	12	268	0	true	ok
