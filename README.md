@@ -1,337 +1,161 @@
-# UE Boom Control cho macOS
+# BOOM Control
 
-<img src="ue-boom-control/Resources/AppIcon.png" alt="BOOM Control icon" width="96" />
+<img src="https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/Resources/AppIcon.png" width="96" alt="BOOM Control">
 
-> Tách từ [mã nguồn gốc](https://github.com/trisanghy/trisanghy.github.io/commit/a676ab1d125a0832a65fbc449fdde321e1ed5a05). Ảnh và DMG kế thừa giữ nguyên nguồn gốc cho đến khi CI repo mới công bố bản đã xác minh.
+**Điều khiển loa Ultimate Ears từ Mac, Android và iPhone.** Một ứng dụng độc lập của Nguyễn Trí Sang (trisanghy), giao diện trực quan, tập trung vào BOOM 3.
 
-[English](README.en.md) · **Tiếng Việt**
+**Tiếng Việt** · [English](README.en.md) · [Tải ứng dụng](https://github.com/trisanghy/ue-boom-control/releases) · [CI](https://github.com/trisanghy/ue-boom-control/actions) · [Mã nguồn mobile](https://github.com/trisanghy/ue-boom-control/tree/experiment/mobile-ios-android/mobile)
 
-Ứng dụng SwiftUI native điều khiển loa Ultimate Ears BOOM 3 đã ghép đôi với Mac, không cần điện thoại sau khi thiết lập BLE. Dự án độc lập được phát triển trên nhánh `main`; repo website cũ được giữ nguyên.
+## Tải và cài đặt
 
-[CI](https://github.com/trisanghy/ue-boom-control/actions) · [Tệp DMG trên nhánh](https://github.com/trisanghy/ue-boom-control/tree/main/ue-boom-control/releases/latest) · [Mã nguồn](ue-boom-control/Sources/Main.swift) · [Giao thức chi tiết](ue-boom-control/docs/PROTOCOL.vi.md)
+| Nền tảng | Bản đã xác minh tại lần cập nhật tài liệu | Cách cài |
+|---|---|---|
+| macOS Apple Silicon | 0.4.49 | [DMG](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) |
+| Android 8+ | 0.4.52 | [APK](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.52) · [Các phiên bản mới](https://github.com/trisanghy/ue-boom-control/releases) |
+| iOS 16+ | 0.3.12 | [IPA chưa ký](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.12) |
+
+Android 0.4.55 đang được kiểm tra CI khi cập nhật tài liệu này. Xem Releases và Actions để biết bản đã công bố mới nhất, không tải bản chưa qua kiểm tra. Các phiên bản của ba nền tảng độc lập.
 
 <!-- UE_BUILD_BEGIN -->
-**Bản CI thành công mới nhất trên nhánh: 0.4.46** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/48497731396) · Source `3d8d66f74013`
+**Bản CI thành công mới nhất trên nhánh: 0.4.49** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49081180891) · Source `104331ecc7a4`
 <!-- UE_BUILD_END -->
 
-## Tải ứng dụng DMG
+### macOS
 
-[![Tải DMG cho macOS](https://img.shields.io/badge/TẢI_DMG-macOS_Apple_Silicon-007AFF?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg)
-
-**[Tải trực tiếp UE-Boom-Control-arm64.dmg](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg)** · [SHA-256](ue-boom-control/releases/latest/SHA256SUMS.txt) · [Thông tin bản build](ue-boom-control/releases/latest/BUILD.md)
-
-Dành cho Mac Apple Silicon (M1 trở lên), macOS 13+. Tải file DMG, mở và chép ứng dụng vào Applications; hoặc dùng lệnh bên dưới để tự động tải, cài và mở ứng dụng. Bản DMG ký ad-hoc, chưa notarize.
-
-## Cài đặt ngay trên macOS — một lệnh
+Mở DMG, kéo BOOM Control vào Applications. Hoặc tải và cài bằng script có kiểm tra SHA-256:
 
 ```bash
 /bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install.sh -o "$f"; /bin/bash "$f"'
 ```
 
-Tải đúng DMG ARM64 của bản CI mới nhất của dự án, kiểm tra SHA-256, xác minh ảnh đĩa/chữ ký, cài vào `~/Applications`, mở app và dọn bản sao lưu sau kiểm tra tiến trình. Không cần sudo, Homebrew hoặc Xcode để cài. Cấu hình và lịch được giữ. Nếu chưa có release CI, script dừng mà không thay thế app cũ.
+Bản DMG dành cho Apple Silicon, macOS 13+; ký ad-hoc, chưa notarize. Media đầy đủ cần môi trường helper tương thích (macOS 15+). Không có DMG Intel đã kiểm chứng. Nếu macOS chặn ứng dụng, kiểm tra nguồn tải và chữ ký trước khi mở; không tắt Gatekeeper toàn hệ thống.
 
-## 0.4.42 — Tùy chọn ẩn biểu tượng Dock
+### Android
 
-Bật Ẩn biểu tượng Dock để app chạy với chính sách accessory của macOS, độc lập biểu tượng thanh menu. Có thể bật cùng Khởi động cùng hệ thống và Ẩn khi khởi động. Mở lại cửa sổ đang ẩn từ Finder hoặc Spotlight; app đã cài vẫn tìm kiếm được. Mặc định tắt, tự lưu lựa chọn; không xóa biểu tượng đã ghim thủ công trên Dock.
+1. Tải đúng file APK từ GitHub Releases; mở file và cho phép trình tải cài ứng dụng khi Android yêu cầu.
+2. Cài đè lên bản trước nếu chữ ký trùng khớp; giữ lịch sử và cấu hình. Không gỡ bản cũ trước khi kiểm tra chữ ký.
+3. Trong app, vào **Cài đặt → Kiểm tra và tải bản cập nhật**. App kiểm tra SHA-256, định danh và chữ ký APK trước khi cài.
+4. Cấp quyền Bluetooth, quyền thông báo/đọc media và chạy nền chỉ khi sử dụng chức năng tương ứng.
 
-## 0.4.41 — Cài đặt gọn và tùy chọn biểu tượng thanh menu
+### iPhone / iPad
 
-Bluetooth và Chẩn đoán & quyền được gộp dưới Cài đặt nâng cao, mặc định thu gọn khi mở lại Cài đặt. Công tắc Hiện biểu tượng trên thanh menu tự lưu, không ẩn Dock và không tắt app.
+IPA trên GitHub là bản ARM64 chưa ký, cần ký/provisioning hợp lệ hoặc phương thức sideload iOS hỗ trợ. Không thể cài trực tiếp chỉ bằng cách mở file IPA. Trong app có kiểm tra phiên bản, tải và chia sẻ IPA vào Tệp; việc cài đặt vẫn theo cơ chế iOS.
 
-## 0.4.40 — Phím cách phát/tạm dừng
+## Bắt đầu sử dụng trong 1 phút
 
-Nhấn Space để phát hoặc tạm dừng nhạc khi ứng dụng có tiêu điểm. Giữ phím không đảo trạng thái liên tục; không can thiệp khi nhập văn bản, mở Cài đặt hoặc Lịch tự động.
+1. Bật loa bằng nút vật lý. Ghép đôi trong Bluetooth của hệ điều hành và thử phát nhạc.
+2. Mở BOOM Control, vào **Cài đặt → Chọn loa** (Mac: chọn Classic và BLE; Android: chọn loa đã ghép đôi rồi xác minh BLE; iOS: chọn thiết bị BLE đã nhận diện).
+3. Nếu có nhiều thiết bị, kiểm tra đúng loa đang dùng. Kết nối âm thanh và kết nối BLE điều khiển là hai trạng thái riêng.
+4. Đọc pin, thử một lần tăng/giảm âm lượng. Chỉ khi kết nối đúng loa mới thử bật/tắt nguồn từ xa. Bật Bluetooth Standby nếu loa hỗ trợ và cần đánh thức từ xa.
+5. Chọn mẫu ảnh, kích thước và cài đặt yêu thích. App lưu lựa chọn cục bộ.
 
-## 0.4.39 — Build mã nguồn gọn và lưu sẵn thumbnail
+## Tất cả nhóm chức năng
 
-Build dùng lại 20 thumbnail PNG trong suốt (256 px) lưu trong nhánh, chỉ tạo lại khi thiếu hoặc đổi revision ảnh đã duyệt. CI công bố catalog cùng DMG đã kiểm chứng. Ảnh gốc vẫn ở ngoài app. Lệnh build mới dùng shallow partial clone và sparse checkout; lần khởi tạo catalog có thể phải tải ảnh gốc một lần. Sửa kiểm thử phím âm lượng cũ.
+| Chức năng | macOS | Android | iOS |
+|---|---|---|---|
+| Kết nối loa, nhận diện BLE | Có | Có | Có |
+| Bật/tắt nguồn từ xa | BLE / Classic dự phòng | BLE / Classic dự phòng | BLE, tùy khả năng xác minh |
+| Pin % | Có | Có | Có |
+| Âm lượng trực tiếp loa | RFCOMM | RFCOMM, đọc lại mức | Không có SPP tùy ý qua API công khai |
+| Âm lượng hệ thống | Có, thanh riêng | Điều khiển đầu ra phù hợp | MPVolumeView |
+| Dấu +/− trên hình loa | Có | Có | Chỉ theo âm lượng hệ thống nếu giao diện hỗ trợ |
+| Media: bài hát, ca sĩ, tua, phát/dừng, bài trước/sau | Helper tương thích | MediaSession có quyền | Điều khiển trong trình phát iOS |
+| Micro / truyền giọng | — | Có, tùy quyền và đầu ra | — |
+| Loa đọc pin, bật/tắt âm báo | Có | Có | Chưa hỗ trợ |
+| Lịch tự động | Có, cần Mac thức/app chạy | Có, cần quyền Android phù hợp | Chưa hỗ trợ |
+| Widget / Quick Settings | Thanh menu macOS | Có | Chưa hỗ trợ |
+| Đổi tên Bluetooth thật, tên riêng | — | Có, model đã xác minh | Chưa hỗ trợ |
+| Nhận diện màu, model, firmware, serial | Thông tin kết nối | Có, theo dữ liệu trả về | Nhận diện BLE/đầu ra |
+| Lịch sử pin, dự báo theo % | — | Có | Có khi đủ mẫu |
+| Điện áp, dòng xả và thời lượng theo mAh | — | BOOM 3 firmware 1.4.38 đã kiểm tra | Chưa hỗ trợ qua BLE |
+| 20 mẫu ảnh, nền theo loa, chỉnh kích thước | Có | Có | Có |
+| Ảnh riêng | Nhập ảnh cục bộ | — | — |
+| Spectrum, nền cover, rung, toàn màn hình | — | Có (Spectrum thử nghiệm) | Rung/toàn màn hình |
+| Cập nhật | Script DMG | APK có xác minh | Tải IPA, ký ngoài app |
 
-```bash
-/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/build-latest-local.sh -o "$f"; /bin/bash "$f"'
-```
+Dấu — nghĩa là không mô tả tính năng đó như chức năng đã xác minh trên nền tảng tương ứng. Không phải mọi loa Ultimate Ears hoặc firmware đều tương thích. BOOM 3 là mục tiêu chính; MEGABOOM 3 chỉ dùng các thao tác đã xác minh cho model. Không công bố hỗ trợ EQ, cập nhật firmware loa, PartyUp hoặc điều khiển IC sạc.
 
-## 0.4.38 — Phím tắt âm lượng loa
+## Hướng dẫn từng chức năng
 
-Phím mũi tên lên/xuống chỉnh trực tiếp âm lượng loa đang kết nối theo từng nấc, thay vì âm lượng Mac; giữ phím để chỉnh liên tục. Chỉ hoạt động khi app có tiêu điểm, không can thiệp lúc nhập văn bản, mở Cài đặt hoặc Lịch tự động. Giữ nguyên phím trái/phải.
+### Nguồn và âm lượng
+- Mac: bấm thân hình loa ngoài vùng +/− hoặc nút nguồn. Hai thanh âm lượng điều khiển loa và Mac; phím mũi tên lên/xuống chỉnh loa khi app có tiêu điểm.
+- Android: chạm thân hình loa để bật, giữ khoảng 1 giây để tắt. Bấm hoặc giữ dấu +/− để chỉnh liên tục, kéo thanh âm lượng để đặt mức, bấm biểu tượng loa để mute/unmute.
+- Android trên BOOM 3 firmware 1.4.38 ưu tiên đặt trực tiếp 32 nấc, đọc lại sau khi gửi; model khác giữ cơ chế tương thích. Không gửi bù mù khi phản hồi không rõ.
+- iOS: chọn đúng đầu ra Bluetooth, dùng âm lượng hệ thống; không coi âm lượng iPhone là mức firmware loa đã đọc.
+- Trạng thái “đã gửi lệnh” không đồng nghĩa loa đã bật/tắt thực tế. Kiểm tra loa và đầu ra âm thanh.
 
-## 0.4.37 — Chọn kích thước ảnh loa
+### Nhạc và micro
+Android: cấp quyền đọc bài hát trong Cài đặt, mở trình phát nhạc và phát một bài. Dùng nút bài trước, phát/tạm dừng, bài sau và thanh tiến trình nếu phiên media hỗ trợ. Chạm vùng thông tin bài để mở trình phát. Micro cần quyền ghi âm và đầu ra phù hợp; tắt khi không dùng. Spectrum 48 dải tần, 22 hiệu ứng RGB là thử nghiệm và phụ thuộc quyền/nguồn âm thanh. Nền cover có thể tắt để giữ màu loa.
 
-Cài đặt có năm mức 100%, 125%, 135%, 150%, 170%, tự lưu và áp dụng ngay. Mặc định giữ 100%. Ảnh giữ nguyên tỷ lệ và vùng bấm tăng/giảm âm lượng đi theo ảnh. Trên 125%, cửa sổ tăng chiều cao để tránh đè lên tên loa, pin và nút điều khiển.
+Mac: helper media-control đọc bài hát và điều khiển trình phát tương thích; phím Space phát/tạm dừng khi app có tiêu điểm, không can thiệp khi nhập văn bản. iOS điều khiển bài hát trong ứng dụng phát nhạc.
 
-## 0.4.36 — Giới thiệu và phiên bản đang chạy
+### Quản lý pin
+Android: bấm biểu tượng pin hoặc **Cài đặt → Quản lý pin**. Xem % pin, trạng thái sạc, lịch sử 6 giờ/24 giờ/7 ngày, điện áp màu cam, dung lượng còn lại, dòng xả, dự báo thời lượng và các phiên sạc gần nhất. Bấm Đọc pin để cập nhật. Khi Bluetooth rảnh, app ưu tiên lấy mẫu khi mở biểu đồ; ghi nền BLE khoảng 5 phút/lần tùy Android.
 
-Cài đặt hiển thị phiên bản và số build thực tế của ứng dụng đang chạy, kèm liên kết GitHub và trang chủ của nhà phát triển trong mục Giới thiệu.
+Dự báo dùng dung lượng thiết kế 3.200 mAh và trung bình dòng xả trong cửa sổ 5 phút, hoặc mẫu hợp lệ trước đó khi chưa đủ dữ liệu. Dữ liệu 0 hoặc đang sạc không thay thế mẫu xả hợp lệ. Khi sạc, thời lượng còn lại là ước tính khi rút sạc. Đơn vị dòng chưa hiệu chuẩn; không phải phép đo dung lượng thực hay cam kết thời lượng. Trục điện áp tham chiếu 4,20 V, mặc định đến 4,25 V; không cắt dữ liệu cao hơn. Nếu loa báo vượt 4,25 V khi sạc, rút sạc và kiểm tra bằng thiết bị đo phù hợp. Không điều khiển mạch sạc.
 
-## 0.4.35 — Lịch phát và tạm dừng riêng
+iOS: xem lịch sử pin BLE và dự báo từ xu hướng %, chưa có điện áp/dòng xả. Mac: đọc % pin và có chức năng loa đọc mức pin.
 
-Thêm hành động Phát và Tạm dừng riêng vào Lịch tự động, giữ nguyên hành động Phát / tạm dừng và các lịch cũ. Lệnh chỉ thực hiện khi loa đã chọn là đầu ra mặc định và bộ điều khiển media tương thích.
+### Thông tin và tên loa
+Android: **Cài đặt → Thông tin loa**. Xem tên thật, model, màu, pin, âm lượng, serial, firmware và revision nếu loa trả về. Cập nhật thông tin bổ sung hoặc đọc lại nhận diện. Đổi tên thật ghi một lần, đọc lại xác nhận; áp dụng BOOM 3/MEGABOOM 3 đã xác minh. Tên hiển thị riêng chỉ đổi trong app. Không nhập tên thật quá 40 byte UTF-8.
 
-## 0.4.34 — Sửa âm lượng khi loa đã kết nối trước khi mở app
+### Giao diện
+Chọn một trong 20 mẫu màu/họa tiết, thay đổi kích thước hình loa. Mobile dùng preview nhẹ và tải ảnh gốc của mẫu đang chọn khi cần, kiểm tra hash; không nhét 20 PNG gốc vào APK. Android có thể dùng màu đã nhận diện, bật rung, toàn màn hình, đổi vị trí và kích thước nút nguồn/micro. Mac có nhập ảnh riêng, ngôn ngữ Việt/Anh, biểu tượng menu bar/Dock, khởi động cùng hệ thống và ẩn khi khởi động. Ảnh là bộ ảnh minh họa sản phẩm đã duyệt, không đại diện chính xác mọi loa tùy biến.
 
-Thanh âm lượng Mac ưu tiên CoreAudio HAL với đầu ra Bluetooth, dùng Standard Additions dự phòng. Khi loa UE đã chọn trùng đầu ra mặc định, thao tác chỉnh mức âm lượng Mac đồng thời gửi mức tương ứng qua RFCOMM trực tiếp, đọc lại âm lượng firmware. Hủy lệnh chờ nếu đổi đầu ra hoặc loa. Hai mức âm lượng được đồng bộ khi chỉnh Mac trên đúng loa này; đầu ra khác vẫn điều khiển riêng. Không tự ngắt kết nối hay khởi động lại loa. Cần kiểm chứng trên loa thật.
+### Hẹn giờ và điều khiển nhanh
+Android: bấm đồng hồ → thêm lịch → chọn hành động, giờ, lặp lại → lưu. Hỗ trợ bật/tắt, đặt âm lượng, mute/unmute, phát/dừng, bài trước/sau theo điều kiện. Có lịch một lần, theo ngày, hằng ngày, ngày làm việc, tuần/tháng. Cho phép chạy nền và báo thức nếu cần; lịch media cần đầu ra phù hợp. Có tự tắt khi ngừng nhạc (khi app mở), loa đọc pin khi còn 15%, widget và Quick Settings. Thêm widget từ launcher, thêm ô điều khiển từ bảng cài đặt nhanh Android.
 
-## 0.4.33 — Tạm dừng nhạc khi tắt loa
+Mac: mở Lịch tự động, chọn hành động nguồn/âm lượng/media, giờ hoặc hẹn nhanh, ngày lặp, lưu và bật lịch. Giữ Mac thức và app chạy; bỏ qua lịch quá hạn theo chính sách app.
 
-Khi yêu cầu tắt loa đang kết nối, ứng dụng gửi lệnh Pause riêng đến phiên phát media macOS trước khi ngắt loa; không dùng Play/Pause đảo trạng thái. Nếu bộ điều khiển media không khả dụng hoặc phản hồi chậm, loa vẫn tắt sau tối đa 1,5 giây chờ. Khả năng điều khiển phụ thuộc trình phát và bộ điều khiển tương thích.
+## Ảnh chụp giao diện thật
 
-## 0.4.32 — Tùy chọn khởi động
+Ảnh được chụp từ ứng dụng đã chạy bằng CI (macOS SwiftUI render, Android emulator, iOS simulator), không phải ảnh thiết kế hay ảnh do AI dựng. Mac dùng dữ liệu mẫu có nhãn; mobile CI không có loa Bluetooth vật lý. Do đó ảnh không chứng minh thao tác Bluetooth đã thành công trên loa thật.
 
-Tác vụ nhanh có **Khởi động cùng hệ thống** (Login Items của macOS qua ServiceManagement) và **Ẩn khi khởi động**. Mặc định tắt cả hai; có biểu tượng thanh menu để mở lại cửa sổ hoặc thoát. macOS có thể yêu cầu cho phép trong Cài đặt hệ thống. Tiếng Anh và Tropical là mặc định khi chưa lưu tùy chọn; giữ ngôn ngữ, ảnh loa và lịch đã lưu. Chỉ tải DMG sau khi CI xác minh thành công.
-
-
-## Fix lỗi mở app từ DMG — một lệnh
-
-```bash
-/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/fix-dmg.sh -o "$f"; /bin/bash "$f"'
-```
-
-Chỉ dùng cho app lấy từ repo của bạn. Lệnh kiểm tra định danh/chữ ký rồi xóa thuộc tính quarantine của đúng ứng dụng, không tắt Gatekeeper toàn hệ thống. App ký ad-hoc, chưa notarize; chữ ký ad-hoc không chứng minh danh tính nhà phát hành.
-
-## Cập nhật nhẹ và mở app — một lệnh
-
-```bash
-/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/build-install.sh -o "$f"; /bin/bash "$f"'
-```
-
-Lệnh cũ nay tải DMG CI đã kiểm chứng mới nhất thay vì tải toàn bộ kho mã nguồn. Giới hạn cứng 15.000.000 byte cho DMG và dung lượng file trong app; ảnh gốc nằm ngoài app, chỉ đóng gói thumbnail. Giữ cấu hình, lịch và cơ chế khôi phục khi lỗi. Terminal in commit mã nguồn thực tế của bản cài; nếu CI đang chạy, bản DMG có thể chưa chứa commit mới nhất. Nhà phát triển vẫn có thể chạy `bash ue-boom-control/scripts/build.sh` từ bản checkout cục bộ.
-
-## Ảnh sản phẩm và trạng thái nguồn — 0.4.30
-
-Danh sách gồm đúng 20 mẫu PNG minh họa đã duyệt, với thumbnail trong suốt có sẵn trong app. Khi mở app, đọc ảnh gốc đang chọn trên ổ đĩa, chỉ tải nếu thiếu hoặc hỏng. Khi đổi mẫu, hủy lượt tải trước, lưu thành công ảnh gốc mới rồi xóa ảnh gốc cũ. Nếu tải thất bại, giữ file cũ và hiển thị thumbnail của mẫu đang chọn. Không tạo lại thumbnail lúc chạy app. Ảnh nhập riêng được bảo toàn. Nền bốn mẫu Love, Sunset Red, Berry Pink và Ultraviolet Purple giảm độ bão hòa 25% so với gốc.
-
-| Phiên bản | Nguồn ảnh |
+### Mobile
+| Android | iOS |
 |---|---|
-| night | [Product image](https://images.thdstatic.com/productImages/12cb3c03-a9e2-44e8-b69f-1170eaf50020/svn/black-logitech-portable-audio-video-984-001348-64_1000.jpg) |
-| lagoon | [Product image](https://assets.mydeal.com.au/49555/ultimate-ears-boom-3-lagoon-blue-984-001554-portable-bluetooth-speaker-battery-life-15-hour-15339586_00.jpg?v=Bg9ZTFcXqLoVTRV) |
-| sunset | [Product image](https://www.therange.co.uk/media/3/4/1746546977_11_5408.jpg) |
-| ultraviolet | [Product image](https://www.bigw.com.au/medias/sys_master/images/images/hdd/h0d/133236405370910.jpg) |
-| forest | [Product image](https://cdn11.bigcommerce.com/s-q8jsr/images/stencil/2000x2000/products/1152/7300/Boom_3_Green_1__23261.1542635906.jpg?c=2) |
-| peach | [Product image](https://tm-prd-cdn.themarket.co.nz/resizer/view?b=productimages&h=1080&key=85491783f865cf66325c5dde39db9011&w=1080) |
-| cloud | [Product image](https://images.kabum.com.br/produtos/fotos/magalu/473985/xlarge/CAIXA-DE-SOM-BLUETOOTH-U_1763581908.jpg) |
-| storm | [Product image](https://www.bigw.com.au/medias/sys_master/images/images/hc3/hd3/135053156253726.jpg) |
-| jungle-grey | [Product image](https://cdn.cs.1worldsync.com/61/a2/61a2e093-80ed-458a-a2bb-d081247805a7.jpg) |
-| moon | [Product image](https://cdn.mos.cms.futurecdn.net/Fu3zozA27yiF3HTYxeT4En-1000-80.jpg) |
-| dusk | [Product image](https://cdn.officestationery.co.uk/products/EXR8LO984001624-454317-500/ue-boom-3-wireless-speaker-dusk.jpg) |
-| unicorn | [Product image](https://homeandliving.net.au/cdn/shop/products/ultimate-ears-boom-3-portable-bluetooth-speaker-46388032897325.jpg?v=1708748200) |
-| raincloud | [Product image](https://i5.walmartimages.com/asr/63fa9903-5372-4419-bcd3-36bc60a84463.ad3dd92f441168fdcebfae65a1b76213.jpeg?odnBg=FFFFFF&odnHeight=612&odnWidth=612) |
+| [Bộ ảnh thực tế Android 0.4.52](https://github.com/trisanghy/ue-boom-control/actions/runs/49081150994/artifacts/16662387566) | [Bộ ảnh thực tế iOS 0.3.12](https://github.com/trisanghy/ue-boom-control/actions/runs/49081150994/artifacts/16662004137) |
+| Trang chính, thao tác vuốt, Cài đặt, 20 mẫu ảnh, kích thước | Trang chính, Cài đặt, mẫu ảnh, giao diện mở rộng, kích thước |
 
-## Sửa tương thích build — 0.4.29
+Ảnh mới Android 0.4.55 và iOS được CI chụp và công bố cùng bản phát hành, kèm file BUILD.txt ghi commit. [Theo dõi lượt chụp mới](https://github.com/trisanghy/ue-boom-control/actions). Các bộ ảnh ở trên là bộ đã xác minh hiện có, không gắn nhãn 0.4.55 trước khi CI hoàn thành.
 
-Khắc phục lỗi build trên macOS 27.2 dùng Command Line Tools (Swift 6.4.2): chuyển trạng thái màu/ảnh sang ObservableObject, Published và StateObject thay cho macro State thiếu plugin. Giữ nguyên cấu hình, ảnh, màu và cơ chế thử lại âm lượng. CI macOS 15 không thay thế kiểm thử SDK mới.
-
-## Phiên bản màu loa và xác nhận âm lượng — 0.4.28
-
-Cài đặt có 20 mẫu BOOM 3: Night Black, Lagoon Blue, Sunset Red, Ultraviolet Purple, Forest Green, Seashell Peach, Denim, Cloud, Storm, Jungle Grey, Moon, Dusk, Unicorn, Raincloud, Jungle Bell, NY Kitty, Frozen Kingdom, Marble Marvel, Blue Dreams, Berry Fun. Hình dựng vải loa sắc nét theo độ phân giải màn hình, màu tham khảo, không phải ảnh chính hãng hoặc bản sao chính xác họa tiết myBOOM. Cho nhập ảnh thật (tối đa 25 MB) của bất kỳ bản đặt riêng nào, lưu cục bộ theo từng loa. Với ảnh riêng, nút +/- hiển thị riêng để không lệch vị trí bấm. Không đổi mức hỗ trợ giao thức của các đời UE khác.
-
-Nếu loa đọc lại mức âm lượng khác đích, gửi lại đúng giá trị tuyệt đối tối đa 3 lần. Nếu mất ACK, đọc lại trước khi thử ghi; nếu không còn phản hồi sau khi thử đọc lại, dừng và báo chưa xác nhận. Không lặp vô hạn hoặc tăng/giảm cộng dồn ngoài ý muốn. Bấm +/- nhanh có thể gộp thành đích mới khi đang đọc nền.
-
-Nguồn: [Logitech ra mắt BOOM 3](https://news.logitech.com/press-releases/news-details/2018/Introducing-Ultimate-Ears-BOOM-3-and-MEGABOOM-3-Packed-With-New-Features/default.aspx), [myBOOM Studio](https://news.logitech.com/press-releases/news-details/2019/Personalize-Your-Ultimate-Ears-Speaker-with-myBOOM-Studio/default.aspx), [các phiên bản RTINGS](https://www.rtings.com/speaker/reviews/ultimate-ears/boom-3), [bản độc quyền](https://www.imore.com/what-colors-does-ultimate-ears-boom-3-come). Không đóng gói ảnh sản phẩm bên thứ ba trong thay đổi này.
-
-## Tối ưu độ ổn định 0.4.27
-
-Đọc nền không đổi chữ nút nguồn hoặc làm nháy thanh âm lượng. Khi kéo, giữ mức đang chọn và gửi yêu cầu cuối theo thứ tự; đọc lỗi giữ mức xác nhận gần nhất và ghi rõ trong chẩn đoán. Lệnh nguồn ưu tiên hơn đọc RFCOMM nền, không cắt ngang lệnh ghi. Làm mới kết nối mỗi giây, đọc volume loa mục tiêu 3 giây, thử kết nối Classic sớm hơn. Không suy đoán tắt loa chỉ vì Mac mất kết nối. Tốc độ thực tế phụ thuộc firmware và Bluetooth.
-
-## Giao diện 0.4.26
-
-Khung loa lớn hơn, pin nhỏ ở góc trên trái (bấm để đọc lại), tên loa căn giữa và nút nguồn giữ nguyên. Gộp danh sách ghép đôi vào thông tin thiết bị; bấm trạng thái Classic khi chưa kết nối để kết nối thủ công. Thanh tiêu đề đồng màu nền gốc, icon đầu trang dùng icon app. Không đổi màu, chức năng Bluetooth, âm lượng hay media. Ảnh và DMG trên README là bản CI thành công gần nhất, có thể chưa bằng phiên bản mã nguồn mới nhất.
-
-## Tương thích
-
-| Thành phần | Phạm vi |
-|---|---|
-| DMG CI | Mac Apple Silicon, mục tiêu macOS 13 trở lên |
-| Media đầy đủ | Apple Silicon macOS 15+, helper media-control 0.9.1 cho 15 và 26+ |
-| macOS 13–14 | Mục tiêu hỗ trợ Bluetooth/âm lượng, không bật helper media; chưa thử phần cứng |
-| Intel | Có thể nghiên cứu build mã nguồn, chưa có DMG CI Intel |
-| Loa | Đã thử trên một BOOM 3; chưa đảm bảo các đời loa/firmware khác |
-
-Bản trước 0.4.24 đã được xác nhận điều khiển âm lượng trực tiếp và media trên Mac/loa thật. Phần đa ngôn ngữ và đóng gói 0.4.25 mới là preview; CI không kiểm thử loa vật lý.
-
-## Chức năng
-
-- **Kết nối:** ghép đôi loa trong Bluetooth macOS, chọn loa trong app, xác minh BLE ở bánh răng. Lấy hoặc nhập MAC Bluetooth của Mac đã ghép đôi; có thể cần Bluetooth Standby để bật loa từ xa.
-- **Nguồn và pin:** nút nguồn hoặc bấm thân hình loa ngoài vùng dấu +/− để bật/tắt. Phân biệt đã gửi lệnh và trạng thái kết nối. Đọc pin BLE định kỳ khoảng 10 phút hoặc yêu cầu loa đọc pin bằng giọng nói.
-- **Âm lượng loa:** thanh trái dùng RFCOMM `8D/8E/8F`, thang thực nghiệm 0–31. Đọc trước, ghi, chờ ACK, đọc lại. Bấm trực tiếp dấu +/− trên hình loa để tăng/giảm một nấc mà không bật/tắt nguồn; hỗ trợ mute và khôi phục mức trước đó, hiệu ứng giới hạn. Không khẳng định mọi firmware có giới hạn giống nhau.
-- **Âm lượng Mac:** thanh phải theo đầu ra hệ thống hiện tại, đồng bộ Control Center. Khi phát qua BOOM, hai thanh có thể thay đổi cùng nhau do AVRCP Absolute Volume.
-- **Media:** bài trước, phát/tạm dừng, bài sau qua media-control; tên bài, ca sĩ, timeline, tua nếu trình phát hỗ trợ. Không tự mở Apple Music hoặc giả lập phím. Cập nhật thông tin khoảng 2 giây.
-- **Âm báo:** gửi lệnh bật/tắt RFCOMM; sau bật 2 giây phát thử trên cùng kênh. Chưa xác minh lệnh đọc lại trạng thái âm báo.
-- **Lịch tự động:** một lần, ngày tùy chọn, hằng ngày, thứ 2–6. Hẹn bật/tắt, play/pause, tăng/giảm/đặt âm lượng riêng loa hoặc Mac, mute/unmute. Giữ app mở và Mac thức; bỏ qua lượt quá 5 phút. Lịch media chỉ chạy khi loa đã chọn là đầu ra mặc định.
-- **Cài đặt:** xác minh BLE, hủy tác vụ, sao chép log, kiểm tra media, chọn English hoặc Tiếng Việt; mặc định English. Một số thông báo chẩn đoán cũ vẫn có thể xuất hiện tiếng Việt hoặc theo ngôn ngữ hệ thống.
-
-Chưa có lệnh giành quyền phát, chỉnh EQ và cập nhật firmware đã xác minh. Không cần quyền Trợ năng cho media-control; cần quyền Bluetooth. Không chia sẻ log gốc chứa MAC hoặc thông tin cá nhân.
-
-## Ảnh chụp giao diện
-
-Ảnh chụp do CI render từ app thật, với dữ liệu minh họa được ghi nhãn (không phải loa thật). Xem [mã nguồn tạo ảnh](ue-boom-control/scripts/capture.sh) và [commit ảnh](ue-boom-control/screenshots/BUILD.md).
-
-**Hình loa có thể tương tác trực tiếp:** Bấm vào thân hình loa (ngoài vùng dấu +/−) để bật hoặc tắt loa, tương tự nút nguồn. Bấm trực tiếp dấu **+** trên hình để tăng âm lượng một nấc phần cứng, hoặc dấu **−** để giảm một nấc. Hai vùng này điều khiển âm lượng loa qua RFCOMM, chờ ACK và đọc lại mức thực tế, không kích hoạt bật/tắt nguồn. Không cần kéo thanh âm lượng.
+### macOS
 
 <!-- UE_GALLERY_BEGIN -->
-**Ảnh chụp từ mã nguồn:** `3d8d66f74013` · [CI chụp ảnh](https://github.com/trisanghy/ue-boom-control/actions/runs/48497731396) · [Thông tin ảnh](ue-boom-control/screenshots/BUILD.md)
+**Ảnh chụp từ mã nguồn:** `104331ecc7a4` · [CI chụp ảnh](https://github.com/trisanghy/ue-boom-control/actions/runs/49081180891) · [Thông tin ảnh](https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/BUILD.md)
 
 | Chức năng | Giao diện tiếng Việt |
 |---|---|
-| Toàn cảnh — đã kết nối | ![Toàn cảnh — đã kết nối](ue-boom-control/screenshots/main-vi.png?v=3d8d66f74013) |
-| Toàn cảnh — chưa kết nối | ![Toàn cảnh — chưa kết nối](ue-boom-control/screenshots/main-disconnected-vi.png?v=3d8d66f74013) |
-| Loa và nguồn | ![Loa và nguồn](ue-boom-control/screenshots/speaker-vi.png?v=3d8d66f74013) |
-| Thông tin | ![Thông tin](ue-boom-control/screenshots/device-vi.png?v=3d8d66f74013) |
-| Ghép đôi | ![Ghép đôi](ue-boom-control/screenshots/paired-vi.png?v=3d8d66f74013) |
-| Tác vụ nhanh | ![Tác vụ nhanh](ue-boom-control/screenshots/actions-vi.png?v=3d8d66f74013) |
-| Media và âm lượng | ![Media và âm lượng](ue-boom-control/screenshots/media-vi.png?v=3d8d66f74013) |
-| Lịch tự động | ![Lịch tự động](ue-boom-control/screenshots/schedule-vi.png?v=3d8d66f74013) |
-| Cài đặt | ![Cài đặt](ue-boom-control/screenshots/settings-vi.png?v=3d8d66f74013) |
-| Cài đặt nâng cao | ![Cài đặt nâng cao](ue-boom-control/screenshots/settings-advanced-vi.png?v=3d8d66f74013) |
-| Bộ sưu tập màu loa | ![Bộ sưu tập màu loa](ue-boom-control/screenshots/appearance-vi.png?v=3d8d66f74013) |
+| Toàn cảnh — đã kết nối | ![Toàn cảnh — đã kết nối](https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/main-vi.png?v=104331ecc7a4) |
+| Toàn cảnh — chưa kết nối | ![Toàn cảnh — chưa kết nối](https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/main-disconnected-vi.png?v=104331ecc7a4) |
+| Loa và nguồn | ![Loa và nguồn](https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/speaker-vi.png?v=104331ecc7a4) |
+| Thông tin | ![Thông tin](https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/device-vi.png?v=104331ecc7a4) |
+| Ghép đôi | ![Ghép đôi](https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/paired-vi.png?v=104331ecc7a4) |
+| Tác vụ nhanh | ![Tác vụ nhanh](https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/actions-vi.png?v=104331ecc7a4) |
+| Media và âm lượng | ![Media và âm lượng](https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/media-vi.png?v=104331ecc7a4) |
+| Lịch tự động | ![Lịch tự động](https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/schedule-vi.png?v=104331ecc7a4) |
+| Cài đặt | ![Cài đặt](https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/settings-vi.png?v=104331ecc7a4) |
+| Cài đặt nâng cao | ![Cài đặt nâng cao](https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/settings-advanced-vi.png?v=104331ecc7a4) |
+| Bộ sưu tập màu loa | ![Bộ sưu tập màu loa](https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/screenshots/appearance-vi.png?v=104331ecc7a4) |
 <!-- UE_GALLERY_END -->
 
-## Build và phát hành
+## Khi gặp lỗi
+- Không tìm thấy loa: ghép đôi lại trong cài đặt hệ điều hành, kiểm tra quyền Bluetooth, chọn đúng thiết bị BLE. Không thử gửi lệnh đến thiết bị chưa xác minh.
+- Bật từ xa không được: kiểm tra Bluetooth Standby và định danh host đã ghép đôi. MAC host khác MAC loa; iOS/Android không cung cấp MAC host thực cho mọi ứng dụng. Không nhập địa chỉ đoán.
+- Không chỉnh được âm lượng: kiểm tra đầu ra âm thanh và loa đang chọn, không dùng thiết bị khác trong lúc thử; chờ giao dịch xác nhận. iOS không có kênh RFCOMM tùy ý.
+- Không có bài hát: cấp quyền đọc media trên Android hoặc kiểm tra helper Mac; trình phát phải hỗ trợ thao tác.
+- Chưa đủ dự báo pin: cần mẫu xả hợp lệ, không tạo thời lượng giả. Nếu không có dữ liệu thì đọc pin lại.
+- APK không cập nhật: tải APK phát hành trực tiếp, kiểm tra chữ ký. Không gỡ app khi muốn giữ dữ liệu. IPA phải ký hợp lệ.
+- Hẹn giờ không chạy: kiểm tra quyền báo thức/chạy nền, đầu ra và điều kiện hệ điều hành; Mac cần thức/app mở.
 
-```bash
-git clone --branch main --single-branch https://github.com/trisanghy/ue-boom-control.git ue-boom-source && cd ue-boom-source/ue-boom-control && bash scripts/build.sh
-```
+## Mã nguồn, build và kỹ thuật
+- [macOS – SwiftUI](https://github.com/trisanghy/ue-boom-control/tree/main/ue-boom-control)
+- [Android – Kotlin](https://github.com/trisanghy/ue-boom-control/tree/experiment/mobile-ios-android/mobile/android) · [iOS – SwiftUI/CoreBluetooth](https://github.com/trisanghy/ue-boom-control/tree/experiment/mobile-ios-android/mobile/ios)
+- [Hướng dẫn build mobile và kiểm thử](https://github.com/trisanghy/ue-boom-control/tree/experiment/mobile-ios-android/mobile/README.md)
+- [Giao thức Bluetooth chi tiết (VI)](https://github.com/trisanghy/ue-boom-control/blob/main/ue-boom-control/docs/PROTOCOL.vi.md) · [EN](https://github.com/trisanghy/ue-boom-control/blob/main/ue-boom-control/docs/PROTOCOL.en.md)
+- [CI và bản build](https://github.com/trisanghy/ue-boom-control/actions) · [Báo lỗi](https://github.com/trisanghy/ue-boom-control/issues)
 
-Cần Apple Command Line Tools hoặc Xcode để tự build. CI chạy bộ kiểm thử Swift độc lập, typecheck, build, ký ad-hoc, kiểm tra DMG, tạo ảnh cả hai ngôn ngữ; commit DMG đã kiểm tra và SHA-256 độc lập với lỗi chụp ảnh, chỉ đưa đủ bộ ảnh lên khi chụp thành công; cập nhật thông tin build và README song ngữ lên đúng nhánh. Không tạo GitHub Release hoặc tag, không sửa main, không force-push.
+Mac tự build bằng Apple Command Line Tools/Xcode: `bash ue-boom-control/scripts/build.sh`. Mobile dùng JDK 17, Gradle 8.9, SDK 35 và XcodeGen/Xcode. CI kiểm tra mã, tạo gói cài và ảnh từ ứng dụng; CI không thay thế thử nghiệm loa vật lý. Nhánh LAB riêng dùng cho nghiên cứu và A/B, không đưa các lệnh thử nghiệm vào bản mobile.
 
-## Toàn bộ giao thức Bluetooth dịch ngược và cách triển khai
-
-**Nghiên cứu BOOM 3 bởi [trisanghy](https://github.com/trisanghy).** Công bố bảng mã đầy đủ trực tiếp trên README. [Tài liệu độc lập EN](ue-boom-control/docs/PROTOCOL.en.md) · [VI](ue-boom-control/docs/PROTOCOL.vi.md).
-
-### Bảng đối chiếu từng nút với giao thức và mã lệnh
-
-| Nút / điều khiển | Cơ chế | Lệnh / hành động |
-|---|---|---|
-| Nguồn / hình loa / bật cưỡng bức | BLE đã xác minh, theo dõi kết nối Classic | UUID nguồn; MAC host đã ghép đôi + `01` |
-| Tắt loa | BLE ưu tiên, Classic dự phòng nếu đã kết nối | MAC host + `02`; dự phòng `02 01 B6` |
-| Phần trăm pin / cập nhật | BLE Battery Service | Đọc `2A19`, 1 byte; khác lệnh đọc pin bằng giọng |
-| Loa đọc mức pin | RFCOMM | `02 01 6B` |
-| Dấu + / − trên hình loa | RFCOMM đọc–ghi–đọc lại | `8E → 8F → 8D → ACK → 8E/8F`; tăng/giảm một nấc, giới hạn 0–31 |
-| Thanh âm lượng trái | RFCOMM trực tiếp | Đổi % thành nấc; gửi `8D` và đọc lại |
-| Mute / unmute bên trái | RFCOMM | Đặt nấc 0 / khôi phục nấc khác 0 đã xác nhận của loa đó |
-| Thanh âm lượng phải | Standard Additions + CoreAudio | `set volume output volume N`; theo đầu ra mặc định, không tự đổi đầu ra |
-| Mute / unmute bên phải | Standard Additions / CoreAudio | `set volume with output muted` / `set volume without output muted`; kiểm tra lại |
-| Bài trước / Play-Pause / bài sau | media-control điều khiển trình phát Mac | `previous-track`, `toggle-play-pause`, `next-track`; không phải opcode của loa |
-| Tên bài, ca sĩ, timeline, trạng thái | JSON media-control | `get --micros --no-artwork`; ngoại suy chỉ lúc đang phát |
-| Kéo timeline | media-control | `seek SECONDS`; xác minh bài, thời lượng và điều kiện tua |
-| Bật âm báo | RFCOMM cùng phiên | `03 01 65 01`, đợi 2 giây, `04 01 6C 60 C0`; chỉ xác nhận đã gửi |
-| Tắt âm báo | RFCOMM | `03 01 65 00`; chưa có đọc lại trạng thái |
-| Chọn loa / Kết nối / Tự kết nối | IOBluetooth, CoreAudio đối chiếu định danh | Kết nối Classic; dò SDP và mở RFCOMM khi có lệnh |
-| Lấy MAC từ Mac / nhập MAC | Xác định controller Bluetooth host | MAC là tham số lệnh nguồn BLE, không phải lệnh độc lập |
-| Chọn BLE / hiện mọi BLE / xác minh / bỏ liên kết | CoreBluetooth scan, xác minh đặc tính, lưu ánh xạ Classic–BLE | Gợi ý UUID `61FE`, `FE9F`, `180F`; xác minh đặc tính nguồn ghi được; bỏ liên kết là xóa ánh xạ cục bộ |
-| Lịch nguồn / âm lượng loa / mute | Bộ hẹn giờ cục bộ gọi BLE/RFCOMM tương ứng | Không có opcode hẹn giờ riêng; app phải mở |
-| Lịch âm lượng Mac / mute / play-pause | Bộ hẹn giờ cục bộ gọi CoreAudio hoặc helper | Media chỉ chạy khi loa đã chọn là đầu ra hiện tại |
-| Thêm/sửa/xóa/bật lịch, lặp ngày, hẹn nhanh | Lưu cấu hình cục bộ | Không phát gói Bluetooth cho đến giờ chạy |
-| Cài đặt, ngôn ngữ, sao chép log, hủy, kiểm tra helper, mở Bluetooth macOS | UI/API macOS | Không phải lệnh gửi trực tiếp đến loa |
-
-### Cấu trúc frame và phân lớp giao thức
-
-Byte đầu đếm số byte tiếp theo, không tính chính nó. Với request thông thường, byte 1 là nhóm lệnh, byte 2 là opcode, sau đó là tham số. Đây là cấu trúc quan sát được, chưa phải đặc tả đầy đủ của Logitech. ACK 6 byte có dạng `05 00 00 GG OO SS`: nhóm `GG`, opcode `OO`, trạng thái `SS`; phản hồi thành công đã kiểm chứng của volume là `05 00 00 01 8D 00`. Trạng thái 0 không tự chứng minh thiết bị đã thực thi. Readback có opcode riêng, ví dụ `8F` cho `8E`. `LL` là độ dài thay đổi, dữ liệu trong dấu ngoặc nhọn chỉ là ký hiệu giữ chỗ.
-
-Classic SDP SPP UUID `1101` (đầy đủ `00001101-0000-1000-8000-00805F9B34FB`), kênh RFCOMM 1 trên loa thử. BLE là đường riêng, Battery Service `180F` / characteristic `2A19` và UUID nguồn riêng bên dưới. UUID quảng bá chỉ là gợi ý nhận diện. A2DP truyền âm thanh; AVRCP Absolute Volume đồng bộ âm lượng đầu ra Mac với loa; app không phát lệnh AVRCP thô. Media-control điều khiển trình phát trên Mac chứ không phải giao thức riêng của UE.
-
-### Ví dụ mã và quy trình xác nhận
-
-| Nấc âm lượng (thang UI 0–31) | TX |
-|---|---|
-| 0 (mục tiêu mute, cần xác minh giới hạn firmware) | `03 01 8D 00` |
-| 7 | `03 01 8D 07` |
-| 8 | `03 01 8D 08` |
-| 16 (~52%) | `03 01 8D 10` |
-| 25 | `03 01 8D 19` |
-| 31 (mức cao nhất quan sát được) | `03 01 8D 1F` |
-
-```text
-TX 02 01 8E       # đọc trước
-RX 03 01 8F 11    # nấc hiện tại 17
-TX 03 01 8D 10    # đặt nấc 16
-RX 05 00 00 01 8D 00
-# chờ khoảng 500 ms
-TX 02 01 8E
-RX 03 01 8F 10    # khớp đích mới xác nhận
-```
-
-Ví dụ bật nguồn với MAC host giả: `AA BB CC DD EE FF 01`; tắt: `AA BB CC DD EE FF 02`. Không dùng MAC của loa. Ưu tiên GATT write with response, xác minh đặc tính trước khi ghi; không suy ra nguồn vật lý từ ACK. Dùng bộ đệm frame đầy đủ để tránh dữ liệu RFCOMM bị chia/gộp. Timeout riêng từng bước 4 giây; nếu mất kết nối hoặc phản hồi không khớp, không báo thành công và không gửi lại mù. Chỉ đóng kênh RFCOMM lệnh, không ngắt A2DP. Dùng khóa chung tránh tranh chấp với pin/nguồn/âm báo; giữ delegate thêm một thời gian ngắn, bỏ kết quả nếu đổi loa. Chu kỳ đọc pin ~10 phút, volume loa ~5–6 giây (backoff khoảng 12 giây khi lỗi), volume Mac ~1 giây, media ~2 giây. Không ghi đè khi đang kéo slider.
-
-Các lệnh đã thử trên Mac:
-```sh
-osascript -e 'output volume of (get volume settings)'
-osascript -e 'set volume output volume 50'
-osascript -e 'output muted of (get volume settings)'
-media-control toggle-play-pause
-media-control next-track
-media-control previous-track
-media-control get --micros --no-artwork
-media-control seek 60
-```
-
-Chỉ cặp đọc/ghi âm lượng RFCOMM được xác nhận trực tiếp bằng thử nghiệm mới trên BOOM 3; các lệnh nguồn/pin/âm báo có mức bằng chứng ghi trong bảng, không khẳng định kiểm thử toàn bộ. Không phát lại opcode chưa hiểu. Chưa có mã xác minh cho giành quyền phát, EQ và firmware update.
-
-
-### Phạm vi bằng chứng
-
-Bắt 8.984 bản ghi Android HCI snoop của app chính hãng; quan sát 78 phản hồi `05 00 00 01 8D 00`. Sau đó thử đọc/đặt âm lượng bằng Swift IOBluetooth trên Mac với một BOOM 3 thật và xác nhận điều khiển được. Không suy rộng cho mọi loa hoặc firmware. ACK ghi thành công không nhất thiết chứng minh phần cứng đã thực thi.
-
-### Bluetooth Classic SPP / RFCOMM
-
-Payload HEX dưới đây không bao gồm header RFCOMM/L2CAP/HCI. Dò dịch vụ SPP UUID 0x1101 qua SDP; kênh 1 hoạt động trên mẫu thử nhưng không nên hard-code.
-
-| Chức năng | TX | RX / bằng chứng |
-|---|---|---|
-| Đặt âm lượng | `03 01 8D VV` | `05 00 00 01 8D 00` — thử loa thật |
-| Đọc âm lượng | `02 01 8E` | `03 01 8F VV` — thử loa thật |
-| Bật âm báo | `03 01 65 01` | `05 00 00 01 65 00` — HCI, đã tích hợp |
-| Tắt âm báo | `03 01 65 00` | `05 00 00 01 65 00` — HCI, đã tích hợp |
-| Thử âm báo | `04 01 6C 60 C0` | `05 00 00 01 6C 00` — HCI, đã tích hợp |
-| Loa đọc pin | `02 01 6B` | `05 00 00 01 6B 00` — HCI, đã tích hợp |
-| Tắt nguồn Classic | `02 01 B6` | ACK `05 00 00 01 B6 00` quan sát được; có thể ngắt kết nối |
-| Đọc tên loa | `02 01 6D` | `LL 01 6E <tên>` — quan sát, chưa có nút riêng |
-| Truy vấn liên quan phiên bản | `02 00 03` | `05 00 04 01 04 26` trên mẫu thử; chưa giải nghĩa từng byte |
-| Trạng thái định kỳ | `02 01 75` | `0E 01 76 <12 byte>`; chưa giải nghĩa các trường |
-
-`VV` là nấc âm lượng. Quan sát `02`–`1F`; app dùng thang thực nghiệm 0–31 (32 mức). Quy đổi `round(100 * VV / 31)` và `round(31 * clamp(percent, 0, 100)/100)`. Đọc trước khi tăng/giảm, giới hạn 0–31; lưu mức khác 0 để khôi phục mute. Ví dụ `03 01 8D 10` tương ứng nấc 16 (~52%); `02 01 8E` → `03 01 8F 11` là nấc 17. Lệnh cũ `04 01 BB 01 01` trả `05 00 00 01 BB 08` và không tăng trên BOOM 3; ý nghĩa mã `08` chưa rõ.
-
-### BLE GATT
-
-| Chức năng | UUID | Dữ liệu |
-|---|---|---|
-| Bật nguồn | `C6D6DC0D-07F5-47EF-9B59-630622B01FD3` | 6 byte MAC Bluetooth host từng ghép đôi, nối `01` |
-| Tắt nguồn | UUID như trên | 6 byte MAC host, nối `02` |
-| Đọc pin | `2A19` | Byte phần trăm 0–100 |
-
-Dùng cơ chế đã tích hợp trước đây, không phải tất cả được xác minh lại bởi HCI của lần thử âm lượng. Xác minh GATT của thiết bị đúng trước khi lưu liên kết. Bluetooth Standby có thể cần thiết cho bật từ xa. Không suy ra trạng thái nguồn vật lý chỉ từ mất kết nối.
-
-### Cách app xử lý kết nối
-
-- Dùng Classic baseband trước SDP; tái sử dụng bản ghi dịch vụ đã lưu. Timeout Classic 20 giây, SDP 15 giây, mở RFCOMM 15 giây. Không ghi nếu chưa mở kênh.
-- Dùng khóa tác vụ chung cho lệnh volume/âm báo/nguồn, nhận dữ liệu qua delegate, ghép frame theo byte độ dài, lọc đúng opcode, giới hạn bộ đệm, đóng phiên khi kết thúc. Không tự gửi lại lệnh thay đổi khi không biết kết quả.
-- Âm lượng: `02 01 8E` → kiểm tra `03 01 8F VV` → gửi `03 01 8D target` → chờ ACK `8D 00` → đợi khoảng 500 ms → đọc lại `8E`. Chỉ xác nhận nếu readback khớp; mỗi bước chờ khoảng 4 giây. Đọc mức định kỳ khoảng 5–6 giây khi sẵn sàng; không ghi đè thao tác đang kéo slider.
-- Bật âm báo: gửi `65 01`, đợi hai giây, gửi `6C 60 C0` trên cùng kênh. Không có lệnh đọc lại trạng thái âm báo đã xác minh.
-- Mac system volume: `osascript -e 'output volume of (get volume settings)'` và `osascript -e 'set volume output volume 50'`; kiểm tra định danh đầu ra CoreAudio trước/sau, đọc lại và đồng bộ khoảng 1 giây. AVRCP có thể đồng bộ volume loa với đầu ra Mac, không gửi thêm lệnh chỉ vì thanh kia đổi.
-- Media-control 0.9.1: `toggle-play-pause`, `next-track`, `previous-track`, `get --micros --no-artwork`, `seek 60`. Các nút media đã thử hoạt động; dữ liệu và seek phụ thuộc trình phát. Timeline dùng thời gian báo cáo, chỉ ngoại suy lúc đang phát, xác minh bài trước khi seek.
-
-### Các opcode quan sát được nhưng chưa giải nghĩa
-
-| TX | RX hoặc tiền tố |
-|---|---|
-| `02 00 06` | `0A 00 07 <data>` |
-| `02 01 BE` | `04 01 BF 01 13` |
-| `02 04 14` | `04 04 15 00 00` |
-| `02 01 7C` | `0F 01 7D <data>` |
-| `02 01 85` | `05 01 86 02 00 00` |
-| `02 01 77` | `03 01 78 04` (có biến thể) |
-| `02 01 60` | `03 01 61 00` |
-| `02 01 93` | `03 01 94 00` |
-| `02 04 44` | `03 04 45 00` |
-| `02 01 88` | `08 01 89 <data>` |
-| `02 01 9B` | `03 01 9C FF` |
-| `02 01 63` | `03 01 64 00` |
-| `03 01 7E XX` | `LL 01 7F <data>` |
-| `02 01 B7` | `03 01 B8 00/01` |
-| `02 01 96` | `04 01 97 00 0F` |
-| `02 04 2A` | `03 04 2B 01` |
-
-Các mã ghi ACK 0 khác: `01:62`, `01:79`, `01:8A`, `01:95`, `01:B9`, `04:26`. Không phát lại tùy tiện: chưa hiểu ý nghĩa. EQ, đọc trạng thái âm báo, giành quyền phát chưa giải mã. Không công bố MAC thật/serial/HCI thô.
-
-
-## Ghi nhận
-
-Nghiên cứu và triển khai bởi [trisanghy](https://github.com/trisanghy), tham khảo [countableSet/ue-boom-re](https://github.com/countableSet/ue-boom-re), [skilo-sh/Reversing-UE-Boom](https://github.com/skilo-sh/Reversing-UE-Boom) và [ungive/media-control](https://github.com/ungive/media-control) (BSD-3-Clause). Đây là tiện ích độc lập, không liên kết với Logitech hoặc Ultimate Ears. Chưa tự đặt giấy phép mới cho mã nguồn tác giả.
+## Quyền riêng tư và ghi nhận
+Ứng dụng không yêu cầu tài khoản; dữ liệu lựa chọn loa, lịch và lịch sử pin lưu cục bộ. GitHub được dùng để tải ảnh và bản cập nhật. Quyền Bluetooth, media, micro và chạy nền chỉ phục vụ chức năng tương ứng. Không đăng log có MAC, serial hoặc nội dung riêng tư. Ultimate Ears và Logitech là thương hiệu của chủ sở hữu tương ứng; đây không phải ứng dụng chính thức của Logitech.
