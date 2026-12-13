@@ -1061,6 +1061,7 @@ class MainActivity : Activity() {
                 active,route,annotation,annotationAt,cached,age,first?.tx,first?.txAt,first?.rx,first?.rxAt,first?.latency,first?.ignored?.joinToString(","),
                 second?.tx,second?.txAt,second?.rx,second?.rxAt,second?.latency,second?.ignored?.joinToString(","),r?.overlap9,r?.sameSoc,status))
             if(!destroyed){
+                if(!run.cancelled && classic?.address==run.address)r?.charging?.let{storePairedBattery(run.address,LabDiagnostics.hex(it),System.currentTimeMillis(),mode,startVolume ?: -1)}
                 if(labProbeRun===run){
                     run.index++
                     if(status=="ok")run.successes++
@@ -1886,7 +1887,7 @@ class MainActivity : Activity() {
                 val latest=data.lastOrNull()
                 val percent=batteryValue ?: latest?.percent
                 body.addBlock(label("Lịch sử pin",15f,Color.WHITE,true),0)
-                body.addBlock(label(if(labRemoteEnabled(address))"Đang kiểm thử · ưu tiên lệnh test" else "Cập nhật mỗi 5 giây khi Bluetooth rảnh",11f,accent),4)
+                body.addBlock(label(if(labRemoteEnabled(address) && (labProgressRemoteActive || (labRemoteQueueAddress==address && labRemoteQueueCount>0)))"Đang kiểm thử · lấy mẫu pin từ bài test hoặc lúc rảnh" else "Cập nhật mỗi 5 giây khi Bluetooth rảnh",11f,accent),4)
                 val ranges=row()
                 for((hours,title) in listOf(6 to "6 giờ",24 to "24 giờ",168 to "7 ngày")){
                     ranges.addWeight(button(title,hours==range){batteryRangeHours=hours;refreshBatteryDashboard()},if(hours==6)0 else 6)
@@ -1905,6 +1906,7 @@ class MainActivity : Activity() {
                     else->String.format(java.util.Locale.US,"Dòng xả gần nhất: %.0f mA (ước tính sơ bộ)",trial.average)
                 }
                 body.addBlock(label(trialText,13f,0xffffa04d.toInt(),true),4)
+                if(lastRaw!=null && (forecast.charging || trial==null))body.addBlock(label("Dòng trung bình loa báo: "+lastRaw.currentRaw+" (giá trị thô"+if(forecast.charging)", đang cắm sạc)" else ")",10f,0xffb6c7ca.toInt()),3)
                 if(liveTrial==null && trial!=null){
                     val stamp=java.text.SimpleDateFormat("HH:mm · dd/MM",java.util.Locale.getDefault()).format(java.util.Date(trial.at))
                     body.addBlock(label(if(cachedTrial!=null)"Kết quả gần nhất · $stamp · pin "+trial.percent+"%" else "Mẫu xả thực tế gần nhất · $stamp · chưa đủ trung bình 5 phút",10f,0xffb6c7ca.toInt()),3)
@@ -2502,7 +2504,7 @@ class MainActivity : Activity() {
             if(sample!=null){
                 append("\nSOC thô: "+sample.chargeRaw)
                 append("\nNhiệt độ thô: "+sample.temperatureRaw+" · decoder: "+String.format(java.util.Locale.US,"%.1f",sample.vendorTemperatureC))
-                append("\nĐiện áp thô: "+sample.voltageRaw+"\nTải âm thanh thô: "+sample.currentRaw)
+                append("\nĐiện áp thô: "+sample.voltageRaw+"\nDòng trung bình thô: "+sample.currentRaw)
                 append("\nThời gian thô: "+sample.timeRaw+" / "+sample.vendorTimeRaw)
                 append("\nCờ sạc: 0x"+sample.flags.toString(16)+" · bộ đếm: "+sample.counterRaw)
             }
@@ -4073,6 +4075,7 @@ class MainActivity : Activity() {
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return false
         if(adapter?.isEnabled!=true || (!volumeVerified && !routedToSpeaker() && batteryLinkedBle()==null))return false
         val selected=classic ?: return false
+        if(labRemoteEnabled(selected.address) && (labRemoteBusy || labProgressRemoteActive || (labRemoteQueueAddress==selected.address && labRemoteQueueCount>0)))return false
         if(readPairedBattery(selected))return true
         val d=batteryLinkedBle() ?: selected
         lastBatteryAttempt=now;connectBle(d,BleTask.BATTERY,identityConfirmed=true)
