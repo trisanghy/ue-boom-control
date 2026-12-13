@@ -562,12 +562,14 @@ class MainActivity : Activity() {
     private var lastTrackTint:Int?=null
     private val maintenanceWorker=Executors.newSingleThreadExecutor()
     private var updateChecking=false
+    private var updateCancellation:UpdateCancellation?=null
     private var updateStatus="Kiểm tra phiên bản"
     private var pendingInstaller=false
     private fun checkRelease(manual:Boolean=false){
-        if(destroyed || updateChecking)return
-        if(!manual)return
+        if(destroyed || !manual || pendingInstaller)return
+        if(updateChecking){if(updateCancellation?.cancelled==true)feedback("Đang dừng lượt cập nhật trước.");return}
         updateChecking=true
+        val cancellation=UpdateCancellation();updateCancellation=cancellation
         val panel=column().apply{setPadding(dp(18),dp(8),dp(18),dp(18))}
         val loading=row().apply{setPadding(dp(12),dp(12),dp(12),dp(12));background=bg(0x0effffff,16)}
         val spinner=ProgressBar(this).apply{isIndeterminate=true;indeterminateTintList=ColorStateList.valueOf(accent)}
@@ -578,12 +580,23 @@ class MainActivity : Activity() {
         words.addBlock(progressMessage,5);loading.addWeight(words,12);panel.addBlock(loading,0)
         panel.addBlock(label("Phiên bản hiện tại: "+packageManager.getPackageInfo(packageName,0).versionName,11f,0xffb6c7ca.toInt()),10)
         val progress=AlertDialog.Builder(this).setCancelable(false).create()
+        val actions=row().apply{gravity=Gravity.END}
+        actions.addView(button("Hủy cập nhật",true){
+            cancellation.cancel()
+            updateStatus="Đã hủy cập nhật"
+            progress.dismiss()
+        },LinearLayout.LayoutParams(-2,dp(42)))
+        panel.addBlock(actions,14)
         showCompactUpdateDialog(progress,panel)
         maintenanceWorker.execute{
-            val result=runCatching{ApkUpdater.download(this){message->main.post{if(!destroyed && progress.isShowing)progressMessage.text=message}}}
+            val result=runCatching{ApkUpdater.download(this,cancellation){message->main.post{if(!destroyed && !cancellation.cancelled && progress.isShowing)progressMessage.text=message}}}
             main.post{
-                updateChecking=false
-                if(destroyed)return@post
+                updateChecking=false;updateCancellation=null
+                if(cancellation.cancelled || destroyed){
+                    ApkUpdater.discard(this)
+                    if(!destroyed){updateStatus="Đã hủy cập nhật";feedback(updateStatus);progress.dismiss()}
+                    return@post
+                }
                 progress.dismiss()
                 if(result.isSuccess){
                     val file=result.getOrNull()
@@ -2879,6 +2892,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
     }
     override fun onDestroy(){
+        updateCancellation?.cancel()
         destroyed=true;ScheduleService.uiForeground=false;ScheduleService.uiBusy=busy || gattBusy || liveVolume;Handler(Looper.getMainLooper()).postDelayed({if(!ScheduleService.uiForeground)ScheduleService.uiBusy=false},1500);stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);runCatching{audio.unregisterAudioDeviceCallback(routeCallback)};artworkWorker.shutdownNow();mediaWorker.shutdownNow();mediaCommands.shutdownNow();maintenanceWorker.shutdownNow();batteryWorker.execute{batteryHistory.close()};batteryWorker.shutdown();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
     }
     private fun appearance(){

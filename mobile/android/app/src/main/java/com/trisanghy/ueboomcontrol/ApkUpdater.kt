@@ -25,8 +25,8 @@ internal object ApkUpdater{
     private const val api="https://api.github.com/repos/trisanghy/ue-boom-control"
     private const val branch="experiment/mobile-ios-android"
     private data class Artifact(val id:Long,val name:String,val version:String,val digest:String?)
-    private fun newestArtifact(installed:String):Pair<Artifact?,Boolean>{
-        val result=JSONObject(text("$api/actions/artifacts?per_page=100",4*1024*1024)).getJSONArray("artifacts")
+    private fun newestArtifact(installed:String,cancellation:UpdateCancellation):Pair<Artifact?,Boolean>{
+        val result=JSONObject(text("$api/actions/artifacts?per_page=100",4*1024*1024,cancellation)).getJSONArray("artifacts")
         var best:Artifact?=null
         var available=false
         for(i in 0 until result.length()){
@@ -44,30 +44,31 @@ internal object ApkUpdater{
         }
         return best to available
     }
-    private fun connection(url:String):HttpURLConnection {
+    private fun connection(url:String,cancellation:UpdateCancellation):HttpURLConnection {
+        cancellation.check()
         require(url.startsWith("https://"))
-        return (URL(url).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=20000;setRequestProperty("User-Agent","BOOM-Control-Android");setRequestProperty("Accept","application/vnd.github+json")}
+        return cancellation.track((URL(url).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=20000;setRequestProperty("User-Agent","BOOM-Control-Android");setRequestProperty("Accept","application/vnd.github+json")})
     }
-    private fun text(url:String,limit:Int):String{
-        val c=connection(url)
+    private fun text(url:String,limit:Int,cancellation:UpdateCancellation):String{
+        val c=connection(url,cancellation)
         try{
-            require(c.responseCode==200){"Máy chủ trả lỗi "+c.responseCode}
+            cancellation.check();require(c.responseCode==200){"Máy chủ trả lỗi "+c.responseCode}
             val out=java.io.ByteArrayOutputStream()
-            c.inputStream.use{input->val b=ByteArray(8192);while(true){val n=input.read(b);if(n<0)break;require(out.size()+n<=limit){"Phản hồi quá lớn"};out.write(b,0,n)}}
+            c.inputStream.use{input->val b=ByteArray(8192);while(true){cancellation.check();val n=input.read(b);cancellation.check();if(n<0)break;require(out.size()+n<=limit){"Phản hồi quá lớn"};out.write(b,0,n)}}
             return out.toString("UTF-8")
-        }finally{c.disconnect()}
+        }finally{cancellation.release(c);c.disconnect()}
     }
     private fun flags()=if(Build.VERSION.SDK_INT>=28)PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
     private fun signatures(info:PackageInfo)=if(Build.VERSION.SDK_INT>=28)info.signingInfo?.apkContentsSigners?.map{it.toCharsString()}?.toSet().orEmpty() else info.signatures?.map{it.toCharsString()}?.toSet().orEmpty()
     private fun version(info:PackageInfo)=if(Build.VERSION.SDK_INT>=28)info.longVersionCode else info.versionCode.toLong()
     fun file(context:Context)=File(context.cacheDir,"verified-update.apk")
-    private fun downloadArtifact(context:Context,installed:PackageInfo,artifact:Artifact,progress:(String)->Unit):File{
+    private fun downloadArtifact(context:Context,installed:PackageInfo,artifact:Artifact,cancellation:UpdateCancellation,progress:(String)->Unit):File{
         val zip=File(context.cacheDir,"update-ci.zip")
         val temp=File(context.cacheDir,"update.part")
         val target=file(context)
         zip.delete();temp.delete()
         try{
-            val connection=connection("https://nightly.link/trisanghy/ue-boom-control/actions/artifacts/"+artifact.id+".zip")
+            val connection=connection("https://nightly.link/trisanghy/ue-boom-control/actions/artifacts/"+artifact.id+".zip",cancellation)
             val digest=MessageDigest.getInstance("SHA-256")
             try{
                 require(connection.responseCode==200){"APK CI chưa tải được (HTTP "+connection.responseCode+")."}
@@ -77,14 +78,14 @@ internal object ApkUpdater{
                 connection.inputStream.use{input->zip.outputStream().use{out->
                     val buffer=ByteArray(65536)
                     while(true){
-                        val n=input.read(buffer);if(n<0)break
+                        cancellation.check();val n=input.read(buffer);cancellation.check();if(n<0)break
                         done+=n;require(done<=maxBytes){"Tệp CI quá lớn"}
                         digest.update(buffer,0,n);out.write(buffer,0,n)
                         val pct=if(total>0)done*100/total else done/1048576
                         if(pct!=last){last=pct;progress(if(total>0)"Đang tải APK CI "+artifact.version+" · $pct%" else "Đã tải $pct MB")}
                     }
                 }}
-            }finally{connection.disconnect()}
+            }finally{cancellation.release(connection);connection.disconnect()}
             if(artifact.digest!=null)require(hex(digest.digest())==artifact.digest.lowercase()){"SHA-256 tệp CI không khớp"}
             val name="BOOM-Control-"+artifact.version+".apk"
             var sums:String?=null
@@ -93,6 +94,7 @@ internal object ApkUpdater{
                 var entry=input.nextEntry
                 var count=0
                 while(entry!=null){
+                    cancellation.check()
                     require(++count<=32){"Gói CI không hợp lệ"}
                     val entryName=entry.name
                     if(!entry.isDirectory && entryName in listOf(name,"SHA256SUMS.txt")){
@@ -102,12 +104,12 @@ internal object ApkUpdater{
                         val output=if(entryName==name){require(!found);found=true;temp.outputStream()}else{require(sums==null);memory}
                         output.use{out->
                             val buffer=ByteArray(65536)
-                            while(true){val n=input.read(buffer);if(n<0)break;bytes+=n;require(bytes<=limit){"Nội dung gói CI quá lớn"};out.write(buffer,0,n)}
+                            while(true){cancellation.check();val n=input.read(buffer);cancellation.check();if(n<0)break;bytes+=n;require(bytes<=limit){"Nội dung gói CI quá lớn"};out.write(buffer,0,n)}
                         }
                         if(entryName=="SHA256SUMS.txt")sums=memory.toString("UTF-8")
                     }else if(!entry.isDirectory){
                         var bytes=0L;val buffer=ByteArray(8192)
-                        while(true){val n=input.read(buffer);if(n<0)break;bytes+=n;require(bytes<=65536){"Tệp không mong đợi trong gói CI"}}
+                        while(true){cancellation.check();val n=input.read(buffer);cancellation.check();if(n<0)break;bytes+=n;require(bytes<=65536){"Tệp không mong đợi trong gói CI"}}
                     }
                     input.closeEntry();entry=input.nextEntry
                 }
@@ -116,25 +118,39 @@ internal object ApkUpdater{
             val expected=sums?.lineSequence()?.map{it.trim().split(Regex("\\s+"),limit=2)}?.firstOrNull{it.size==2 && it[1].removePrefix("*")==name}?.get(0)?.lowercase()
             require(expected?.matches(Regex("[a-f0-9]{64}"))==true){"Thiếu SHA-256 APK"}
             val sha=MessageDigest.getInstance("SHA-256")
-            temp.inputStream().use{input->val b=ByteArray(65536);while(true){val n=input.read(b);if(n<0)break;sha.update(b,0,n)}}
+            temp.inputStream().use{input->val b=ByteArray(65536);while(true){cancellation.check();val n=input.read(b);cancellation.check();if(n<0)break;sha.update(b,0,n)}}
             require(hex(sha.digest())==expected){"SHA-256 APK không khớp"}
-            val archive=context.packageManager.getPackageArchiveInfo(temp.absolutePath,flags()) ?: error("APK không hợp lệ")
+            cancellation.check();val archive=context.packageManager.getPackageArchiveInfo(temp.absolutePath,flags()) ?: error("APK không hợp lệ")
             require(archive.packageName==context.packageName && archive.versionName==artifact.version && version(archive)>version(installed)){"Sai ứng dụng hoặc phiên bản"}
             require(signatures(installed).isNotEmpty() && signatures(installed)==signatures(archive)){"Chữ ký APK không trùng bản đang cài"}
-            target.delete();require(temp.renameTo(target)){"Không lưu được APK"}
+            cancellation.check();target.delete();cancellation.check();require(temp.renameTo(target)){"Không lưu được APK"}
             return target
         }finally{zip.delete();temp.delete()}
     }
     private fun hex(bytes:ByteArray)=bytes.joinToString(""){"%02x".format(it.toInt() and 255)}
-    fun download(context:Context,progress:(String)->Unit):File?{
+    fun discard(context:Context){
+        File(context.cacheDir,"update.part").delete()
+        File(context.cacheDir,"update-ci.zip").delete()
+        file(context).delete()
+    }
+    fun download(context:Context,cancellation:UpdateCancellation,progress:(String)->Unit):File?{
+        try{
+            cancellation.check()
+            return downloadInternal(context,cancellation,progress).also{cancellation.check()}
+        }finally{
+            if(cancellation.cancelled)discard(context)
+        }
+    }
+    private fun downloadInternal(context:Context,cancellation:UpdateCancellation,progress:(String)->Unit):File?{
         val pm=context.packageManager
         val installed=pm.getPackageInfo(context.packageName,flags())
-        val releases=JSONArray(text("https://api.github.com/repos/trisanghy/ue-boom-control/releases?per_page=30",2*1024*1024))
+        val releases=JSONArray(text("https://api.github.com/repos/trisanghy/ue-boom-control/releases?per_page=30",2*1024*1024,cancellation))
         var bestVersion=installed.versionName ?: "0.0.0"
         var apkUrl:String?=null
         var checksumUrl:String?=null
         var apkName:String?=null
         for(i in 0 until releases.length()){
+            cancellation.check()
             val release=releases.getJSONObject(i)
             if(release.optBoolean("draft") || !release.optString("tag_name").startsWith("android-v"))continue
             val assets=release.optJSONArray("assets") ?: continue
@@ -154,39 +170,40 @@ internal object ApkUpdater{
                 }
             }
         }
-        val artifactResult=runCatching{newestArtifact(installed.versionName ?: "0.0.0")}
+        val artifactResult=runCatching{newestArtifact(installed.versionName ?: "0.0.0",cancellation)}
+        cancellation.check()
         val artifact=artifactResult.getOrNull()?.first
-        if(artifact!=null && (apkUrl==null || ComfortPolicy.newer(artifact.version,bestVersion)))return downloadArtifact(context,installed,artifact,progress)
+        if(artifact!=null && (apkUrl==null || ComfortPolicy.newer(artifact.version,bestVersion)))return downloadArtifact(context,installed,artifact,cancellation,progress)
         val url=apkUrl ?: run{
             if(artifactResult.isFailure)throw IllegalStateException("Không kiểm tra được APK từ CI.",artifactResult.exceptionOrNull())
             if(!artifactResult.getOrThrow().second && releases.length()==0)error("Chưa có APK được công bố; không thể xác nhận đây là bản mới nhất.")
             return null
         }
-        val hashText=text(checksumUrl!!,65536)
+        val hashText=text(checksumUrl!!,65536,cancellation)
         val expected=hashText.lineSequence().map{it.trim().split(Regex("\\s+"),limit=2)}.firstOrNull{it.size==2 && it[1].removePrefix("*")==apkName}?.get(0)?.lowercase()
         require(expected?.matches(Regex("[a-f0-9]{64}"))==true){"Thiếu SHA-256 hợp lệ"}
         val target=file(context);val temp=File(context.cacheDir,"update.part")
         temp.delete();target.delete()
         try{
-            val c=connection(url);val digest=MessageDigest.getInstance("SHA-256")
+            val c=connection(url,cancellation);val digest=MessageDigest.getInstance("SHA-256")
             try{
-                require(c.responseCode==200){"Tải APK thất bại"}
+                cancellation.check();require(c.responseCode==200){"Tải APK thất bại"}
                 val total=c.contentLengthLong
                 require(total<=maxBytes){"APK quá lớn"}
                 var done=0L;var last=-1L
                 c.inputStream.use{input->temp.outputStream().use{output->
                     val b=ByteArray(65536)
-                    while(true){val n=input.read(b);if(n<0)break;done+=n;require(done<=maxBytes){"APK quá lớn"};digest.update(b,0,n);output.write(b,0,n)
+                    while(true){cancellation.check();val n=input.read(b);cancellation.check();if(n<0)break;done+=n;require(done<=maxBytes){"APK quá lớn"};digest.update(b,0,n);output.write(b,0,n)
                         val pct=if(total>0)done*100/total else done/1048576
                         if(pct!=last){last=pct;progress(if(total>0)"Đang tải $bestVersion · $pct%" else "Đã tải $pct MB")}
                     }
                 }}
-            }finally{c.disconnect()}
+            }finally{cancellation.release(c);c.disconnect()}
             require(digest.digest().joinToString(""){"%02x".format(it.toInt() and 255)}==expected){"SHA-256 không khớp"}
-            val archive=pm.getPackageArchiveInfo(temp.absolutePath,flags()) ?: error("APK không hợp lệ")
+            cancellation.check();val archive=pm.getPackageArchiveInfo(temp.absolutePath,flags()) ?: error("APK không hợp lệ")
             require(archive.packageName==context.packageName && version(archive)>version(installed)){"Sai ứng dụng hoặc phiên bản"}
             require(signatures(installed).isNotEmpty() && signatures(installed)==signatures(archive)){"Chữ ký APK khác bản đang cài. Không thể cập nhật an toàn."}
-            require(temp.renameTo(target)){"Không lưu được APK"}
+            cancellation.check();require(temp.renameTo(target)){"Không lưu được APK"}
             return target
         }finally{temp.delete()}
     }
