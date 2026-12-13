@@ -100,7 +100,7 @@ jobs:
               # Retry only repository/dependency resolution failures. A missing
               # plugin marker can be a transient Google/Maven metadata response;
               # refresh Gradle's cached metadata on the next bounded attempt.
-              if [ "$attempt" = 3 ] || ! grep -Eqi 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset|Could not find|Could not resolve|Plugin \\[id: .* was not found|Could not get resource|Temporary failure in name resolution|UnknownHostException' "$log"; then exit 1; fi
+              if [ "$attempt" = 3 ] || ! grep -Eqi 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset|Could not find|Could not resolve|Plugin .* was not found|Could not get resource|Temporary failure in name resolution|UnknownHostException' "$log"; then exit 1; fi
               sleep $((attempt*30))
             done
           fi
