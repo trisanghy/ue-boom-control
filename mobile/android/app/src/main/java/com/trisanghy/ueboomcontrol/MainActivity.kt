@@ -1244,7 +1244,12 @@ class MainActivity : Activity() {
             val registered=if(register)runCatching{LabGitExchange.put(config,"channels/"+config.channel+".txt","BOOM_LAB_CHANNEL_V1\nchannel="+config.channel+"\n")}.getOrDefault(false) else true
 
             val sent=if(pending!=null && pendingId!=null)runCatching{LabGitExchange.put(config,"results/"+config.channel+"/"+pendingId+".txt",pending)}.getOrDefault(false) else false
-            val raw=if(pending==null)runCatching{LabGitExchange.get(config,"tasks/"+config.channel+".json")}.getOrNull() else null
+            val raw=if(pending==null){
+                // Separate queue keeps older apps and unfinished normal batches compatible.
+                val ab=runCatching{LabGitExchange.get(config,"ab-tasks/"+config.channel+".json")}.getOrNull()
+                if(ab!=null && LabGitExchange.tasks(ab,System.currentTimeMillis()).any{it.id !in completedIds})ab
+                else runCatching{LabGitExchange.get(config,"tasks/"+config.channel+".json")}.getOrNull()
+            }else null
             val batch=raw?.let{LabGitExchange.batch(it)}
             val candidates=raw?.let{LabTaskQueue.pending(LabGitExchange.tasks(it,System.currentTimeMillis()),completedIds){t->t.id}}
             val task=candidates?.firstOrNull()
@@ -1286,7 +1291,7 @@ class MainActivity : Activity() {
                     else labRemoteResult(address,task.id,"not_started","Speaker not ready")
                     return@post
                 }
-                val name=when(task.action){"read_identity"->"Đọc model và màu";"read_firmware"->"Đọc firmware";"read_hardware"->"Đọc phần cứng";"sound_test"->"Thử âm báo";"announce_battery"->"Loa đọc pin";"battery_pair"->"Đọc cặp dữ liệu pin";"read_volume"->"Đọc âm lượng";"volume_battery"->"Đặt âm lượng "+task.target+"/31 và đọc pin";else->"Thử âm lượng "+task.target+"/31"}
+                val name=when(task.action){"volume_ab"->"So sánh A/B âm lượng";"read_identity"->"Đọc model và màu";"read_firmware"->"Đọc firmware";"read_hardware"->"Đọc phần cứng";"sound_test"->"Thử âm báo";"announce_battery"->"Loa đọc pin";"battery_pair"->"Đọc cặp dữ liệu pin";"read_volume"->"Đọc âm lượng";"volume_battery"->"Đặt âm lượng "+task.target+"/31 và đọc pin";else->"Thử âm lượng "+task.target+"/31"}
                 val progress=labBeginProgress(address,"Kiểm tra từ GitHub","GitHub · "+task.id,listOf(name))
                 progress.start(0,SystemClock.elapsedRealtime())
                 labProgressRemoteActive=true;labProgressRemoteCancelled=false
@@ -1301,7 +1306,7 @@ class MainActivity : Activity() {
                 val testRevision=volumeRevision
                 val testEpoch=recoveryEpoch
                 val allowedToContinue={ labRemoteEnabled(address) && !labProgressRemoteCancelled && volumeRevision==testRevision && recoveryEpoch==testEpoch && !Thread.currentThread().isInterrupted && System.currentTimeMillis()<task.expires }
-                direct(name,passive=true,completion={result->
+                direct(name,passive=true,testTimeoutSeconds=if(task.action=="volume_ab")18 else null,completion={result->
                     val cancelled=labProgressRemoteCancelled || volumeRevision!=testRevision || recoveryEpoch!=testEpoch
                     labProgressRemoteActive=false;labProgressRemoteCancelled=false
                     progress.finish(0,SystemClock.elapsedRealtime(),ok && !cancelled)
@@ -1314,7 +1319,20 @@ class MainActivity : Activity() {
                         labRemoteResult(address,task.id,if(cancelled)"cancelled" else if(ok)"ok" else "failed",details+context)
                     }
                 }){socket->
-                    if(task.action in setOf("read_identity","read_firmware","read_hardware","sound_test","announce_battery")){
+                    if(task.action=="volume_ab"){
+                        val start=readVolume(socket)
+                        if(!LabRemoteVolumePolicy.targetAllowed(start) || !allowedToContinue()){
+                            details="ab_rejected=baseline_above_cap_or_cancelled\nvolume_before="+start
+                            null
+                        }else{
+                            val report=LabVolumeAB.run(start,task.reverse,{readVolume(socket)},
+                                {packet->Protocol.volumeWrite(socket.inputStream,socket.outputStream,packet)},
+                                {Thread.sleep(it)},{SystemClock.elapsedRealtime()},allowedToContinue)
+                            details=report.log()+"\nab_reverse="+task.reverse+"\nab_baseline="+start+"\nab_transport=shared_secure_socket"
+                            ok=report.ok && allowedToContinue()
+                            if(ok)start else null
+                        }
+                    }else if(task.action in setOf("read_identity","read_firmware","read_hardware","sound_test","announce_battery")){
                         if(!allowedToContinue())throw java.io.InterruptedIOException("test_cancelled")
                         details=when(task.action){
                             "read_identity"->{
@@ -1515,7 +1533,7 @@ class MainActivity : Activity() {
             labSetTestMode(address,!remote)
             labRefreshTestSettings()
         },8)
-        tile.addBlock(label("Tự nhận bài kiểm thử pin, âm lượng 0–30%, nhạc, nhận diện loa, firmware, phần cứng và âm báo. Gửi kết quả cả khi thu nhỏ app; tối đa 3 giờ mỗi phiên. Chỉ gửi log kỹ thuật công khai, không gửi thông tin cá nhân.",11f,0xffb6c7ca.toInt()),5)
+        tile.addBlock(label("Tự nhận bài kiểm thử pin, âm lượng 0–30%, so sánh A/B mã âm lượng, nhạc, nhận diện loa, firmware, phần cứng và âm báo. Gửi kết quả cả khi thu nhỏ app; tối đa 3 giờ mỗi phiên. Chỉ gửi log kỹ thuật công khai, không gửi thông tin cá nhân.",11f,0xffb6c7ca.toInt()),5)
         val batch=labBatch?.takeIf{labBatchAddress==address}
         if(batch!=null){
             tile.addBlock(label("Đợt kiểm thử: "+batch.done+"/"+batch.total+" · "+batch.percent+"%",12f,accent,true),4)
@@ -3689,7 +3707,7 @@ class MainActivity : Activity() {
         catch(e:Exception){android.util.Log.d("BOOM","SDP refresh unavailable",e)}
         finally{if(registered)runCatching{unregisterReceiver(receiver)}}
     }
-    private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, task:(BluetoothSocket)->Int?) {
+    private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, testTimeoutSeconds:Int?=null, task:(BluetoothSocket)->Int?) {
         val device=classic ?: run{feedback("Chọn loa trước khi thực hiện.");completion?.invoke(null);return}
         if(ScheduleService.running || busy || gattBusy){feedback("Loa đang xử lý lệnh khác.");completion?.invoke(null);return}
         withPermission(onDenied={completion?.invoke(null);if(!destroyed)sync()}) {
@@ -3722,7 +3740,7 @@ class MainActivity : Activity() {
                         // Only use the compatibility transport on the explicitly selected bonded speaker.
                         val active=if(compat && device.bondState==BluetoothDevice.BOND_BONDED)device.createInsecureRfcommSocketToServiceRecord(spp) else device.createRfcommSocketToServiceRecord(spp)
                         local=active;socket=active
-                        deadline=timer.schedule({runCatching{active.close()}},if(action=="Ghi dữ liệu pin" || action=="Kiểm tra giao thức pin")8 else if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else 12,TimeUnit.SECONDS)
+                        deadline=timer.schedule({runCatching{active.close()}},if(testTimeoutSeconds!=null && passive)testTimeoutSeconds.coerceIn(5,18).toLong() else if(action=="Ghi dữ liệu pin" || action=="Kiểm tra giao thức pin")8 else if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else 12,TimeUnit.SECONDS)
                         adapter.cancelDiscovery();active.connect()
                         if(volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
