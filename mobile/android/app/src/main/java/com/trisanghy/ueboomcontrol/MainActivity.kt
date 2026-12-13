@@ -457,6 +457,24 @@ class MainActivity : Activity() {
         return if(state==PlaybackState.STATE_PLAYING || audio.isMusicActive)1
             else if(mediaSnapshot.granted && state in listOf(PlaybackState.STATE_PAUSED,PlaybackState.STATE_STOPPED))0 else -1
     }
+    // Only the BOOM 3 pack verified in LAB is used for current-based estimates.
+    private fun trialCapacity(address:String):Int?=if(preferDirectVolume(address))3200 else null
+    private fun trialCacheKey(address:String)="lab.trialDischarge."+address
+    private fun readTrialCache(address:String,capacity:Int,now:Long):BatteryAnalytics.TrialSnapshot?{
+        val key=trialCacheKey(address)
+        fun d(field:String)=java.lang.Double.longBitsToDouble(prefs.getLong(key+"."+field,0L))
+        val value=BatteryAnalytics.TrialSnapshot(d("average"),d("hours"),d("remaining"),prefs.getLong(key+".at",0L),prefs.getInt(key+".percent",-1),prefs.getInt(key+".capacity",0))
+        return BatteryAnalytics.validTrialSnapshot(value,now,capacity)
+    }
+    private fun saveTrialCache(address:String,value:BatteryAnalytics.TrialSnapshot){
+        val key=trialCacheKey(address)
+        if(prefs.getLong(key+".at",0L)>value.at)return
+        prefs.edit().putLong(key+".average",java.lang.Double.doubleToLongBits(value.average))
+            .putLong(key+".hours",java.lang.Double.doubleToLongBits(value.hours))
+            .putLong(key+".remaining",java.lang.Double.doubleToLongBits(value.remainingMah))
+            .putLong(key+".at",value.at).putInt(key+".percent",value.percent)
+            .putInt(key+".capacity",value.capacityMah).apply()
+    }
     private fun readPairedBattery(device:BluetoothDevice):Boolean{
         if(!foreground || destroyed || classic!=device || !preferDirectVolume(device.address) ||
             (!routedToSpeaker() && !freshVolumeEvidence()) || connectionBusy() || !powerReady() ||
@@ -470,7 +488,7 @@ class MainActivity : Activity() {
                 val sample=reading
                 if(sample!=null){
                     batteryValue=sample.percent;pinUpdated=SystemClock.elapsedRealtime();batteryRetryAfter=0L
-                    recordBatterySample(sample.percent,sample.voltageMv,sample.plugged)
+                    recordBatterySample(sample.percent,sample.voltageMv,sample.plugged,sample.currentRaw)
                     refreshScheduleService()
                 }else if(!connectionBusy() && labQueuedAction==null && desiredVolume.get()<0 && !powerRequestedOff){
                     connectBle(batteryLinkedBle() ?: device,BleTask.BATTERY,identityConfirmed=true)
@@ -479,13 +497,21 @@ class MainActivity : Activity() {
         }){socket->reading=SpeakerBatteryTelemetry.read(socket.inputStream,socket.outputStream);null}
         return true
     }
-    private fun recordBatterySample(percent:Int,voltageMv:Int?=null,plugged:Boolean?=null){
+    private fun recordBatterySample(percent:Int,voltageMv:Int?=null,plugged:Boolean?=null,currentRaw:Int?=null){
         val address=classic?.address ?: return
-        val sample=BatterySample(System.currentTimeMillis(),percent,batteryMode(),if(volumeVerified)volume ?: -1 else -1,voltageMv=voltageMv,plugged=plugged)
+        val sample=BatterySample(System.currentTimeMillis(),percent,batteryMode(),if(volumeVerified)volume ?: -1 else -1,voltageMv=voltageMv,currentRaw=currentRaw,plugged=plugged)
+        val capacity=trialCapacity(address)
         prefs.edit().putLong("lastObservedBatteryAt."+address,sample.at).putLong("widgetBatteryAt."+address,sample.at).putInt("widgetBatteryValue."+address,percent).apply()
         QuickControls.refreshIfChanged(this)
         batteryWorker.execute{
-            runCatching{batteryHistory.add(address,sample)}.onFailure{android.util.Log.e("BOOM","Battery history write",it)}
+            runCatching{
+                batteryHistory.add(address,sample)
+                if(capacity!=null && sample.plugged==false && sample.currentRaw?.let{it>0}==true){
+                    val recent=batteryHistory.read(address,sample.at,sample.at-390000L)
+                    val trial=BatteryAnalytics.trialDischarge(recent,capacity,percent,sample.at)
+                    BatteryAnalytics.trialSnapshot(trial,sample.at,percent,capacity)?.let{saveTrialCache(address,it)}
+                }
+            }.onFailure{android.util.Log.e("BOOM","Battery history write",it)}
             main.post{if(!destroyed && batteryDialog?.isShowing==true && classic?.address==address)refreshBatteryDashboard()}
         }
     }
@@ -515,9 +541,18 @@ class MainActivity : Activity() {
         val now=System.currentTimeMillis()
         val range=batteryRangeHours
         val name=displayName()
+        val capacity=trialCapacity(address)
         batteryWorker.execute{
             val data=runCatching{batteryHistory.read(address,now)}.getOrElse{emptyList()}
             val forecast=BatteryAnalytics.forecast(data,mode,level,now)
+            val last=data.lastOrNull()
+            val lastRaw=data.lastOrNull{it.currentRaw!=null && it.plugged!=null}
+            val liveTrial=if(capacity!=null && last!=null && lastRaw!=null)
+                BatteryAnalytics.trialSnapshot(BatteryAnalytics.trialDischarge(data,capacity,last.percent,now),lastRaw.at,last.percent,capacity) else null
+            if(liveTrial!=null)saveTrialCache(address,liveTrial)
+            val cachedTrial=capacity?.let{readTrialCache(address,it,now)}
+            val provisionalTrial=if(capacity!=null && last!=null)BatteryAnalytics.recentDischarge(data,capacity,last.percent,now) else null
+            val trial=liveTrial ?: cachedTrial ?: provisionalTrial
             val sessions=BatteryAnalytics.charges(data,now)
             main.post{
                 if(destroyed || token!=batteryViewToken || batteryDialog?.isShowing!=true || classic?.address!=address)return@post
@@ -534,8 +569,16 @@ class MainActivity : Activity() {
                 if(latest!=null && now-latest.at>BatteryAnalytics.MAX_GAP)hero.addBlock(label("Dữ liệu đã cũ, nhấn Đọc pin để cập nhật.",11f,accent),4)
                 body.addBlock(hero,0)
                 val metrics=row().apply{gravity=Gravity.TOP}
-                val left=card();left.addBlock(label("Còn lại",12f,accent,true),0);left.addBlock(label(batteryDuration(forecast.remainingHours),16f,Color.WHITE,true),6)
-                left.addBlock(label(if(forecast.remainingHours==null)"Cần mẫu pin ở mức sử dụng tương tự" else "Ước tính theo cách sử dụng hiện tại",10f,0xffb6c7ca.toInt()),4)
+                val left=card();left.addBlock(label(if(forecast.charging)"Còn lại khi rút sạc" else "Còn lại",12f,accent,true),0);left.addBlock(label(batteryDuration(trial?.hours ?: forecast.remainingHours),16f,Color.WHITE,true),6)
+                left.addBlock(label(when{
+                    liveTrial!=null->"Ước tính từ dòng xả TB 5 phút"
+                    cachedTrial!=null->"Kết quả lần trước · chờ mẫu xả mới"
+                    provisionalTrial!=null->"Ước tính sơ bộ · mẫu xả gần nhất"
+                    forecast.remainingHours==null->"Chưa đủ mẫu pin"
+                    forecast.charging->"Ước tính từ lịch sử xả"
+                    else->"Ước tính theo cách sử dụng hiện tại"
+                },10f,0xffb6c7ca.toInt()),4)
+                if(trial!=null && forecast.remainingHours!=null)left.addBlock(label("Theo lịch sử: "+batteryDuration(forecast.remainingHours),10f,0xffb6c7ca.toInt()),4)
                 val right=card();right.addBlock(label("Đến 100%",12f,accent,true),0);right.addBlock(label(if(percent==100)"Đã đầy" else batteryDuration(forecast.chargeHours),16f,Color.WHITE,true),6)
                 right.addBlock(label(if(forecast.charging)"Theo tốc độ sạc hiện tại" else "Nếu bắt đầu sạc với tốc độ đã quan sát",10f,0xffb6c7ca.toInt()),4)
                 metrics.addView(left,LinearLayout.LayoutParams(0,-1,1f));metrics.addView(right,LinearLayout.LayoutParams(0,-1,1f).apply{leftMargin=dp(8)});body.addBlock(metrics,8)
@@ -555,6 +598,21 @@ class MainActivity : Activity() {
                     body.addBlock(label(String.format(java.util.Locale.US,"Điện áp pin: %.3f V · loa báo",voltage.voltageMv!!/1000.0)+if(now-voltage.at>120000L)" · số đo cũ" else "",15f,0xffffa04d.toInt(),true),6)
                     body.addBlock(label("Cam: điện áp loa báo · đường tham chiếu 4,20 V. Chưa hiệu chuẩn bằng đồng hồ đo.",10f,0xffb6c7ca.toInt()),4)
                     if(voltage.voltageMv!!>4250)body.addBlock(label("Loa báo vượt 4,25 V · nếu đang sạc, rút sạc và kiểm tra.",12f,0xffffa04d.toInt(),true),4)
+                }
+                if(capacity!=null){
+                    if(percent!=null)body.addBlock(label("Dung lượng còn lại: "+(capacity*percent/100.0).roundToInt()+" mAh (ước tính)",13f,Color.WHITE,true),4)
+                    val trialText=when{
+                        trial==null->if(forecast.charging)"Dòng xả: chưa có mẫu khi rút sạc" else "Dòng xả: chưa có mẫu hợp lệ"
+                        liveTrial!=null->String.format(java.util.Locale.US,"Dòng xả TB 5 phút: %.0f mA (ước tính)",trial.average)
+                        cachedTrial!=null->String.format(java.util.Locale.US,"Dòng xả TB lần trước: %.0f mA (ước tính)",trial.average)
+                        else->String.format(java.util.Locale.US,"Dòng xả gần nhất: %.0f mA (ước tính sơ bộ)",trial.average)
+                    }
+                    body.addBlock(label(trialText,13f,0xffffa04d.toInt(),true),4)
+                    if(liveTrial==null && trial!=null){
+                        val stamp=java.text.SimpleDateFormat("HH:mm · dd/MM",java.util.Locale.getDefault()).format(java.util.Date(trial.at))
+                        body.addBlock(label(if(cachedTrial!=null)"Kết quả lần trước · $stamp · pin "+trial.percent+"%" else "Mẫu xả gần nhất · $stamp · chưa đủ trung bình 5 phút",10f,0xffb6c7ca.toInt()),3)
+                    }
+                    body.addBlock(label("Dự báo dùng dung lượng thiết kế 3.200 mAh và dòng trung bình loa báo; đơn vị dòng chưa hiệu chuẩn.",10f,0xffb6c7ca.toInt()),4)
                 }
                 body.addBlock(label("Nét liền: đường cong qua các mẫu pin thực tế. Nét đứt: khoảng thiếu mẫu hoặc dự báo. Cùng trục thời gian. "+if(forecast.provisional)"Ước tính sơ bộ từ ít mẫu." else "Không suy ra khi chưa có xu hướng đủ tin cậy.",10f,0xffb6c7ca.toInt()),4)
                 body.addBlock(label("5 lần sạc gần nhất",15f,Color.WHITE,true),14)
