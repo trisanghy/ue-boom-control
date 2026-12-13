@@ -75,6 +75,11 @@ internal object LabGitExchange {
         require(gap in listOf(0L,200L,500L,1000L))
         return Task(id,action,expires,target,gap,j.optBoolean("reverse",false))
     }
+    fun batch(text:String):LabBatchStatus? = runCatching{
+        require(text.length<=LabTaskQueue.MAX_TEXT)
+        val j=JSONObject(text).getJSONObject("batch")
+        LabBatchStatus(j.getString("id"),j.getInt("total"),j.getInt("done"),j.getInt("ok"),j.getInt("failed"),j.getLong("started_epoch_ms"),j.getLong("deadline_epoch_ms"))
+    }.getOrNull()
     fun tasks(text:String,now:Long):List<Task> = runCatching{
         require(text.length<=LabTaskQueue.MAX_TEXT)
         val j=JSONObject(text)

@@ -502,6 +502,81 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{readBattery()}
         refreshBatteryDashboard()
     }
+    private var labBatch:LabBatchStatus?=null
+    private var labBatchAddress:String?=null
+    private var labBatchDialog:AlertDialog?=null
+    private var labBatchSummary:TextView?=null
+    private var labBatchCurrent:TextView?=null
+    private var labBatchDetails:TextView?=null
+    private var labBatchBar:ProgressBar?=null
+    private var labBatchStop:Button?=null
+    private fun labAcceptBatch(address:String,status:LabBatchStatus){
+        val changed=labBatchAddress!=address || labBatch?.id!=status.id
+        if(!changed && (labBatch?.done ?: 0)>status.done)return
+        if(changed){
+            labBatchDialog?.dismiss()
+            labProgressDialog?.dismiss()
+        }
+        labBatch=status;labBatchAddress=address
+        if(changed && foreground && labRemoteEnabled(address))labShowBatch()
+        labUpdateBatch()
+    }
+    private fun labShowBatch(){
+        val batch=labBatch ?: return
+        val address=labBatchAddress ?: return
+        if(destroyed || !foreground || classic?.address!=address || labBatchDialog?.isShowing==true)return
+        val body=column().apply{setPadding(dp(18),dp(10),dp(18),dp(12))}
+        body.addBlock(label("Kiểm thử pin tự động",18f,Color.WHITE,true),0)
+        val summary=label("",15f,Color.WHITE,true);body.addBlock(summary,10)
+        val bar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{
+            max=100;progressTintList=android.content.res.ColorStateList.valueOf(accent)
+        }
+        body.addView(bar,LinearLayout.LayoutParams(-1,dp(12)).apply{topMargin=dp(5)})
+        val current=label("",13f,Color.WHITE,true);body.addBlock(current,8)
+        val details=label("",12f,0xffb6c7ca.toInt());body.addBlock(details,8)
+        val actions=row()
+        val stop=button("Dừng"){labSetTestMode(address,false)}
+        actions.addView(stop,LinearLayout.LayoutParams(0,-2,1f))
+        actions.addView(button("Ẩn"){labBatchDialog?.dismiss()},LinearLayout.LayoutParams(0,-2,1f).apply{leftMargin=dp(8)})
+        body.addBlock(actions,10)
+        val dialog=AlertDialog.Builder(this).setView(body).create()
+        dialog.setCanceledOnTouchOutside(false)
+        labBatchDialog=dialog;labBatchSummary=summary;labBatchCurrent=current
+        labBatchDetails=details;labBatchBar=bar;labBatchStop=stop
+        showThemedDialog(dialog,onDismiss={
+            if(labBatchDialog===dialog){
+                labBatchDialog=null;labBatchSummary=null;labBatchCurrent=null
+                labBatchDetails=null;labBatchBar=null;labBatchStop=null
+            }
+        })
+        labUpdateBatch()
+    }
+    private fun labUpdateBatch(){
+        val batch=labBatch ?: return
+        val address=labBatchAddress ?: return
+        if(labBatchDialog?.isShowing!=true || classic?.address!=address)return
+        val now=System.currentTimeMillis()
+        val p=labProgress?.takeIf{it.address==address && it.source.startsWith("GitHub")}
+        val active=p?.active ?: -1
+        val pending=prefs.getString("lab.git.result."+address,null)!=null
+        labBatchSummary?.text="${batch.done}/${batch.total} · ${batch.percent}%"
+        labBatchBar?.progress=batch.percent
+        labBatchCurrent?.text=when{
+            batch.complete->"Hoàn tất đợt kiểm thử"
+            !labRemoteEnabled(address)->"Đã dừng chế độ test"
+            batch.expired(now)->"Đợt kiểm thử đã hết hạn"
+            active>=0 && p!=null->"Đang chạy · "+p.steps[active].name+
+                "\nThời gian bước: "+LabTestProgress.clock(p.steps[active].duration(SystemClock.elapsedRealtime()) ?: 0L)
+            pending->"Đã đo xong · đang gửi kết quả"
+            labRemoteSuiteAddress==address->"Đang kiểm tra giao thức nâng cao"
+            else->"Chờ bước tiếp theo / đồng bộ GitHub"
+        }
+        labBatchDetails?.text="GitHub đã xác nhận: "+batch.ok+" đạt · "+batch.failed+" lỗi / dừng"+
+            "\nCòn "+(batch.total-batch.done)+" bước"+
+            "\nThời gian từ lúc tạo đợt: "+LabTestProgress.clock((minOf(now,batch.deadline)-batch.started).coerceAtLeast(0L))
+        labBatchStop?.isEnabled=labRemoteEnabled(address) && !batch.complete
+    }
+
     private var labProgress:LabTestProgress?=null
     private var labProgressDialog:AlertDialog?=null
     private var labProgressSummary:TextView?=null
@@ -515,7 +590,7 @@ class MainActivity : Activity() {
         labProgressDialog?.dismiss()
         val p=LabTestProgress(title,source,address,names,SystemClock.elapsedRealtime())
         labProgress=p
-        if(foreground && !destroyed)labShowProgress()
+        if(foreground && !destroyed && !(source.startsWith("GitHub") && labBatchAddress==address && labBatch!=null))labShowProgress()
         return p
     }
     private fun labStopProgress(){
@@ -531,6 +606,8 @@ class MainActivity : Activity() {
         labUpdateProgress()
     }
     private fun labShowProgress(){
+        val address=classic?.address
+        if(address!=null && labBatchAddress==address && labBatch!=null && (labProgress?.source?.startsWith("GitHub")!=false || labRemoteEnabled(address))){labShowBatch();return}
         val p=labProgress ?: return
         if(destroyed || !foreground || classic?.address!=p.address || labProgressDialog?.isShowing==true)return
         val body=column().apply{setPadding(dp(18),dp(10),dp(18),dp(12))}
@@ -568,6 +645,7 @@ class MainActivity : Activity() {
         labUpdateProgress()
     }
     private fun labUpdateProgress(){
+        labUpdateBatch()
         val p=labProgress ?: return
         if(labProgressDialog?.isShowing!=true)return
         val now=SystemClock.elapsedRealtime()
@@ -772,7 +850,9 @@ class MainActivity : Activity() {
             val registered=if(register)runCatching{LabGitExchange.put(config,"channels/"+config.channel+".txt","BOOM_LAB_CHANNEL_V1\nchannel="+config.channel+"\n")}.getOrDefault(false) else true
 
             val sent=if(pending!=null && pendingId!=null)runCatching{LabGitExchange.put(config,"results/"+config.channel+"/"+pendingId+".txt",pending)}.getOrDefault(false) else false
-            val candidates=if(pending==null)runCatching{LabGitExchange.get(config,"tasks/"+config.channel+".json")?.let{LabGitExchange.tasks(it,System.currentTimeMillis())}?.let{LabTaskQueue.pending(it,completedIds){t->t.id}} ?: emptyList()}.getOrNull() else null
+            val raw=if(pending==null)runCatching{LabGitExchange.get(config,"tasks/"+config.channel+".json")}.getOrNull() else null
+            val batch=raw?.let{LabGitExchange.batch(it)}
+            val candidates=raw?.let{LabTaskQueue.pending(LabGitExchange.tasks(it,System.currentTimeMillis()),completedIds){t->t.id}}
             val task=candidates?.firstOrNull()
             main.post{
                 labRemoteBusy=false
@@ -785,6 +865,7 @@ class MainActivity : Activity() {
                     labRemoteDue=0
                     if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
                 }
+                if(batch!=null && classic==device && foreground && labRemoteEnabled(address) && labUploadConfig()==config)labAcceptBatch(address,batch)
                 if(candidates!=null && classic==device){
                     val changed=labRemoteQueueAddress!=address || labRemoteQueueCount!=candidates.size
                     labRemoteQueueAddress=address;labRemoteQueueCount=candidates.size
@@ -987,6 +1068,7 @@ class MainActivity : Activity() {
             labRemoteMessage="Đã tắt chế độ test · giữ dữ liệu chưa gửi"
         }else labRemoteMessage="Đang chờ bài test mới từ GitHub"
         labRefreshScreenPolicy()
+        labUpdateBatch()
         if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
         if(on)labRemotePoll()
     }
@@ -998,7 +1080,11 @@ class MainActivity : Activity() {
             labSetTestMode(address,!remote)
         },8)
         tile.addBlock(label("Tự nhận bài, điều khiển âm lượng 0–30%, giữ màn hình sáng, ghi pin và gửi kết quả. Không cần xác nhận từng bài. Log kỹ thuật được lưu trên GitHub công khai.",11f,0xffb6c7ca.toInt()),5)
-        if(remote && labRemoteQueueAddress==address)tile.addBlock(label("Bài đang chờ: "+labRemoteQueueCount,12f,accent,true),4)
+        val batch=labBatch?.takeIf{labBatchAddress==address}
+        if(batch!=null){
+            tile.addBlock(label("Đợt kiểm thử: "+batch.done+"/"+batch.total+" · "+batch.percent+"%",12f,accent,true),4)
+            tile.addBlock(button("Xem tiến trình tổng"){labShowBatch()},6)
+        }else if(remote && labRemoteQueueAddress==address)tile.addBlock(label("Bài đang chờ: "+labRemoteQueueCount,12f,accent,true),4)
         if(labRemoteMessage.isNotBlank())tile.addBlock(label(labRemoteMessage,11f,accent),4)
         if(labUploadAddress==address && labUploadMessage.isNotBlank())tile.addBlock(label(labUploadMessage,11f,accent),4)
         val at=prefs.getLong("lab.upload.last."+address,0)
@@ -1148,7 +1234,7 @@ class MainActivity : Activity() {
         sample.isEnabled=supported
         tile.addBlock(sample,6)
         val testing=labProbeRun?.address==address
-        if(labProgress?.address==address)tile.addBlock(button("Xem tiến trình kiểm tra"){labShowProgress()},6)
+        if(labProgress?.address==address && labBatchAddress!=address)tile.addBlock(button("Xem tiến trình kiểm tra"){labShowProgress()},6)
         val test=button(if(testing)"Dừng kiểm tra nâng cao" else "Chạy kiểm tra nâng cao"){
             if(testing)labProbeStop() else labProbeStart(address)
         }
@@ -2749,7 +2835,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onResume(){super.onResume();foreground=true;labRefreshScreenPolicy();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){foreground=false;labRefreshScreenPolicy();if(labProgressRemoteActive)labStopProgress();labProbeStop();labProgressDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
+    override fun onPause(){foreground=false;labRefreshScreenPolicy();if(labProgressRemoteActive)labStopProgress();labProbeStop();labProgressDialog?.dismiss();labBatchDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
         window.statusBarColor=base
