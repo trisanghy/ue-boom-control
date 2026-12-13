@@ -1,0 +1,252 @@
+{
+  "format": "BOOM_TEST_PLAN_DRAFT_V1",
+  "channel": "74ad3861-2e91-47f5-b268-cecf9850d54b",
+  "required_app": "0.4.35-lab.33",
+  "activate_only_after": "batch-1797133290000",
+  "note": "Not active. Assign expiry at activation after current campaign and new app support are verified. Volume sequence assumes starting level 9/31; check readback and adapt if needed. No track metadata sent.",
+  "tasks": [
+    {
+      "id": "media-battery-01-01",
+      "action": "read_volume"
+    },
+    {
+      "id": "media-battery-01-02",
+      "action": "media_test",
+      "media": "pause"
+    },
+    {
+      "id": "media-battery-01-03",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-04",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-05",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-06",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-07",
+      "action": "media_test",
+      "media": "play"
+    },
+    {
+      "id": "media-battery-01-08",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-09",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-10",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-11",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-12",
+      "action": "media_test",
+      "media": "next"
+    },
+    {
+      "id": "media-battery-01-13",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-14",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-15",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-16",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-17",
+      "action": "volume_battery",
+      "target31": 7,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-18",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-19",
+      "action": "volume_battery",
+      "target31": 5,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-20",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-21",
+      "action": "volume_battery",
+      "target31": 3,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-22",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-23",
+      "action": "volume_battery",
+      "target31": 1,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-24",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-25",
+      "action": "volume_battery",
+      "target31": 0,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-26",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-27",
+      "action": "volume_battery",
+      "target31": 2,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-28",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-29",
+      "action": "volume_battery",
+      "target31": 4,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-30",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-31",
+      "action": "volume_battery",
+      "target31": 6,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-32",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-33",
+      "action": "volume_battery",
+      "target31": 8,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-34",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-35",
+      "action": "volume_battery",
+      "target31": 9,
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-36",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-37",
+      "action": "media_test",
+      "media": "pause"
+    },
+    {
+      "id": "media-battery-01-38",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    },
+    {
+      "id": "media-battery-01-39",
+      "action": "media_test",
+      "media": "play"
+    },
+    {
+      "id": "media-battery-01-40",
+      "action": "battery_pair",
+      "gap_ms": 500,
+      "reverse": false
+    }
+  ]
+}
