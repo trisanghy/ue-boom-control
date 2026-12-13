@@ -1,6 +1,6 @@
 package com.trisanghy.ueboomcontrol
 
-internal data class BatterySample(val at:Long,val percent:Int,val mode:Int,val volume:Int)
+internal data class BatterySample(val at:Long,val percent:Int,val mode:Int,val volume:Int,val voltageMv:Int?=null,val currentRaw:Int?=null)
 internal data class BatteryCharge(val start:Long,val end:Long,val startPercent:Int,val endPercent:Int,val active:Boolean)
 internal data class BatteryEstimate(val remainingHours:Double?,val chargeHours:Double?,val charging:Boolean)
 
