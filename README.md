@@ -11,10 +11,10 @@
 | Nền tảng | Bản đã xác minh tại lần cập nhật tài liệu | Cách cài |
 |---|---|---|
 | macOS Apple Silicon | 0.4.49 | [DMG](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) |
-| Android 8+ | 0.4.52 | [APK](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.52) · [Các phiên bản mới](https://github.com/trisanghy/ue-boom-control/releases) |
+| Android 8+ | 0.4.55 | [APK](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.55) · [Các phiên bản mới](https://github.com/trisanghy/ue-boom-control/releases) |
 | iOS 16+ | 0.3.12 | [IPA chưa ký](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.12) |
 
-Android 0.4.55 đang được kiểm tra CI khi cập nhật tài liệu này. Xem Releases và Actions để biết bản đã công bố mới nhất, không tải bản chưa qua kiểm tra. Các phiên bản của ba nền tảng độc lập.
+Android 0.4.55 đã qua CI, APK 12,46 MiB (13.062.024 byte). Xem Releases và Actions để biết bản đã công bố mới nhất, không tải bản chưa qua kiểm tra. Các phiên bản của ba nền tảng độc lập.
 
 <!-- UE_BUILD_BEGIN -->
 **Bản CI thành công mới nhất trên nhánh: 0.4.49** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49081180891) · Source `104331ecc7a4`
@@ -114,12 +114,12 @@ Mac: mở Lịch tự động, chọn hành động nguồn/âm lượng/media, 
 ### Mobile
 | Android | iOS |
 |---|---|
-| [Bộ ảnh thực tế Android 0.4.52](https://github.com/trisanghy/ue-boom-control/actions/runs/49081150994/artifacts/16662387566) | [Bộ ảnh thực tế iOS 0.3.12](https://github.com/trisanghy/ue-boom-control/actions/runs/49081150994/artifacts/16662004137) |
+| [Bộ ảnh thực tế Android 0.4.55](https://github.com/trisanghy/ue-boom-control/actions/runs/49101162239/artifacts/16671241157) | [Bộ ảnh thực tế iOS 0.3.12](https://github.com/trisanghy/ue-boom-control/actions/runs/49101162239/artifacts/16671267295) |
 | Trang chính, thao tác vuốt, Cài đặt, 20 mẫu ảnh, kích thước | Trang chính, Cài đặt, mẫu ảnh, giao diện mở rộng, kích thước |
 
-Ảnh mới Android 0.4.55 và iOS được CI chụp và công bố cùng bản phát hành, kèm file BUILD.txt ghi commit. [Theo dõi lượt chụp mới](https://github.com/trisanghy/ue-boom-control/actions). Các bộ ảnh ở trên là bộ đã xác minh hiện có, không gắn nhãn 0.4.55 trước khi CI hoàn thành.
+Ảnh Android 0.4.55 và iOS 0.3.12 đã chụp thành công và công bố cùng bản phát hành. [CI chụp ảnh](https://github.com/trisanghy/ue-boom-control/actions/runs/49101162239) · nguồn `e9fd63555301`; file BUILD.txt ghi commit.
 
-#### Gallery mobile mới — ảnh CI, tự xuất hiện khi công bố thành công
+#### Gallery mobile — ảnh chụp CI đã công bố
 
 | Trang chính Android | Cài đặt Android | Chọn mẫu Android |
 |---|---|---|
@@ -129,7 +129,7 @@ Mac: mở Lịch tự động, chọn hành động nguồn/âm lượng/media, 
 |---|---|---|
 | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/ios-v0.3.12/ios-01-home.png" width="240" alt="iOS 0.3.12 - Trang chính"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/ios-v0.3.12/ios-02-settings.png" width="240" alt="iOS 0.3.12 - Cài đặt"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/ios-v0.3.12/ios-03-appearance.png" width="240" alt="iOS 0.3.12 - Mẫu loa"> |
 
-Nếu ảnh mới chưa hiện, CI chưa công bố file; sử dụng bộ ảnh đã xác minh ở trên. Các ảnh không được dựng lại hay chỉnh sửa bằng AI.
+Ảnh chụp thực tế từ ứng dụng trên emulator/simulator; không chỉnh sửa bằng AI.
 
 ### macOS
 
