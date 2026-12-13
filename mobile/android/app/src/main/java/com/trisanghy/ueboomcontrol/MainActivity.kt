@@ -2411,7 +2411,9 @@ class MainActivity : Activity() {
         val hotspot=view !is Button
         fun feedback(pressed:Boolean){
             view.isPressed=pressed
-            if(hotspot){view.background=null;if(pressed)pulseSpeaker()}
+            // Restore the original local translucent pressed region. The artwork stays
+            // still so the highlight and the actual rubber button remain aligned.
+            if(hotspot)view.background=if(pressed)bg((accent and 0x00ffffff) or 0x47000000,5)else null
             else {view.animate().cancel();view.animate().scaleX(if(pressed)0.94f else 1f).scaleY(if(pressed)0.94f else 1f).setDuration(if(pressed)80 else 160).start()}
         }
         val repeat=object:Runnable{override fun run(){
@@ -2437,7 +2439,10 @@ class MainActivity : Activity() {
     }
     private fun adjust(delta:Int){
         if(classic==null || powerRequestedOff || activePower!=null || queuedPower!=null){feedback(if(classic==null)"Chọn loa trước." else "Loa chưa sẵn sàng.");return}
-        if(volumeBoundary(delta)){pulseSpeaker();feedback(if(delta>0)"Âm lượng tối đa" else "Âm lượng tối thiểu");return}
+        if(volumeBoundary(delta)){
+            if(!(::artPlus.isInitialized && artPlus.isPressed) && !(::artMinus.isInitialized && artMinus.isPressed))pulseSpeaker()
+            feedback(if(delta>0)"Âm lượng tối đa" else "Âm lượng tối thiểu");return
+        }
         if(!volumeVerified){
             val route=routedLevel()
             if(route!=null){
