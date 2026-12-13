@@ -15,6 +15,14 @@ class LabIdentityTest {
         assertEquals("ABC",LabIdentity.readSerial(input,out))
         assertArrayEquals(byteArrayOf(2,0,3,2,1,0x7c),out.toByteArray())
     }
+    @Test fun hardwareRevisionUsesSeparateReadOnlyCommand(){
+        val input=ByteArrayInputStream(byteArrayOf(5,1,0x86.toByte(),1,2,3))
+        val out=ByteArrayOutputStream()
+        assertEquals("1.2.3",LabIdentity.readHardwareRevision(input,out))
+        assertArrayEquals(byteArrayOf(2,1,0x85.toByte()),out.toByteArray())
+        try{LabIdentity.readHardwareRevision(ByteArrayInputStream(byteArrayOf(3,1,0x86.toByte(),0)),ByteArrayOutputStream());fail("Malformed revision must not be displayed")}
+        catch(_:java.io.IOException){}
+    }
     @Test fun catalogAndWire(){
         assertEquals(71,LabIdentity.count())
         assertEquals("BOOM 3",LabIdentity.lookup(0x113)?.model)
