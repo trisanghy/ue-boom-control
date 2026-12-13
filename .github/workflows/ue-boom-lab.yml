@@ -88,7 +88,7 @@ jobs:
             cat "$log"
           else
             cat "$log"
-            if ! grep -Eqi 'offline mode|no cached version|not available for offline' "$log"; then exit 1; fi
+            if ! grep -Eqi 'offline mode|no cached version|not available for offline|Plugin .* was not found|Could not resolve plugin artifact' "$log"; then exit 1; fi
             for attempt in 1 2 3; do
               refresh=()
               if [ "$attempt" != 1 ]; then refresh+=(--refresh-dependencies); fi
