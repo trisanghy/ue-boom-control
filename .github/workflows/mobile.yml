@@ -185,6 +185,20 @@ jobs:
           name: BOOM-Control-Android-screenshots
           path: dist/screenshots/android/
           if-no-files-found: error
+      - name: Publish real Android screenshots to versioned release
+        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
+        env:
+          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+          VERSION: ${{ steps.android-package.outputs.version }}
+        run: |
+          set -eu
+          cd "$(git rev-parse --show-toplevel)"
+          test -s dist/screenshots/android/BUILD.txt
+          mkdir -p "$RUNNER_TEMP/android-gallery"
+          for f in dist/screenshots/android/*.png dist/screenshots/android/BUILD.txt; do
+            cp "$f" "$RUNNER_TEMP/android-gallery/android-$(basename "$f")"
+          done
+          gh release upload "android-v$VERSION" "$RUNNER_TEMP/android-gallery/"* --clobber
   ios:
     permissions:
       contents: write
@@ -274,3 +288,18 @@ jobs:
           name: BOOM-Control-iOS-screenshots
           path: dist/screenshots/ios/
           if-no-files-found: error
+
+      - name: Publish real iOS screenshots to versioned release
+        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
+        env:
+          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+          VERSION: ${{ steps.ios-package.outputs.version }}
+        run: |
+          set -eu
+          cd "$(git rev-parse --show-toplevel)"
+          test -s dist/screenshots/ios/BUILD.txt
+          mkdir -p "$RUNNER_TEMP/ios-gallery"
+          for f in dist/screenshots/ios/*.png dist/screenshots/ios/BUILD.txt; do
+            cp "$f" "$RUNNER_TEMP/ios-gallery/ios-$(basename "$f")"
+          done
+          gh release upload "ios-v$VERSION" "$RUNNER_TEMP/ios-gallery/"* --clobber
