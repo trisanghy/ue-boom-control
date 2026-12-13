@@ -502,6 +502,152 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{readBattery()}
         refreshBatteryDashboard()
     }
+    private var labLogDue=0L
+    private var labLogAddress:String?=null
+    private var labLogRunning=false
+    private var labLogCount=0
+    private var labLogStatus=""
+    private fun labLogEnabled(address:String)=prefs.getBoolean("lab.batteryLog."+address,false)
+    private fun labLogLabel(address:String)=if(labLogAddress==address)labLogStatus else ""
+    private fun labLogFile(address:String)=LabBatteryLog.file(filesDir,address)
+    private fun labLogPoll(manual:Boolean=false){
+        val device=classic ?: return
+        val address=device.address
+        val now=SystemClock.elapsedRealtime()
+        if(labLogAddress!=address){labLogAddress=address;labLogDue=0;labLogCount=0;labLogStatus=""}
+        if(!manual && !labLogEnabled(address))return
+        if(destroyed || !foreground || labLogRunning || (!manual && now<labLogDue) ||
+            connectionBusy() || labQueuedAction!=null || magicSession!=null || !powerReady() ||
+            powerRequestedOff || scanCallback!=null || draggingVolume || mediaDragging || micState!=0 ||
+            desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute ||
+            (!routedToSpeaker() && !freshVolumeEvidence())) {
+            if(manual)Toast.makeText(this,"Loa chưa sẵn sàng, thử lại khi đang kết nối.",Toast.LENGTH_SHORT).show()
+            return
+        }
+        if(labCachedCode(address)?.let{LabIdentity.canRename(it)}!=true)return
+        if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return
+        labLogRunning=true;labLogDue=now+LabBatteryLog.INTERVAL_MS
+        val wall=System.currentTimeMillis()
+        val startVolume=knownVolume()
+        val verified=volumeVerified
+        val mode=batteryMode()
+        val route=routedToSpeaker()
+        val music=audio.isMusicActive
+        val cached=batteryValue
+        val age=if(pinUpdated>0)now-pinUpdated else null
+        val annotation=prefs.getString("lab.batteryPlug."+address,"unknown")
+        var charging:String?=null;var soc:String?=null
+        var chargingAt:Long?=null;var socAt:Long?=null
+        var failure="not_connected_or_cancelled"
+        direct("Ghi dữ liệu pin",passive=true,completion={
+            labLogRunning=false
+            if(!destroyed && classic==device){
+                val sample=charging?.let{LabDiagnostics.unhex(it)}?.let{LabDiagnostics.charging(it)}
+                val socBytes=soc?.let{LabDiagnostics.unhex(it)}
+                val same=if(sample!=null && socBytes?.size==10) (socBytes[0].toInt() and 255)==sample.chargeRaw else null
+                val row=LabBatteryLog.row(listOf(wall,now,SystemClock.elapsedRealtime()-now,startVolume,knownVolume(),verified,mode,batteryMode(),music,route,cached,age,annotation,chargingAt,socAt,charging,soc,sample?.voltageRaw,sample?.temperatureRaw,sample?.currentRaw,sample?.flags?.toString(16),sample?.timeRaw,sample?.vendorTimeRaw,sample?.counterRaw,same,failure))
+                val editor=prefs.edit()
+                // Only fresh successful reads replace the existing samples.
+                charging?.let{editor.putString("lab.info.chargingRaw."+address,it).putLong("lab.infoAt.chargingRaw."+address,wall+(chargingAt ?: 0L))}
+                soc?.let{editor.putString("lab.info.socRaw."+address,it).putLong("lab.infoAt.socRaw."+address,wall+(socAt ?: 0L))}
+                editor.apply()
+                batteryWorker.execute{
+                    val count=runCatching{LabBatteryLog.append(labLogFile(address),row)}.getOrNull()
+                    main.post{
+                        if(!destroyed && classic?.address==address){
+                            if(count!=null)labLogCount=count
+                            labLogStatus=if(count==null)"Không lưu được mẫu" else "Đã lưu "+count+" mẫu · "+if(failure=="ok")"lần đọc thành công" else "lần đọc chưa đủ dữ liệu"
+                            if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
+                        }
+                    }
+                }
+            }
+        }){s->
+            try{
+                failure="charging_read_failed"
+                charging=LabDiagnostics.read(s.inputStream,s.outputStream,"chargingRaw")
+                chargingAt=SystemClock.elapsedRealtime()-now
+                failure="soc_read_failed"
+                soc=LabDiagnostics.read(s.inputStream,s.outputStream,"socRaw")
+                socAt=SystemClock.elapsedRealtime()-now
+                failure=if(charging?.length==24 && soc?.length==20)"ok" else "unexpected_length"
+            }catch(e:Exception){failure+=":"+e.javaClass.simpleName;throw e}
+            null
+        }
+    }
+    private fun labLogCopy(address:String){
+        val model=labCachedCode(address)?.let{LabIdentity.lookup(it)?.model} ?: "unknown"
+        val firmware=labCachedInfo(address,"firmware") ?: "unknown"
+        val hw=labCachedInfo(address,"hardwareRevision") ?: labCachedInfo(address,"hardware") ?: "unknown"
+        val code=labCachedCode(address)?.toString(16) ?: "unknown"
+        val version=packageManager.getPackageInfo(packageName,0).versionName
+        val capabilities=labCachedInfo(address,"basCapabilities") ?: "unknown"
+        batteryWorker.execute{
+            val rows=runCatching{LabBatteryLog.read(labLogFile(address))}.getOrElse{emptyList()}
+            val output=buildString{
+                append("BOOM_BATTERY_LOG_V1\nmodel="+model+" firmware="+firmware+" hardware="+hw+" color=0x"+code+" app="+version+" bas="+capabilities+"\n")
+                append("mode: 1=playing,0=idle,2=mic,-1=unknown; volume=0..31; raw units unverified; plug_annotation=user observation; '-'=missing\n")
+                append("rows="+minOf(rows.size,LabBatteryLog.COPY_ROWS)+"/"+rows.size+"; interval_ms="+LabBatteryLog.INTERVAL_MS+"\n")
+                append(LabBatteryLog.HEADER+"\n")
+                append(rows.takeLast(LabBatteryLog.COPY_ROWS).joinToString("\n"))
+            }
+            main.post{
+                if(!destroyed && foreground && classic?.address==address){
+                    if(rows.isEmpty()){Toast.makeText(this,"Chưa có mẫu nhật ký pin.",Toast.LENGTH_SHORT).show();return@post}
+                    val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("BOOM battery log",output))
+                    Toast.makeText(this,"Đã sao chép "+minOf(rows.size,LabBatteryLog.COPY_ROWS)+" mẫu. Dán vào chat để phân tích.",Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+    private fun labLogCard(body:LinearLayout,address:String){
+        val tile=card()
+        tile.addBlock(label("Nhật ký nghiên cứu pin",15f,Color.WHITE,true),0)
+        val supported=labCachedCode(address)?.let{LabIdentity.canRename(it)}==true
+        val enabled=labLogEnabled(address)
+        tile.addBlock(label(if(enabled)"Tự ghi mỗi phút khi app đang mở và loa rảnh." else "Đang tắt · bật để tự ghi dữ liệu pin.",12f,0xffb6c7ca.toInt()),4)
+        labLogLabel(address).takeIf{it.isNotBlank()}?.let{tile.addBlock(label(it,11f,accent),4)}
+        val toggle=button(if(enabled)"Dừng tự ghi" else "Bật tự ghi nhật ký"){
+            if(classic?.address==address){
+                prefs.edit().putBoolean("lab.batteryLog."+address,!enabled).apply()
+                labLogDue=0
+                refreshBatteryDashboard()
+                if(!enabled)labLogPoll()
+            }
+        }
+        toggle.isEnabled=supported
+        tile.addBlock(toggle,8)
+        val sample=button("Ghi ngay một mẫu"){labLogPoll(true)}
+        sample.isEnabled=supported
+        tile.addBlock(sample,6)
+        tile.addBlock(button("Sao chép nhật ký"){labLogCopy(address)},6)
+        val annotation=prefs.getString("lab.batteryPlug."+address,"unknown")
+        tile.addBlock(button("Đánh dấu sạc: "+when(annotation){"plugged"->"Đã cắm";"unplugged"->"Đã rút";else->"Chưa đánh dấu"}){
+            showChoices("Trạng thái dây sạc","Tùy chọn để đối chiếu với dữ liệu tự đọc; không điều khiển sạc.",listOf(
+                Choice("Đã cắm sạc"){prefs.edit().putString("lab.batteryPlug."+address,"plugged").apply();labLogDue=0;refreshBatteryDashboard()},
+                Choice("Đã rút sạc"){prefs.edit().putString("lab.batteryPlug."+address,"unplugged").apply();labLogDue=0;refreshBatteryDashboard()},
+                Choice("Không xác định"){prefs.edit().putString("lab.batteryPlug."+address,"unknown").apply();refreshBatteryDashboard()}
+            ))
+        },6)
+        tile.addBlock(button("Xóa nhật ký"){
+            showThemedDialog(AlertDialog.Builder(this).setTitle("Xóa nhật ký nghiên cứu?")
+                .setMessage("Không xóa lịch sử pin thông thường.").setNegativeButton("Hủy",null)
+                .setPositiveButton("Xóa"){_,_->
+                    if(classic?.address==address){
+                        prefs.edit().putBoolean("lab.batteryLog."+address,false).apply()
+                        if(labLogRunning){Toast.makeText(this,"Đang ghi mẫu, hãy xóa lại sau khi hoàn tất.",Toast.LENGTH_SHORT).show();refreshBatteryDashboard()}
+                        else batteryWorker.execute{
+                            val ok=runCatching{val f=labLogFile(address);!f.exists() || f.delete()}.getOrDefault(false)
+                            main.post{if(!destroyed && classic?.address==address){if(ok){labLogCount=0;labLogStatus="Đã xóa nhật ký"}else labLogStatus="Không xóa được nhật ký";refreshBatteryDashboard()}}
+                        }
+                    }
+                }.create())
+        },6)
+        tile.addBlock(label("Lưu riêng theo loa, tối đa 240 mẫu; sao chép 100 mẫu mới nhất. Không gửi tên bài hát, serial hoặc MAC. Dừng lấy mẫu khi app không còn ở tiền cảnh.",10f,0xffb6c7ca.toInt()),5)
+        body.addBlock(tile,10)
+    }
     private fun labBatteryCards(body:LinearLayout,address:String,data:List<BatterySample>,now:Long,level:Int){
         val design=labCachedCode(address)?.let{LabIdentity.lookup(it)?.model}?.let{LabBatteryHealth.design(it)}
         val tile=card()
@@ -579,6 +725,7 @@ class MainActivity : Activity() {
         diag.addBlock(button("Xem dữ liệu kỹ thuật"){labBatteryTechnical(address)},8)
         if(!supported)diag.addBlock(label("SPP pin nâng cao chưa xác minh cho model này.",10f,0xffb6c7ca.toInt()),4)
         body.addBlock(diag,10)
+        labLogCard(body,address)
     }
     private fun batteryDuration(hours:Double?):String{
         if(hours==null || !hours.isFinite() || hours<0 || hours>240)return "Chưa đủ dữ liệu"
@@ -1175,10 +1322,11 @@ class MainActivity : Activity() {
         if(timestamp>0)append("Cập nhật: "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(timestamp))+"\n")
         append("Điện áp pin: "+(sample?.let{LabBatteryPresentation.candidateVoltage(it.voltageRaw)} ?: "Chưa có dữ liệu"))
         append("\nNhiệt độ pin: "+(health?.temperature ?: "Chưa xác minh"))
-        append("\nDòng điện: Chưa xác minh đơn vị")
+        append("\nTải âm thanh: "+(sample?.currentRaw?.toString()?.plus(" (chỉ số thử nghiệm)") ?: "Chưa đọc"))
         append("\nSức khỏe do loa báo: "+(health?.summary?.let{"$it%"} ?: "Chưa đọc được"))
         append("\nChu kỳ sạc: "+(health?.cycles?.toString() ?: "Chưa đọc được"))
-        append("\nTrạng thái sạc: Chưa xác minh")
+        append("\nTrạng thái sạc: "+when(sample?.flags?.and(7)){7->"Có thể đang cắm sạc";0->"Có thể đã rút sạc";else->"Chưa xác định"})
+        append("\nPhát nhạc (cờ thử nghiệm): "+(sample?.let{if(it.flags and 8!=0)"Có" else "Không"} ?: "Chưa đọc"))
         append("\n"+when(caps){"none"->"Loa không công bố thông tin pin BLE nâng cao.";"multiple"->"Có nhiều pin BLE; chưa xác định pin chính.";null->"Chưa kiểm tra sức khỏe pin qua BLE.";else->"Đã kiểm tra các thông tin pin BLE."})
         if(labCachedInfo(address,"socRaw")!=null)append("\nĐã thu được dữ liệu quản lý pin; đang chờ giải mã.")
     }
@@ -1189,7 +1337,7 @@ class MainActivity : Activity() {
             if(sample!=null){
                 append("\nSOC thô: "+sample.chargeRaw)
                 append("\nNhiệt độ thô: "+sample.temperatureRaw+" · decoder: "+String.format(java.util.Locale.US,"%.1f",sample.vendorTemperatureC))
-                append("\nĐiện áp thô: "+sample.voltageRaw+"\nDòng thô: "+sample.currentRaw)
+                append("\nĐiện áp thô: "+sample.voltageRaw+"\nTải âm thanh thô: "+sample.currentRaw)
                 append("\nThời gian thô: "+sample.timeRaw+" / "+sample.vendorTimeRaw)
                 append("\nCờ sạc: 0x"+sample.flags.toString(16)+" · bộ đếm: "+sample.counterRaw)
             }
@@ -1599,6 +1747,7 @@ class MainActivity : Activity() {
             reconcileBackground()
             val ready=classic!=null && powerReady() && !busy && !gattBusy && !liveVolume && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence())
             pollSchedules();labMaybePrompt();if(!volumeVerified && !draggingVolume && desiredVolume.get()<0)sync();if(!labDrainQueue() && labQueuedAction==null && !autoBattery())autoVolumeRecovery()
+            labLogPoll()
             magicPoll()
             val idleMinutes=prefs.getInt("idleMinutes",0)
             val state=mediaSnapshot.state?.state
@@ -2447,7 +2596,7 @@ class MainActivity : Activity() {
                     var deadline:java.util.concurrent.ScheduledFuture<*>?=null
                     initialVolumeConfirmed=false
                     try{
-                        val identityOperation=action=="Đọc model và màu loa" || action=="Đổi tên thật" || action=="Đọc thông tin bổ sung"
+                        val identityOperation=action=="Đọc model và màu loa" || action=="Đổi tên thật" || action=="Đọc thông tin bổ sung" || action=="Ghi dữ liệu pin"
                         val compat=identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat))
                         if(attempt>0 || (passive && startCompat!=preferred)){
                             if(epoch!=recoveryEpoch || Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException("Đã hủy kết nối")
@@ -2459,7 +2608,7 @@ class MainActivity : Activity() {
                         // Only use the compatibility transport on the explicitly selected bonded speaker.
                         val active=if(compat && device.bondState==BluetoothDevice.BOND_BONDED)device.createInsecureRfcommSocketToServiceRecord(spp) else device.createRfcommSocketToServiceRecord(spp)
                         local=active;socket=active
-                        deadline=timer.schedule({runCatching{active.close()}},if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else 12,TimeUnit.SECONDS)
+                        deadline=timer.schedule({runCatching{active.close()}},if(action=="Ghi dữ liệu pin")8 else if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else 12,TimeUnit.SECONDS)
                         adapter.cancelDiscovery();active.connect()
                         if(volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
