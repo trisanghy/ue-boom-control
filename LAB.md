@@ -55,3 +55,5 @@ Lab.23: user-requested hard 30% remote volume ceiling (0..9/31; 10/31 exceeds 30
 Lab.24: default-on per-speaker keep-screen-on during foreground research logging, an active/manual battery probe, or enabled configured GitHub task reception. Apply Android FLAG_KEEP_SCREEN_ON to activity and themed dialogs, release when modes stop or activity pauses/destroys. User toggle in research log card; no wake lock, lock-screen override, brightness changes or unrelated branch changes.
 
 Lab.25: actual-time progress popup for local and GitHub suite/single tests. Full step list (waiting/running/pass/error/stopped/skipped), completed/total progress (failures count as attempted, skipped do not), current-step elapsed and total elapsed from monotonic clock, frozen completion durations. Hide/reopen and stop; cancel only active passive test socket, lifecycle cleanup. No estimated finish time or fake progress. LAB only.
+
+Lab.26: correct Kotlin interpolation in progress labels so counts, percentage, current index and step names display actual values rather than literal placeholders.

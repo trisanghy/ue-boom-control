@@ -575,13 +575,13 @@ class MainActivity : Activity() {
         val total=p.steps.size
         val ok=p.steps.count{it.status==LabTestProgress.Status.OK}
         val failed=p.steps.count{it.status==LabTestProgress.Status.FAILED}
-        labProgressSummary?.text="\${p.completed}/$total · \${p.percent}% · Tổng $elapsed"
+        labProgressSummary?.text="${p.completed}/$total · ${p.percent}% · Tổng $elapsed"
         labProgressBar?.progress=p.percent
         val active=p.active
         labProgressCurrent?.text=when{
             p.ended!=null->if(p.stopped)"Đã dừng · $ok đạt, $failed lỗi" else "Hoàn tất · $ok đạt, $failed lỗi"
             p.stopping->"Đang dừng bài hiện tại…"
-            active>=0->"Bài \${active+1}: "+p.steps[active].name+"\nĐã chạy "+LabTestProgress.clock(p.steps[active].duration(now) ?: 0L)
+            active>=0->"Bài ${active+1}: "+p.steps[active].name+"\nĐã chạy "+LabTestProgress.clock(p.steps[active].duration(now) ?: 0L)
             else->"Chờ loa sẵn sàng · bài "+(p.completed+1)+"/"+total
         }
         for((i,step) in p.steps.withIndex()){
@@ -595,7 +595,7 @@ class MainActivity : Activity() {
                 LabTestProgress.Status.SKIPPED->"Bỏ qua"
             }
             val time=step.duration(now)?.let{" · "+LabTestProgress.clock(it)} ?: ""
-            v.text="\${i+1}. \${step.name}\n    $status$time"
+            v.text="${i+1}. ${step.name}\n    $status$time"
             v.setTextColor(when(step.status){
                 LabTestProgress.Status.RUNNING->accent
                 LabTestProgress.Status.OK->0xffa7d8b2.toInt()
