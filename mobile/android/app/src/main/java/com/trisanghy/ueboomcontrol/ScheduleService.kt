@@ -46,10 +46,11 @@ class ScheduleService:Service(){
     private var ready=false
     private var quickAction:String?=null
     private val history by lazy{BatteryHistory(this)}
+    private fun trustedBle(address:String,key:String)=LabAutoSelection.trustedBinding(address,prefs.getString(key+address,null),prefs.getString("lab.ble.proof."+address,null))
     private fun monitorAddress():String?{
         if(!prefs.getBoolean("backgroundBattery",true) || !hasPermission())return null
         val address=prefs.getString("classicAddress",null) ?: return null
-        return address.takeIf{prefs.getString("batteryBLE."+it,null)!=null || prefs.getString("verifiedBLE."+it,null)!=null}
+        return address.takeIf{trustedBle(it,"batteryBLE.")!=null || trustedBle(it,"verifiedBLE.")!=null}
     }
     private val poll=object:Runnable{override fun run(){tick();main.postDelayed(this,15000)}}
     override fun onBind(intent:Intent?)=null
@@ -161,7 +162,7 @@ class ScheduleService:Service(){
     }
     private fun sampleBattery(address:String){
         if(prefs.getString("classicAddress",null)!=address || adapter?.isEnabled!=true)return
-        val ble=prefs.getString("verifiedBLE."+address,null) ?: prefs.getString("batteryBLE."+address,null) ?: return
+        val ble=trustedBle(address,"verifiedBLE.") ?: trustedBle(address,"batteryBLE.") ?: return
         val device=adapter.getRemoteDevice(ble)
         val latch=CountDownLatch(1)
         val result=java.util.concurrent.atomic.AtomicInteger(-1)
@@ -203,9 +204,9 @@ class ScheduleService:Service(){
         when(item.action){
             "on","off"->{
                 if(item.action=="on" && routed)return
-                val ble=prefs.getString("verifiedBLE."+item.address,null)
+                val ble=trustedBle(item.address,"verifiedBLE.")
                 if(item.action=="off" && (ble!=null || routed))PowerOffMedia.pause(this,item.address)
-                if(ble!=null){sendBle(adapter.getRemoteDevice(ble),item.action=="on");return}
+                if(ble!=null){sendBle(adapter.getRemoteDevice(ble),item.action=="on",item.address);return}
                 require(item.action=="off" && routed){"Chưa xác minh BLE cho loa"}
                 classic(device){socket->Protocol.ack(socket.inputStream,socket.outputStream,byteArrayOf(2,1,0xb6.toByte()))}
             }
@@ -233,7 +234,7 @@ class ScheduleService:Service(){
         val end=timeout.schedule({runCatching{socket.close()}},30,TimeUnit.SECONDS)
         try{socket.connect();action(socket)}finally{end.cancel(false);runCatching{socket.close()}}
     }
-    private fun sendBle(device:BluetoothDevice,on:Boolean){
+    private fun sendBle(device:BluetoothDevice,on:Boolean,owner:String){
         val latch=CountDownLatch(1)
         val id=UUID.fromString("C6D6DC0D-07F5-47EF-9B59-630622B01FD3")
         val submitted=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -245,8 +246,8 @@ class ScheduleService:Service(){
                 }else if(!submitted.get())latch.countDown()
             }
             override fun onServicesDiscovered(g:BluetoothGatt,status:Int){
-                if(status!=BluetoothGatt.GATT_SUCCESS){latch.countDown();return}
-                val c=g.services.flatMap{it.characteristics}.firstOrNull{it.uuid==id && it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0}
+                if(status!=BluetoothGatt.GATT_SUCCESS || prefs.getString("classicAddress",null)!=owner || !LabAutoSelection.same(trustedBle(owner,"verifiedBLE."),device.address)){latch.countDown();return}
+                val c=g.services.flatMap{it.characteristics}.filter{it.uuid==id && it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0}.singleOrNull()
                 if(c==null){latch.countDown();return}
                 val type=if(c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE!=0)BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
                 val bytes=Protocol.automaticPower(on)
