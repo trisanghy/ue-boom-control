@@ -46,7 +46,7 @@ class ScheduleService:Service(){
     private var ready=false
     private var quickAction:String?=null
     private val history by lazy{BatteryHistory(this)}
-    private fun trustedBle(address:String,key:String)=LabAutoSelection.trustedBinding(address,prefs.getString(key+address,null),prefs.getString("lab.ble.proof."+address,null))
+    private fun trustedBle(address:String,key:String)=LabAutoSelection.trustedBinding(address,prefs.getString(key+address,null),prefs.getString("lab.ble.proof."+key+address,null))
     private fun monitorAddress():String?{
         if(!prefs.getBoolean("backgroundBattery",true) || !hasPermission())return null
         val address=prefs.getString("classicAddress",null) ?: return null
