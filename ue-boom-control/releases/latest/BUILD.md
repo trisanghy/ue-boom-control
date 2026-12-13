@@ -1,7 +1,7 @@
-Version: 0.4.48
+Version: 0.4.49
 
-Source commit: 9bc13c3d841636ff2e72ac2c4771f8c78f7c66a1
+Source commit: 104331ecc7a4f2985b4ad93673e8e7c603b8b13b
 
-CI run: https://github.com/trisanghy/ue-boom-control/actions/runs/49079973619
+CI run: https://github.com/trisanghy/ue-boom-control/actions/runs/49081180891
 
 Apple Silicon, ad-hoc signed, not notarized. Build and disk-image verification passed; screenshot capture is tracked separately. No physical Bluetooth test.

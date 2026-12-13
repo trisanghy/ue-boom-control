@@ -11,7 +11,7 @@
 [CI](https://github.com/trisanghy/ue-boom-control/actions) · [Tệp DMG trên nhánh](https://github.com/trisanghy/ue-boom-control/tree/main/ue-boom-control/releases/latest) · [Mã nguồn](ue-boom-control/Sources/Main.swift) · [Giao thức chi tiết](ue-boom-control/docs/PROTOCOL.vi.md)
 
 <!-- UE_BUILD_BEGIN -->
-**Bản CI thành công mới nhất trên nhánh: 0.4.48** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49079973619) · Source `9bc13c3d8416`
+**Bản CI thành công mới nhất trên nhánh: 0.4.49** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49081180891) · Source `104331ecc7a4`
 <!-- UE_BUILD_END -->
 
 ## Tải ứng dụng DMG
@@ -167,21 +167,21 @@ Chưa có lệnh giành quyền phát, chỉnh EQ và cập nhật firmware đã
 **Hình loa có thể tương tác trực tiếp:** Bấm vào thân hình loa (ngoài vùng dấu +/−) để bật hoặc tắt loa, tương tự nút nguồn. Bấm trực tiếp dấu **+** trên hình để tăng âm lượng một nấc phần cứng, hoặc dấu **−** để giảm một nấc. Hai vùng này điều khiển âm lượng loa qua RFCOMM, chờ ACK và đọc lại mức thực tế, không kích hoạt bật/tắt nguồn. Không cần kéo thanh âm lượng.
 
 <!-- UE_GALLERY_BEGIN -->
-**Ảnh chụp từ mã nguồn:** `9bc13c3d8416` · [CI chụp ảnh](https://github.com/trisanghy/ue-boom-control/actions/runs/49079973619) · [Thông tin ảnh](ue-boom-control/screenshots/BUILD.md)
+**Ảnh chụp từ mã nguồn:** `104331ecc7a4` · [CI chụp ảnh](https://github.com/trisanghy/ue-boom-control/actions/runs/49081180891) · [Thông tin ảnh](ue-boom-control/screenshots/BUILD.md)
 
 | Chức năng | Giao diện tiếng Việt |
 |---|---|
-| Toàn cảnh — đã kết nối | ![Toàn cảnh — đã kết nối](ue-boom-control/screenshots/main-vi.png?v=9bc13c3d8416) |
-| Toàn cảnh — chưa kết nối | ![Toàn cảnh — chưa kết nối](ue-boom-control/screenshots/main-disconnected-vi.png?v=9bc13c3d8416) |
-| Loa và nguồn | ![Loa và nguồn](ue-boom-control/screenshots/speaker-vi.png?v=9bc13c3d8416) |
-| Thông tin | ![Thông tin](ue-boom-control/screenshots/device-vi.png?v=9bc13c3d8416) |
-| Ghép đôi | ![Ghép đôi](ue-boom-control/screenshots/paired-vi.png?v=9bc13c3d8416) |
-| Tác vụ nhanh | ![Tác vụ nhanh](ue-boom-control/screenshots/actions-vi.png?v=9bc13c3d8416) |
-| Media và âm lượng | ![Media và âm lượng](ue-boom-control/screenshots/media-vi.png?v=9bc13c3d8416) |
-| Lịch tự động | ![Lịch tự động](ue-boom-control/screenshots/schedule-vi.png?v=9bc13c3d8416) |
-| Cài đặt | ![Cài đặt](ue-boom-control/screenshots/settings-vi.png?v=9bc13c3d8416) |
-| Cài đặt nâng cao | ![Cài đặt nâng cao](ue-boom-control/screenshots/settings-advanced-vi.png?v=9bc13c3d8416) |
-| Bộ sưu tập màu loa | ![Bộ sưu tập màu loa](ue-boom-control/screenshots/appearance-vi.png?v=9bc13c3d8416) |
+| Toàn cảnh — đã kết nối | ![Toàn cảnh — đã kết nối](ue-boom-control/screenshots/main-vi.png?v=104331ecc7a4) |
+| Toàn cảnh — chưa kết nối | ![Toàn cảnh — chưa kết nối](ue-boom-control/screenshots/main-disconnected-vi.png?v=104331ecc7a4) |
+| Loa và nguồn | ![Loa và nguồn](ue-boom-control/screenshots/speaker-vi.png?v=104331ecc7a4) |
+| Thông tin | ![Thông tin](ue-boom-control/screenshots/device-vi.png?v=104331ecc7a4) |
+| Ghép đôi | ![Ghép đôi](ue-boom-control/screenshots/paired-vi.png?v=104331ecc7a4) |
+| Tác vụ nhanh | ![Tác vụ nhanh](ue-boom-control/screenshots/actions-vi.png?v=104331ecc7a4) |
+| Media và âm lượng | ![Media và âm lượng](ue-boom-control/screenshots/media-vi.png?v=104331ecc7a4) |
+| Lịch tự động | ![Lịch tự động](ue-boom-control/screenshots/schedule-vi.png?v=104331ecc7a4) |
+| Cài đặt | ![Cài đặt](ue-boom-control/screenshots/settings-vi.png?v=104331ecc7a4) |
+| Cài đặt nâng cao | ![Cài đặt nâng cao](ue-boom-control/screenshots/settings-advanced-vi.png?v=104331ecc7a4) |
+| Bộ sưu tập màu loa | ![Bộ sưu tập màu loa](ue-boom-control/screenshots/appearance-vi.png?v=104331ecc7a4) |
 <!-- UE_GALLERY_END -->
 
 ## Build và phát hành
