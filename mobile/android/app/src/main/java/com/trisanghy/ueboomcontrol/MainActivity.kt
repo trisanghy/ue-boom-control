@@ -485,7 +485,7 @@ class MainActivity : Activity() {
     private fun batteryVoltagePoll(){
         val device=classic ?: return
         val address=device.address
-        if(destroyed || !foreground || batteryDialog?.isShowing!=true || powerRequestedOff ||
+        if(destroyed || !foreground || labControlStress!=null || batteryDialog?.isShowing!=true || powerRequestedOff ||
             !powerReady() || connectionBusy() || labQueuedAction!=null || labLogRunning ||
             labProbeRun!=null || labProbeInFlight || labProgressRemoteActive || labRemoteEnabled(address) ||
             magicSession!=null || micState!=0 || draggingVolume || mediaDragging ||
@@ -665,7 +665,8 @@ class MainActivity : Activity() {
         val p=labProgress ?: return
         if(p.ended!=null || p.stopping)return
         p.stop(SystemClock.elapsedRealtime())
-        if(labProbeRun?.address==p.address)labProbeStop()
+        if(labControlStress?.address==p.address)labControlStressStop()
+        else if(labProbeRun?.address==p.address)labProbeStop()
         else if(labProgressRemoteActive){
             labProgressRemoteCancelled=true
             // Cancel only the active test's passive socket, never a later control command.
@@ -751,6 +752,178 @@ class MainActivity : Activity() {
         }
         labProgressStopButton?.isEnabled=p.ended==null && !p.stopping
     }
+
+    // Local stress suite: never accept a UI value or an unacknowledged write as proof.
+    private class LabControlStress(val address:String,val code:Int,val progress:LabTestProgress){
+        var index=0
+        var phase=0
+        var started=0L
+        var inFlight=false
+        var baseVolume=-1
+        var originalName:String?=null
+        var taps=0
+        var nextTap=0L
+        var detail=""
+        val details=mutableListOf<String>()
+    }
+    private var labControlStress:LabControlStress?=null
+    private var labControlStressReport=""
+    private val labControlStressTick=object:Runnable{
+        override fun run(){
+            val run=labControlStress ?: return
+            labControlStressPoll(run)
+            if(labControlStress===run)main.postDelayed(this,180L)
+        }
+    }
+    private fun labControlStressStart(address:String){
+        val code=labCachedCode(address)
+        if(destroyed || !foreground || classic?.address!=address || code==null || !LabIdentity.canRename(code) ||
+            linkedBle()==null || !routedToSpeaker() || !powerReady() || connectionBusy() || labQueuedAction!=null ||
+            labRemoteEnabled(address) || labProbeRun!=null || labProbeInFlight || labLogRunning ||
+            labProgressRemoteActive || labControlStress!=null || micState!=0){
+            feedback("Cần loa BOOM 3/MEGABOOM 3 đã xác minh BLE, đang kết nối âm thanh và không có test khác.");return
+        }
+        stopMagic()
+        val names=mutableListOf("Đọc tên và âm lượng gốc")
+        for(i in 1..10){names.add("Vòng $i · tăng 3 lần liên tiếp");names.add("Vòng $i · giảm 3 lần liên tiếp")}
+        for(i in 1..10)names.add("Vòng $i · đổi tên và khôi phục tên gốc")
+        for(i in 1..10){names.add("Vòng $i · tắt nguồn");names.add("Vòng $i · bật nguồn")}
+        val p=labBeginProgress(address,"Stress test nút điều khiển","Kiểm tra trực tiếp",names)
+        val run=LabControlStress(address,code,p)
+        labControlStress=run
+        labControlStressReport=""
+        labRefreshScreenPolicy()
+        main.removeCallbacks(labControlStressTick);main.post(labControlStressTick)
+    }
+    private fun labControlStressStop(){
+        val run=labControlStress ?: return
+        run.progress.stop(SystemClock.elapsedRealtime())
+        // No more test writes. A rename already in flight may finish its restoration.
+        if(!run.inFlight)labControlStressEnd(run)
+        else labUpdateProgress()
+    }
+    private fun labControlStressEnd(run:LabControlStress){
+        if(labControlStress!==run)return
+        val now=SystemClock.elapsedRealtime()
+        if(run.progress.active>=0)run.progress.finish(run.progress.active,now,false)
+        if(run.progress.ended==null)run.progress.stop(now)
+        labControlStress=null
+        main.removeCallbacks(labControlStressTick)
+        labControlStressReport=buildString{
+            append("BOOM CONTROL STRESS TEST\n")
+            append("Đạt: "+run.progress.steps.count{it.status==LabTestProgress.Status.OK}+"/"+run.progress.steps.size+"\n")
+            for((i,step) in run.progress.steps.withIndex()){
+                append(step.name+" · "+step.status+" · "+(step.duration(now) ?: 0L)+" ms")
+                run.details.getOrNull(i)?.let{append(" · "+it)}
+                append('\n')
+            }
+            append("Nguồn: chỉ xác nhận qua Bluetooth, không phải phép đo nguồn điện vật lý.\n")
+            append("Dừng giữa vòng có thể để loa tắt hoặc âm lượng khác ban đầu; nếu khôi phục tên thất bại, kiểm tra tên thật trong Cài đặt.")
+        }
+        prefs.edit().putString("lab.controlStressReport",labControlStressReport).apply()
+        if(!destroyed){labUpdateProgress();labRefreshScreenPolicy();labRefreshTestSettings()}
+    }
+    private fun labControlStressFinish(run:LabControlStress,ok:Boolean,detail:String){
+        if(labControlStress!==run)return
+        run.inFlight=false
+        run.details.add(detail)
+        run.progress.finish(run.index,SystemClock.elapsedRealtime(),ok)
+        labUpdateProgress()
+        if(!ok || run.progress.stopping || run.progress.ended!=null){
+            labControlStressEnd(run);return
+        }
+        run.index++;run.phase=0;run.taps=0;run.started=0L
+    }
+    private fun labControlStressPoll(run:LabControlStress){
+        if(labControlStress!==run)return
+        if(destroyed || !foreground || classic?.address!=run.address || labRemoteEnabled(run.address)){
+            labControlStressStop();return
+        }
+        if(run.progress.stopping){if(!run.inFlight)labControlStressEnd(run);return}
+        val now=SystemClock.elapsedRealtime()
+        if(run.inFlight)return
+        if(run.phase==0){
+            if(connectionBusy() || !powerReady() || labQueuedAction!=null || desiredVolume.get()>=0){
+                if(run.started==0L)run.started=now
+                if(now-run.started>50000L){
+                    run.progress.start(run.index,now);labControlStressFinish(run,false,"Loa không sẵn sàng trong 50 giây")
+                }
+                return
+            }
+            run.started=now;run.progress.start(run.index,now);labUpdateProgress()
+            run.phase=1
+            if(run.index==0){
+                var original:String?=null
+                run.inFlight=true
+                direct("Đổi tên thật",passive=true,completion={result->
+                    val valid=result!=null && result in 0..6 && original!=null
+                    if(valid){run.baseVolume=result!!;run.originalName=original}
+                    labControlStressFinish(run,valid,if(valid)"Đã đọc từ loa · mức "+result+"/31" else "Không đọc được tên/âm lượng hoặc âm lượng ban đầu trên 6/31; giảm xuống tối đa 19% rồi thử lại.")
+                }){socket->
+                    val name=LabIdentity.readName(socket.inputStream,socket.outputStream)
+                    LabIdentity.renamePacket(name) // Validate that restoring this name is possible.
+                    original=name
+                    readVolume(socket)
+                }
+                return
+            }
+            if(run.index in 1..20){
+                val expected=if(run.index%2==1)run.baseVolume else run.baseVolume+3
+                if(!volumeVerified || volume!=expected){labControlStressFinish(run,false,"Âm lượng trước lượt không khớp mức đã xác nhận");return}
+                run.nextTap=now
+            }else if(run.index in 21..30){
+                val original=run.originalName ?: run{labControlStressFinish(run,false,"Chưa đọc tên gốc");return}
+                val candidate="BOOM-LAB-"+(run.index-20).toString().padStart(2,'0')+if(original=="BOOM-LAB-"+(run.index-20).toString().padStart(2,'0'))"-T" else ""
+                var changed=false
+                var restored=false
+                run.inFlight=true
+                direct("Đổi tên thật",passive=true,completion={
+                    if(restored && classic?.address==run.address){
+                        prefs.edit().putString("lab.name."+run.address,original).apply()
+                        sync();QuickControls.refresh(this)
+                    }
+                    labControlStressFinish(run,changed && restored,"Đổi tên đọc lại="+changed+"; khôi phục đọc lại="+restored)
+                }){socket->
+                    val input=socket.inputStream;val output=socket.outputStream
+                    if(LabIdentity.readName(input,output)!=original)throw java.io.IOException("Tên hiện tại không khớp tên gốc")
+                    try{changed=LabIdentity.rename(input,output,candidate,run.code)==candidate}
+                    finally{restored=LabIdentity.rename(input,output,original,run.code)==original}
+                    null
+                }
+                return
+            }else{
+                val on=run.index%2==0
+                if((on && (!powerRequestedOff || routedToSpeaker())) || (!on && !routedToSpeaker())){
+                    labControlStressFinish(run,false,"Trạng thái nguồn trước lượt không khớp");return
+                }
+                requestPower(on)
+                return
+            }
+        }
+        if(run.index in 1..20){
+            if(now-run.started>35000L){labControlStressFinish(run,false,"Quá thời gian đồng bộ âm lượng");return}
+            if(run.taps<3 && now>=run.nextTap){
+                adjust(if(run.index%2==1)1 else -1)
+                run.taps++;run.nextTap=now+180L
+            }
+            if(run.taps==3 && now>=run.nextTap && !connectionBusy() && desiredVolume.get()<0 && !liveScheduled){
+                val target=if(run.index%2==1)run.baseVolume+3 else run.baseVolume
+                run.inFlight=true
+                direct("Đọc âm lượng",passive=true,completion={actual->
+                    labControlStressFinish(run,actual==target,"Yêu cầu "+target+"/31; đọc lại "+(actual?.toString() ?: "không có")+"/31")
+                }){readVolume(it)}
+            }
+        }else if(run.index>=31){
+            expirePowerEvidence()
+            val on=run.index%2==0
+            val confirmed=if(on)routedToSpeaker() && !powerRequestedOff else
+                powerRequestedOff && offSettled && offRouteSeen && offDisconnectedAt>0 && !routedToSpeaker()
+            if(confirmed && !connectionBusy() && powerReady()){
+                labControlStressFinish(run,true,if(on)"Bluetooth âm thanh kết nối lại" else "Bluetooth âm thanh đã ngắt ổn định")
+            }else if(now-run.started>45000L)labControlStressFinish(run,false,"Không xác nhận được trạng thái Bluetooth trong 45 giây")
+        }
+    }
+
     private class LabProbeRun(val address:String,val id:Long,val started:Long){
         var progress:LabTestProgress?=null
         var index=0
@@ -776,6 +949,7 @@ class MainActivity : Activity() {
         if(!destroyed && foreground && batteryDialog?.isShowing==true)refreshBatteryDashboard()
     }
     private fun labProbeStart(address:String,source:String="Kiểm tra trực tiếp"){
+        if(labControlStress!=null)return
         if(classic?.address!=address || !labRuntimeAllowed(address) || (!foreground && !source.startsWith("GitHub")) || labProbeRun!=null || labProbeInFlight)return
         if(labCachedCode(address)?.let{LabIdentity.canRename(it)}!=true)return
         if(!routedToSpeaker() && !freshVolumeEvidence()){
@@ -994,6 +1168,7 @@ class MainActivity : Activity() {
         main.post(verify)
     }
     private fun labRemotePoll(){
+        if(labControlStress!=null)return
         val device=classic ?: return
         val address=device.address
         if(!labRuntimeAllowed(address) || labRemoteBusy || labUploadBusy || labProgressRemoteActive || !labRemoteEnabled(address))return
@@ -1252,6 +1427,7 @@ class MainActivity : Activity() {
         }
     }
     private fun labSetTestMode(address:String,on:Boolean){
+        if(on && labControlStress!=null){feedback("Dừng stress test trước khi bật chế độ GitHub.");return}
         if(classic?.address!=address || destroyed)return
         if(on && labUploadConfig()==null){labUploadSetup(address,true);return}
         prefs.edit().putBoolean("lab.git.remote."+address,on)
@@ -1314,12 +1490,28 @@ class MainActivity : Activity() {
         val remove=button("Xóa mã GitHub"){labDeleteGitToken()}
         remove.isEnabled=!prefs.getString("lab.git.token","").isNullOrBlank()
         tile.addBlock(remove,4)
+        val stress=labControlStress?.address==address
+        tile.addBlock(label("Stress test: 60 lần +/- · 20 lần đổi tên (gồm khôi phục) · 20 lệnh nguồn. Giới hạn âm lượng 9/31. Nhạc có thể dừng khi tắt loa.",11f,0xffb6c7ca.toInt()),6)
+        val stressButton=button(if(stress)"Dừng stress test nút" else "Chạy stress test nút"){
+            if(stress)labControlStressStop() else showChoices("Chạy stress test trên loa thật?","Cần âm lượng ban đầu tối đa 19%, loa đã liên kết BLE. Tên thật sẽ được đổi và khôi phục; nguồn được bật/tắt 10 vòng.",listOf(
+                Choice("Bắt đầu stress test"){labControlStressStart(address);labRefreshTestSettings()}
+            ))
+            labRefreshTestSettings()
+        }
+        stressButton.isEnabled=stress || (!remote && !labProbeInFlight && labProbeRun==null)
+        tile.addBlock(stressButton,6)
+        val lastReport=prefs.getString("lab.controlStressReport","").orEmpty()
+        if(lastReport.isNotBlank())tile.addBlock(button("Sao chép kết quả stress test"){
+            val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("BOOM stress test",lastReport))
+            feedback("Đã sao chép kết quả.")
+        },6)
         val testing=labProbeRun?.address==address
         val local=button(if(testing)"Dừng kiểm tra pin nâng cao" else "Chạy kiểm tra pin nâng cao"){
             if(testing)labProbeStop() else labProbeStart(address)
             labRefreshTestSettings()
         }
-        local.isEnabled=labCachedCode(address)?.let{LabIdentity.canRename(it)}==true && !remote && (testing || !labProbeInFlight)
+        local.isEnabled=labCachedCode(address)?.let{LabIdentity.canRename(it)}==true && !remote && labControlStress==null && (testing || !labProbeInFlight)
         tile.addBlock(local,6)
         if(labProgress?.address==address)tile.addBlock(button("Xem tiến trình kiểm tra"){labShowProgress()},6)
         tile.addBlock(button("Sao chép mã kênh"){
@@ -1332,7 +1524,7 @@ class MainActivity : Activity() {
         if(destroyed || !foreground)return false
         val address=classic?.address ?: return false
         if(!labRemoteEnabled(address) && !prefs.getBoolean("lab.keepScreenOn."+address,true))return false
-        return labLogEnabled(address) || labLogRunning ||
+        return labControlStress?.address==address || labLogEnabled(address) || labLogRunning ||
             labProbeRun?.address==address || labProbeInFlight ||
             (labRemoteEnabled(address) && labUploadConfig()!=null)
     }
@@ -1355,6 +1547,7 @@ class MainActivity : Activity() {
     private fun labLogLabel(address:String)=if(labLogAddress==address)labLogStatus else ""
     private fun labLogFile(address:String)=LabBatteryLog.file(filesDir,address)
     private fun labLogPoll(manual:Boolean=false){
+        if(labControlStress!=null)return
         val device=classic ?: return
         val address=device.address
         val now=SystemClock.elapsedRealtime()
@@ -2046,6 +2239,7 @@ class MainActivity : Activity() {
             })
     }
     private fun magicPoll(){
+        if(labControlStress!=null)return
         val device=classic ?: return
         val action=magicAction()
         val now=SystemClock.elapsedRealtime()
@@ -3059,7 +3253,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onResume(){super.onResume();foreground=true;main.removeCallbacks(labBackgroundPoll);prefs.unregisterOnSharedPreferenceChangeListener(labModeListener);prefs.registerOnSharedPreferenceChangeListener(labModeListener);labStartBackgroundIfEnabled();labRefreshScreenPolicy();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){val address=classic?.address;val keep=address!=null && labRemoteEnabled(address) && LabBackgroundService.requestedFor(address);foreground=false;labRefreshScreenPolicy();if(!keep){if(labProgressRemoteActive)labStopProgress();labProbeStop();recoveryEpoch++}else if(labProbeRun!=null && labRemoteSuiteAddress!=address)labProbeStop();labProgressDialog?.dismiss();labBatchDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);main.removeCallbacks(labBackgroundPoll);if(keep)main.post(labBackgroundPoll);super.onPause()}
+    override fun onPause(){labControlStressStop();val address=classic?.address;val keep=address!=null && labRemoteEnabled(address) && LabBackgroundService.requestedFor(address);foreground=false;labRefreshScreenPolicy();if(!keep){if(labProgressRemoteActive)labStopProgress();labProbeStop();recoveryEpoch++}else if(labProbeRun!=null && labRemoteSuiteAddress!=address)labProbeStop();labProgressDialog?.dismiss();labBatchDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);main.removeCallbacks(labBackgroundPoll);if(keep)main.post(labBackgroundPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
         window.statusBarColor=base
@@ -3744,6 +3938,7 @@ class MainActivity : Activity() {
         if(desiredVolume.get()>=0)startLiveVolume()
     }
     private fun autoBattery():Boolean{
+        if(labControlStress!=null)return false
         if(labQueuedAction!=null)return false
         if(ScheduleService.running || activePower!=null || waitingForWake() || !foreground || !prefs.getBoolean("autoBattery",true) || classic==null || powerRequestedOff || busy || gattBusy || queuedPower!=null || scanCallback!=null || scanDialog!=null || desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute)return false
         val now=SystemClock.elapsedRealtime()
@@ -4336,6 +4531,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
     }
     override fun onDestroy(){
+        labControlStressStop()
         foreground=false;main.removeCallbacks(labBackgroundPoll);prefs.unregisterOnSharedPreferenceChangeListener(labModeListener);LabBackgroundService.end(this,classic?.address);labRefreshScreenPolicy()
         labProbeStop()
         stopMagic()
