@@ -11,10 +11,10 @@ Native speaker control for macOS, Android and iOS, focused on Ultimate Ears BOOM
 | Platform | Verified release at documentation update | Download |
 |---|---|---|
 | macOS 13+, Apple Silicon | 0.4.49 | [DMG](https://github.com/trisanghy/ue-boom-control/raw/refs/heads/main/ue-boom-control/releases/latest/UE-Boom-Control-arm64.dmg) |
-| Android 8+ | 0.4.52 | [APK release](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.52) |
+| Android 8+ | 0.4.55 | [APK release](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.55) |
 | iOS 16+ | 0.3.12 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.12) |
 
-Android 0.4.55 is undergoing CI validation; see Releases for verified downloads. Versions are independent.
+Android 0.4.55 passed CI (APK 12.46 MiB); see Releases for verified downloads. Versions are independent.
 
 <!-- UE_BUILD_BEGIN -->
 **Latest successful branch build: 0.4.49** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49101212391) · Source `4e6d2936f7bc`
@@ -55,9 +55,14 @@ Pair your speaker in system Bluetooth settings and confirm audio playback. Open 
 ## Actual application screenshots
 CI captures running app UI, not AI-generated mockups. The Mac uses labeled sample data; Android/iOS emulators do not have a physical speaker connected.
 
-- [Android 0.4.52 capture](https://github.com/trisanghy/ue-boom-control/actions/runs/49081150994/artifacts/16662387566)
-- [iOS 0.3.12 capture](https://github.com/trisanghy/ue-boom-control/actions/runs/49081150994/artifacts/16662004137)
-- [Fresh capture workflow](https://github.com/trisanghy/ue-boom-control/actions); new images are published to versioned releases with BUILD.txt after successful capture.
+- [Android 0.4.55 capture](https://github.com/trisanghy/ue-boom-control/actions/runs/49101162239/artifacts/16671241157)
+- [iOS 0.3.12 capture](https://github.com/trisanghy/ue-boom-control/actions/runs/49101162239/artifacts/16671267295)
+- [Fresh capture workflow](https://github.com/trisanghy/ue-boom-control/actions); new captures have been published to versioned releases with BUILD.txt.
+
+| Android 0.4.55 | iOS 0.3.12 |
+|---|---|
+| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.55/android-01-home.png" width="240" alt="Android home"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/ios-v0.3.12/ios-01-home.png" width="240" alt="iOS home"> |
+| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.55/android-04-settings.png" width="240" alt="Android settings"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/ios-v0.3.12/ios-02-settings.png" width="240" alt="iOS settings"> |
 
 <!-- UE_GALLERY_BEGIN -->
 **Screenshot source:** `4e6d2936f7bc` · [CI capture](https://github.com/trisanghy/ue-boom-control/actions/runs/49101212391) · [Provenance](ue-boom-control/screenshots/BUILD.md)
