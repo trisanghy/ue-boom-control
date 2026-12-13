@@ -68,7 +68,7 @@ internal object LabGitExchange {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,64}")))
         require(action in setOf("battery_pair","read_volume","volume_step","probe_suite"))
         require(expires>now && expires-now<=3600000L)
-        val target=if(action=="volume_step")j.getInt("target31").also{require(it in 0..12)} else null
+        val target=if(action=="volume_step")j.getInt("target31").also{require(LabRemoteVolumePolicy.targetAllowed(it))} else null
         val gap=j.optLong("gap_ms",500)
         require(gap in listOf(0L,200L,500L,1000L))
         Task(id,action,expires,target,gap,j.optBoolean("reverse",false))

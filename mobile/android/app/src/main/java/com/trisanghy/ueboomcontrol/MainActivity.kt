@@ -645,12 +645,18 @@ class MainActivity : Activity() {
             return
         }
         labRemoteBusy=true;labRemoteDue=now+30000L
+        val registrationKey="lab.git.registered."+config.channel
+        val register=!prefs.getBoolean(registrationKey,false)
         labUploadWorker.execute{
+            val registered=if(register)runCatching{LabGitExchange.put(config,"channels/"+config.channel+".txt","BOOM_LAB_CHANNEL_V1\nchannel="+config.channel+"\n")}.getOrDefault(false) else true
+
             val sent=if(pending!=null && pendingId!=null)runCatching{LabGitExchange.put(config,"results/"+config.channel+"/"+pendingId+".txt",pending)}.getOrDefault(false) else false
             val task=if(pending==null)runCatching{LabGitExchange.get(config,"tasks/"+config.channel+".json")?.let{LabGitExchange.task(it,System.currentTimeMillis())}}.getOrNull() else null
             main.post{
                 labRemoteBusy=false
                 if(destroyed)return@post
+                if(register && registered)prefs.edit().putBoolean(registrationKey,true).apply()
+                if(register && !registered)labRemoteMessage="Chưa đăng ký được kênh GitHub; kiểm tra mã truy cập"
                 if(sent && prefs.getString(key,null)==pending){
                     prefs.edit().remove(key).remove(key+".id").apply()
                     labRemoteMessage="Đã gửi kết quả bài test lên GitHub"
@@ -698,7 +704,7 @@ class MainActivity : Activity() {
                         val target=task.target
                         if(task.action=="volume_step" && target!=null){
                             // Keep changes small, avoid unexpectedly loud playback.
-                            if(before>12 || kotlin.math.abs(target-before)>2){details="Rejected: volume before="+before+" target="+target;null}
+                            if(!LabRemoteVolumePolicy.changeAllowed(before,target)){details="Rejected: volume before="+before+" target="+target;null}
                             else{
                                 val after=setVolume(socket,target,before)
                                 details="volume_before="+before+"\nvolume_requested="+target+"\nvolume_after="+after
@@ -843,7 +849,7 @@ class MainActivity : Activity() {
             tile.addBlock(button(if(volumeAllowed)"Tắt điều khiển âm lượng từ xa" else "Cho phép thử âm lượng"){
                 if(volumeAllowed){prefs.edit().putBoolean("lab.git.volume."+address,false).apply();refreshBatteryDashboard()}
                 else showThemedDialog(AlertDialog.Builder(this).setTitle("Cho phép thử âm lượng?")
-                    .setMessage("Bài test có thể thay đổi tối đa 2 nấc mỗi lần, chỉ trong khoảng 0–12/31, khi app mở. Không tự phát nhạc hoặc bật/tắt nguồn.")
+                    .setMessage("Bài test có thể thay đổi tối đa 2 nấc mỗi lần, chỉ trong khoảng 0–9/31 (tối đa 30%), khi app mở. Không tự phát nhạc hoặc bật/tắt nguồn.")
                     .setNegativeButton("Hủy",null).setPositiveButton("Cho phép"){_,_->if(classic?.address==address){prefs.edit().putBoolean("lab.git.volume."+address,true).apply();refreshBatteryDashboard()}}.create())
             },6)
         }
