@@ -510,7 +510,7 @@ class MainActivity : Activity() {
     private var labProgressRows:List<TextView> = emptyList()
     private var labProgressStopButton:Button?=null
     private var labProgressRemoteActive=false
-    private var labProgressRemoteCancelled=false
+    @Volatile private var labProgressRemoteCancelled=false
     private fun labBeginProgress(address:String,title:String,source:String,names:List<String>):LabTestProgress{
         labProgressDialog?.dismiss()
         val p=LabTestProgress(title,source,address,names,SystemClock.elapsedRealtime())
@@ -739,7 +739,7 @@ class MainActivity : Activity() {
     private fun labRemotePoll(){
         val device=classic ?: return
         val address=device.address
-        if(destroyed || !foreground || labRemoteBusy || labUploadBusy || !labRemoteEnabled(address))return
+        if(destroyed || !foreground || labRemoteBusy || labUploadBusy || labProgressRemoteActive || !labRemoteEnabled(address))return
         val config=labUploadConfig() ?: return
         val now=SystemClock.elapsedRealtime()
         if(now<labRemoteDue)return
@@ -796,18 +796,18 @@ class MainActivity : Activity() {
                     else labRemoteResult(address,task.id,"not_started","Speaker not ready")
                     return@post
                 }
-                if(task.action=="volume_step" && !prefs.getBoolean("lab.git.volume."+address,false)){
-                    labRemoteResult(address,task.id,"not_allowed","Remote volume control disabled");return@post
-                }
-                val name=when(task.action){"battery_pair"->"Đọc cặp dữ liệu pin";"read_volume"->"Đọc âm lượng";else->"Thử âm lượng "+task.target+"/31"}
+                val name=when(task.action){"battery_pair"->"Đọc cặp dữ liệu pin";"read_volume"->"Đọc âm lượng";"volume_battery"->"Đặt âm lượng "+task.target+"/31 và đọc pin";else->"Thử âm lượng "+task.target+"/31"}
                 val progress=labBeginProgress(address,"Kiểm tra từ GitHub","GitHub · "+task.id,listOf(name))
                 progress.start(0,SystemClock.elapsedRealtime())
                 labProgressRemoteActive=true;labProgressRemoteCancelled=false
                 labUpdateProgress()
                 var details="No response"
                 var ok=false
+                val testRevision=volumeRevision
+                val testEpoch=recoveryEpoch
+                val allowedToContinue={ !labProgressRemoteCancelled && volumeRevision==testRevision && recoveryEpoch==testEpoch && !Thread.currentThread().isInterrupted && System.currentTimeMillis()<task.expires }
                 direct("Kiểm tra giao thức pin",passive=true,completion={result->
-                    val cancelled=labProgressRemoteCancelled
+                    val cancelled=labProgressRemoteCancelled || volumeRevision!=testRevision || recoveryEpoch!=testEpoch
                     labProgressRemoteActive=false;labProgressRemoteCancelled=false
                     progress.finish(0,SystemClock.elapsedRealtime(),ok && !cancelled)
                     labUpdateProgress()
@@ -820,20 +820,37 @@ class MainActivity : Activity() {
                         val second=if(task.reverse)LabBatteryProbe.Query.CHARGING else LabBatteryProbe.Query.SOC
                         val start=SystemClock.elapsedRealtime()
                         val r=LabBatteryProbe.run(LabBatteryProbe.Case(first,second,task.gap),socket.inputStream,socket.outputStream,
-                            {SystemClock.elapsedRealtime()-start},{Thread.sleep(it)},{Thread.currentThread().isInterrupted})
+                            {SystemClock.elapsedRealtime()-start},{Thread.sleep(it)},{!allowedToContinue()})
                         details="first_tx="+r.first.tx+"\nfirst_rx="+r.first.rx+"\nsecond_tx="+r.second?.tx+"\nsecond_rx="+r.second?.rx+
                             "\ngap_ms="+r.actualGap+"\noverlap9="+r.overlap9+"\nstatus="+r.status
                         ok=r.status=="ok";null
                     }else{
                         val before=readVolume(socket)
                         val target=task.target
-                        if(task.action=="volume_step" && target!=null){
-                            // Keep changes small, avoid unexpectedly loud playback.
-                            if(!LabRemoteVolumePolicy.changeAllowed(before,target)){details="Rejected: volume before="+before+" target="+target;null}
-                            else{
-                                val after=setVolume(socket,target,before)
+                        if((task.action=="volume_step" || task.action=="volume_battery") && target!=null){
+                            if(!LabRemoteVolumePolicy.changeAllowed(before,target) || !allowedToContinue()){
+                                details="Rejected: volume before="+before+" target="+target;null
+                            }else{
+                                // Above cap: permit only downward recovery. Every physical step is read back.
+                                val after=Protocol.trackVolume(before,{if(allowedToContinue())target else -1},
+                                    {readVolume(socket)},{packet->
+                                        if(!allowedToContinue())throw java.io.InterruptedIOException("test_cancelled")
+                                        Protocol.volumeWrite(socket.inputStream,socket.outputStream,packet)
+                                    },{ms->Thread.sleep(ms)})
                                 details="volume_before="+before+"\nvolume_requested="+target+"\nvolume_after="+after
-                                ok=after==target;after
+                                ok=after==target && allowedToContinue()
+                                if(ok && task.action=="volume_battery"){
+                                    Thread.sleep(500)
+                                    val start=SystemClock.elapsedRealtime()
+                                    val first=if(task.reverse)LabBatteryProbe.Query.SOC else LabBatteryProbe.Query.CHARGING
+                                    val second=if(task.reverse)LabBatteryProbe.Query.CHARGING else LabBatteryProbe.Query.SOC
+                                    val r=LabBatteryProbe.run(LabBatteryProbe.Case(first,second,task.gap),socket.inputStream,socket.outputStream,
+                                        {SystemClock.elapsedRealtime()-start},{Thread.sleep(it)},{!allowedToContinue()})
+                                    details+="\nfirst_tx="+r.first.tx+"\nfirst_rx="+r.first.rx+"\nsecond_tx="+r.second?.tx+"\nsecond_rx="+r.second?.rx+
+                                        "\ngap_ms="+r.actualGap+"\noverlap9="+r.overlap9+"\nstatus="+r.status
+                                    ok=r.status=="ok" && allowedToContinue()
+                                }
+                                if(allowedToContinue())after else null
                             }
                         }else{details="volume31="+before;ok=true;before}
                     }
@@ -961,23 +978,16 @@ class MainActivity : Activity() {
             if(remote){
                 prefs.edit().putBoolean("lab.git.remote."+address,false).putBoolean("lab.git.volume."+address,false).apply()
                 if(labRemoteSuiteAddress==address)labProbeStop()
+                if(labProgressRemoteActive && labProgress?.address==address)labStopProgress()
                 refreshBatteryDashboard()
             }else if(labUploadConfig()==null)labUploadSetup(address)
             else showThemedDialog(AlertDialog.Builder(this).setTitle("Cho phép kiểm tra từ GitHub?")
-                .setMessage("Chỉ khi app đang mở: đọc pin, đọc âm lượng và chạy 10 phép thử. Không tải mã thực thi, không sửa firmware. Bạn có thể dừng bất cứ lúc nào.")
+                .setMessage("Chỉ khi app đang mở: tự đọc pin, chạy phép thử, điều chỉnh âm lượng trong 0–30% (tự giảm nếu đang cao hơn). Kết quả tự gửi GitHub. Không tự bật nhạc, đổi nguồn hay firmware. Bạn có thể dừng bất cứ lúc nào.")
                 .setNegativeButton("Hủy",null).setPositiveButton("Bật"){_,_->
                     if(classic?.address==address){prefs.edit().putBoolean("lab.git.remote."+address,true).apply();labRemoteDue=0;refreshBatteryDashboard()}
                 }.create())
         },6)
-        if(remote){
-            val volumeAllowed=prefs.getBoolean("lab.git.volume."+address,false)
-            tile.addBlock(button(if(volumeAllowed)"Tắt điều khiển âm lượng từ xa" else "Cho phép thử âm lượng"){
-                if(volumeAllowed){prefs.edit().putBoolean("lab.git.volume."+address,false).apply();refreshBatteryDashboard()}
-                else showThemedDialog(AlertDialog.Builder(this).setTitle("Cho phép thử âm lượng?")
-                    .setMessage("Bài test có thể thay đổi tối đa 2 nấc mỗi lần, chỉ trong khoảng 0–9/31 (tối đa 30%), khi app mở. Không tự phát nhạc hoặc bật/tắt nguồn.")
-                    .setNegativeButton("Hủy",null).setPositiveButton("Cho phép"){_,_->if(classic?.address==address){prefs.edit().putBoolean("lab.git.volume."+address,true).apply();refreshBatteryDashboard()}}.create())
-            },6)
-        }
+        if(remote)tile.addBlock(label("Tự chạy bài mới · tự gửi kết quả · âm lượng kiểm thử 0–30%. Có thể tự giảm khi đang cao hơn.",11f,0xffb6c7ca.toInt()),4)
         if(labRemoteMessage.isNotBlank())tile.addBlock(label(labRemoteMessage,11f,accent),4)
     }
     private fun labKeepScreenOn():Boolean{
@@ -2562,7 +2572,7 @@ class MainActivity : Activity() {
     }
     private var mediaDuration=0L
     private val mediaPoll=object:Runnable{override fun run(){if(!foreground || destroyed)return;updateMedia();main.postDelayed(this,1000)}}
-    private var volumeRevision=0L
+    @Volatile private var volumeRevision=0L
     private lateinit var title: TextView
     private lateinit var status: TextView
     private lateinit var detail: TextView

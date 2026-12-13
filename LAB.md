@@ -57,3 +57,5 @@ Lab.24: default-on per-speaker keep-screen-on during foreground research logging
 Lab.25: actual-time progress popup for local and GitHub suite/single tests. Full step list (waiting/running/pass/error/stopped/skipped), completed/total progress (failures count as attempted, skipped do not), current-step elapsed and total elapsed from monotonic clock, frozen completion durations. Hide/reopen and stop; cancel only active passive test socket, lifecycle cleanup. No estimated finish time or fake progress. LAB only.
 
 Lab.26: correct Kotlin interpolation in progress labels so counts, percentage, current index and step names display actual values rather than literal placeholders.
+
+Lab.27: auto remote volume reduction from above 30% to an allowed target (verified steps); remote-enabled mode runs allowed volume tests without a second toggle. Add volume_battery readback and raw pair, cancellation on manual volume or recovery changes, guard live claim from false interruption, and keep actual progress. Remote reception remains opt-in, foreground only, no automatic music or power. LAB only.
