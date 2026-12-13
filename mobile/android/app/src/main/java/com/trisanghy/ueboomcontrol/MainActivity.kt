@@ -861,7 +861,7 @@ class MainActivity : Activity() {
                     main.postDelayed(this,1000);return
                 }
                 labCancelActiveBackground()
-                LabBackgroundService.end(this,address)
+                LabBackgroundService.end(this@MainActivity,address)
                 return
             }
             // Do not run UI recovery, artwork, media commands, scan or power automation here.
@@ -888,6 +888,71 @@ class MainActivity : Activity() {
         labRemoteMessage="Bài test "+id+": "+status
         labRemoteDue=0
         if(!destroyed && batteryDialog?.isShowing==true)refreshBatteryDashboard()
+    }
+    // Only the explicitly selected audio route and an unambiguous existing media session.
+    // No launch of an app, no global key broadcast, no track names sent to GitHub.
+    private fun labRunMedia(address:String,task:LabGitExchange.Task){
+        val command=task.media ?: return labRemoteResult(address,task.id,"failed","missing_media_command")
+        val started=SystemClock.elapsedRealtime()
+        val p=labBeginProgress(address,"Kiểm tra từ GitHub","GitHub · "+task.id,listOf(when(command){"play"->"Phát nhạc";"pause"->"Dừng nhạc";else->"Chuyển bài"}))
+        p.start(0,started)
+        labProgressRemoteActive=true;labProgressRemoteCancelled=false
+        val epoch=recoveryEpoch
+        val revision=volumeRevision
+        val mediaRevision=mediaCommandEpoch
+        fun allowed()=labRemoteEnabled(address) && labRuntimeAllowed(address) && classic?.address==address &&
+            !labProgressRemoteCancelled && epoch==recoveryEpoch && revision==volumeRevision &&
+            mediaRevision==mediaCommandEpoch && !powerRequestedOff && !connectionBusy() &&
+            System.currentTimeMillis()<task.expires && address.equals(activeMediaAddress(),true)
+        fun finish(status:String,detail:String){
+            labProgressRemoteActive=false;labProgressRemoteCancelled=false
+            p.finish(0,SystemClock.elapsedRealtime(),status=="ok")
+            labUpdateProgress()
+            if(!destroyed)labRemoteResult(address,task.id,status,"media_command="+command+
+                "\nduration_ms="+(SystemClock.elapsedRealtime()-started)+"\n"+detail)
+        }
+        if(!allowed() || !mediaAccessGranted()){
+            finish("failed","media_route_or_permission_unverified");return
+        }
+        // Require a unique session rather than guessing which app to control.
+        val controller=runCatching{
+            val sessions=getSystemService(MediaSessionManager::class.java).getActiveSessions(mediaComponent)
+            val playing=sessions.filter{it.playbackState?.state==PlaybackState.STATE_PLAYING}
+            if(playing.size==1)playing.single() else if(playing.isEmpty())sessions.singleOrNull() else null
+        }.getOrNull()
+        val state=controller?.playbackState
+        if(controller==null || state==null){finish("failed","media_session_ambiguous");return}
+        val before=state.state
+        val trackBefore=seekIdentity(controller.metadata)
+        val required=when(command){"play"->PlaybackState.ACTION_PLAY;"pause"->PlaybackState.ACTION_PAUSE;else->PlaybackState.ACTION_SKIP_TO_NEXT}
+        if(command=="next" && trackBefore==null){finish("failed","track_identity_unavailable");return}
+        if(!allowed() || state.actions and required==0L){
+            finish("failed","media_action_unavailable");return
+        }
+        val dispatched=runCatching{
+            when(command){"play"->controller.transportControls.play();"pause"->controller.transportControls.pause();else->controller.transportControls.skipToNext()}
+        }.isSuccess
+        if(!dispatched){finish("failed","media_dispatch_failed");return}
+        val verify=object:Runnable{
+            override fun run(){
+                if(destroyed)return
+                if(!allowed()){finish("cancelled","media_verification_cancelled");return}
+                val after=runCatching{controller.playbackState?.state}.getOrNull()
+                val changed=command=="next" && runCatching{seekIdentity(controller.metadata)?.let{it!=trackBefore}==true}.getOrDefault(false)
+                val confirmed=when(command){
+                    "play"->after==PlaybackState.STATE_PLAYING && audio.isMusicActive
+                    "pause"->after in listOf(PlaybackState.STATE_PAUSED,PlaybackState.STATE_STOPPED) && !audio.isMusicActive
+                    else->changed
+                }
+                val elapsed=SystemClock.elapsedRealtime()-started
+                val detail="state_before="+before+"\nstate_after="+after+"\ntrack_changed="+changed+"\nphone_music_active="+audio.isMusicActive
+                // Wait for a stable interval before the following battery sample.
+                if(confirmed && elapsed>=3000L){finish("ok",detail);return}
+                if(elapsed>=8000L){finish("failed",detail+"\nreason=media_state_not_confirmed");return}
+                main.postDelayed(this,250)
+            }
+        }
+        main.post(verify)
     }
     private fun labRemotePoll(){
         val device=classic ?: return
@@ -958,6 +1023,7 @@ class MainActivity : Activity() {
                 if(!prefs.edit().putStringSet(doneKey,done+task.id).putString("lab.git.claim."+address,task.id).commit())return@post
                 labRemoteMessage="Đang chạy bài test "+task.id
                 labRemoteQueueCount=(labRemoteQueueCount-1).coerceAtLeast(0)
+                if(task.action=="media_test"){labRunMedia(address,task);return@post}
                 if(task.action=="probe_suite"){
                     labProbeStart(address,"GitHub · "+task.id)
                     if(labProbeRun!=null){labRemoteSuiteId=task.id;labRemoteSuiteAddress=address}
@@ -1156,7 +1222,7 @@ class MainActivity : Activity() {
         tile.addBlock(button(if(remote)"Dừng chế độ test" else "Bật chế độ test",primary=!remote){
             labSetTestMode(address,!remote)
         },8)
-        tile.addBlock(label("Tự nhận bài, điều khiển âm lượng 0–30%, ghi pin và gửi kết quả cả khi thu nhỏ app. Có thông báo Dừng test. Chạy nền tối đa 3 giờ mỗi phiên; có thể hao pin điện thoại. Log kỹ thuật được lưu trên GitHub công khai.",11f,0xffb6c7ca.toInt()),5)
+        tile.addBlock(label("Tự nhận bài, phát/dừng/chuyển bài nhạc đang chọn, điều khiển âm lượng 0–30%, ghi pin và gửi kết quả cả khi thu nhỏ app. Có thông báo Dừng test. Chạy nền tối đa 3 giờ mỗi phiên; có thể hao pin điện thoại. Log kỹ thuật được lưu trên GitHub công khai.",11f,0xffb6c7ca.toInt()),5)
         val batch=labBatch?.takeIf{labBatchAddress==address}
         if(batch!=null){
             tile.addBlock(label("Đợt kiểm thử: "+batch.done+"/"+batch.total+" · "+batch.percent+"%",12f,accent,true),4)
@@ -1208,7 +1274,7 @@ class MainActivity : Activity() {
         val now=SystemClock.elapsedRealtime()
         if(labLogAddress!=address){labLogAddress=address;labLogDue=0;labLogCount=0;labLogStatus=""}
         if(!manual && !labLogEnabled(address))return
-        if(!labRuntimeAllowed(address) || (manual && !foreground) || labLogRunning || labProbeRun!=null || labProbeInFlight || (!manual && now<labLogDue) ||
+        if(!labRuntimeAllowed(address) || (manual && !foreground) || labProgressRemoteActive || labLogRunning || labProbeRun!=null || labProbeInFlight || (!manual && now<labLogDue) ||
             connectionBusy() || labQueuedAction!=null || magicSession!=null || !powerReady() ||
             powerRequestedOff || scanCallback!=null || draggingVolume || mediaDragging || micState!=0 ||
             desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute ||

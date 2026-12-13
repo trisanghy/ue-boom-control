@@ -58,7 +58,7 @@ internal object LabGitExchange {
         if(r.status in listOf(409,422,200))return get(config,path)==text
         return false
     }
-    data class Task(val id:String,val action:String,val expires:Long,val target:Int?,val gap:Long,val reverse:Boolean)
+    data class Task(val id:String,val action:String,val expires:Long,val target:Int?,val gap:Long,val reverse:Boolean,val media:String?=null)
     fun task(text:String,now:Long):Task?=runCatching{
         require(text.length<=4096)
         parseTask(JSONObject(text),now)
@@ -68,12 +68,13 @@ internal object LabGitExchange {
         val action=j.getString("action")
         val expires=j.getLong("expires_epoch_ms")
         require(id.matches(Regex("[A-Za-z0-9_-]{1,64}")))
-        require(action in setOf("battery_pair","read_volume","volume_step","volume_battery","probe_suite"))
+        require(action in setOf("battery_pair","read_volume","volume_step","volume_battery","probe_suite","media_test"))
         require(expires>now && expires-now<=3600000L)
         val target=if(action=="volume_step" || action=="volume_battery")j.getInt("target31").also{require(LabRemoteVolumePolicy.targetAllowed(it))} else null
         val gap=j.optLong("gap_ms",500)
         require(gap in listOf(0L,200L,500L,1000L))
-        return Task(id,action,expires,target,gap,j.optBoolean("reverse",false))
+        val media=if(action=="media_test")j.getString("media").also{require(it in setOf("play","pause","next"))} else null
+        return Task(id,action,expires,target,gap,j.optBoolean("reverse",false),media)
     }
     fun batch(text:String):LabBatchStatus? = runCatching{
         require(text.length<=LabTaskQueue.MAX_TEXT)
