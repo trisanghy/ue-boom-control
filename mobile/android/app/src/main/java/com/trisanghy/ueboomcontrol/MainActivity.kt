@@ -110,7 +110,7 @@ class MainActivity : Activity() {
         val selected=finish.id
         originalArtwork.load(selected){bitmap->
             if(!destroyed && finish.id==selected && ::speakerArt.isInitialized){
-                speakerArt.setImageBitmap(bitmap);artFrame.post{if(!destroyed && finish.id==selected)layoutHotspots(artFrame)}
+                speakerArt.setImageBitmap(bitmap);artFrame.requestLayout();artFrame.post{if(!destroyed && finish.id==selected)layoutHotspots(artFrame)}
             }
         }
     }
@@ -142,7 +142,7 @@ class MainActivity : Activity() {
                 artworkPendingId=null;if(id!=finish.id)return@post
                 cachedPreviewId=id;cachedPreview=preview;backdropKey=id;backdropBitmap=backdrop
                 crossfadeImage(backdropArt,backdrop);refreshDialogTheme()
-                if(originalArtwork.current(id)==null){speakerArt.setImageBitmap(preview);artFrame.post{if(!destroyed && id==finish.id)layoutHotspots(artFrame)}}
+                if(originalArtwork.current(id)==null){speakerArt.setImageBitmap(preview);artFrame.requestLayout();artFrame.post{if(!destroyed && id==finish.id)layoutHotspots(artFrame)}}
             }
         }
     }
@@ -1799,7 +1799,12 @@ class MainActivity : Activity() {
         body.addBlock(info,0);topControls=info
         val hero=column().apply{gravity=Gravity.CENTER_HORIZONTAL};heroPanel=hero
         body.addView(hero,LinearLayout.LayoutParams(-1,0,1f))
-        val art=FrameLayout(this);artFrame=art
+        val art=object:FrameLayout(this){
+            override fun onLayout(changed:Boolean,left:Int,top:Int,right:Int,bottom:Int){
+                super.onLayout(changed,left,top,right,bottom)
+                if(this===artFrame)layoutHotspots(this)
+            }
+        };artFrame=art
         speakerArt=ImageView(this).apply {
             setImageBitmap(speakerBitmap(finish.id));scaleType=ImageView.ScaleType.FIT_CENTER
             contentDescription="Loa: chạm để bật, giữ 1 giây để tắt";isClickable=true
@@ -1809,7 +1814,7 @@ class MainActivity : Activity() {
         artPlus=View(this).apply{contentDescription="Tăng âm lượng trên loa";isClickable=true;setOnClickListener{tapHaptic(this);adjust(1)}}
         artMinus=View(this).apply{contentDescription="Giảm âm lượng trên loa";isClickable=true;setOnClickListener{tapHaptic(this);adjust(-1)}}
         art.addView(artPlus,FrameLayout.LayoutParams(1,1));art.addView(artMinus,FrameLayout.LayoutParams(1,1))
-        art.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->if(art===artFrame)layoutHotspots(art)}
+        // onLayout always recalculates hit targets, even with unchanged parent bounds.
         val canvasWidth=minOf(dp((220*speakerPercent/125f).roundToInt()),(resources.displayMetrics.widthPixels-dp(32)).coerceAtLeast(dp(120)))
         hero.addView(art,LinearLayout.LayoutParams(canvasWidth,0,1f).apply{gravity=Gravity.CENTER_HORIZONTAL;topMargin=dp(4)})
         title=label("BOOM 3",21f,bold=true).apply{gravity=Gravity.CENTER;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
@@ -2315,17 +2320,16 @@ class MainActivity : Activity() {
     // Port of macOS SpeakerHotspotLayout: coordinates are in the actual
     // transparent artwork, including its aspect-fit letterbox.
     private fun layoutHotspots(art:FrameLayout){
-        val d=speakerArt.drawable ?: return
-        if(d.intrinsicWidth<=0 || d.intrinsicHeight<=0 || art.width<=0 || art.height<=0)return
-        val scale=minOf(art.width.toFloat()/d.intrinsicWidth,art.height.toFloat()/d.intrinsicHeight)
-        val w=d.intrinsicWidth*scale;val h=d.intrinsicHeight*scale
-        val left=(art.width-w)/2;val top=(art.height-h)/2
+        if(art!==artFrame || !::speakerArt.isInitialized || !::artPlus.isInitialized || !::artMinus.isInitialized)return
+        val d=speakerArt.drawable
         for((v,up) in listOf(artPlus to true,artMinus to false)){
-            val width=(w*(if(up)0.46f else 0.24f)).roundToInt().coerceAtLeast(1)
-            val height=(h*(0.22f)).roundToInt().coerceAtLeast(1)
-            val p=FrameLayout.LayoutParams(width,height);p.leftMargin=(left+(w-width)/2).roundToInt();p.topMargin=(top+h*(if(up)0.25f else 0.49f)-height/2).roundToInt()
-            val old=v.layoutParams as FrameLayout.LayoutParams
-            if(old.width!=width || old.height!=height || old.topMargin!=p.topMargin || old.leftMargin!=p.leftMargin)v.layoutParams=p
+            if(v.parent!==art)continue
+            val b=SpeakerTouchGeometry.bounds(art.width,art.height,d?.intrinsicWidth ?: 0,d?.intrinsicHeight ?: 0,up)
+            if(b==null){v.layout(0,0,0,0);continue}
+            // Explicitly measure/layout in this pass. Updating LayoutParams inside
+            // a layout callback can leave the old 1x1 hit region until another pass.
+            v.measure(View.MeasureSpec.makeMeasureSpec(b.width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(b.height,View.MeasureSpec.EXACTLY))
+            v.layout(b.left,b.top,b.right,b.bottom)
         }
     }
     private fun speakerPowerGesture(on:Boolean){
@@ -2426,7 +2430,7 @@ class MainActivity : Activity() {
         }
     }
     private fun displayTarget(target:Int){
-        volumeRevision++;desiredVolume.set(target.coerceIn(0,31));if(passiveVolumeSocket && routedLevel()==null){recoveryEpoch++;runCatching{socket?.close()}};volumeSlider.progress=desiredVolume.get()
+        volumeRevision++;desiredVolume.set(target.coerceIn(0,31));if(passiveVolumeSocket){recoveryEpoch++;runCatching{socket?.close()}};volumeSlider.progress=desiredVolume.get()
         volumeLabel.text="${(desiredVolume.get()*100f/31).roundToInt()}%"
         icon(muteButton,if(desiredVolume.get()==0)"mute" else "volume",Color.WHITE,23)
         startLiveVolume()
