@@ -1,0 +1,24 @@
+BOOM_TEST_RESULT_V1
+id=lab29-1039-v9
+status=ok
+epoch_ms=1797133754379
+model=BOOM 3 firmware=1.4.38 hardware=0 color=0x113 app=0.4.35-lab.29 bas=none
+volume_before=8
+volume_requested=9
+volume_after=9
+first_tx=020183
+first_rx=0C018460000005000500610000
+second_tx=020175
+second_rx=0E0176017F103A6008005A00FF0000
+gap_ms=1001
+overlap9=false
+status=ok
+duration_ms=2188
+volume31_cached_start=8
+mode_start=1
+mode_end=1
+phone_music_active_start=true
+selected_route_start=true
+ble_cached=96
+ble_age_ms=12180
+plug_annotation=unplugged
