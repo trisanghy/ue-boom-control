@@ -1,57 +1,39 @@
 {
-  "id": "volstress-20261213-1138-r10-1",
+  "id": "volstress-20261213-1138-r10-4",
   "action": "volume_step",
-  "target31": 3,
-  "expires_epoch_ms": 1797142781698,
+  "target31": 4,
+  "expires_epoch_ms": 1797142806939,
   "tasks": [
-    {
-      "id": "volstress-20261213-1138-r10-1",
-      "action": "volume_step",
-      "target31": 3,
-      "expires_epoch_ms": 1797142781698
-    },
-    {
-      "id": "volstress-20261213-1138-r10-2",
-      "action": "volume_step",
-      "target31": 4,
-      "expires_epoch_ms": 1797142781698
-    },
-    {
-      "id": "volstress-20261213-1138-r10-3",
-      "action": "volume_step",
-      "target31": 5,
-      "expires_epoch_ms": 1797142781698
-    },
     {
       "id": "volstress-20261213-1138-r10-4",
       "action": "volume_step",
       "target31": 4,
-      "expires_epoch_ms": 1797142781698
+      "expires_epoch_ms": 1797142806939
     },
     {
       "id": "volstress-20261213-1138-r10-5",
       "action": "volume_step",
       "target31": 3,
-      "expires_epoch_ms": 1797142781698
+      "expires_epoch_ms": 1797142806939
     },
     {
       "id": "volstress-20261213-1138-r10-6",
       "action": "volume_step",
       "target31": 2,
-      "expires_epoch_ms": 1797142781698
+      "expires_epoch_ms": 1797142806939
     },
     {
       "id": "volstress-20261213-1138-end",
       "action": "read_volume",
-      "expires_epoch_ms": 1797142781698
+      "expires_epoch_ms": 1797142806939
     }
   ],
   "batch": {
     "id": "batch-1797136706000",
     "total": 63,
-    "done": 56,
-    "ok": 52,
-    "failed": 4,
+    "done": 59,
+    "ok": 54,
+    "failed": 5,
     "started_epoch_ms": 1797136706000,
     "deadline_epoch_ms": 1797147506000,
     "finished_epoch_ms": null,
@@ -395,20 +377,20 @@
       {
         "id": "volstress-20261213-1138-r10-1",
         "name": "Đặt âm lượng 3/31",
-        "status": "waiting",
-        "duration_ms": null
+        "status": "failed",
+        "duration_ms": 1563
       },
       {
         "id": "volstress-20261213-1138-r10-2",
         "name": "Đặt âm lượng 4/31",
-        "status": "waiting",
-        "duration_ms": null
+        "status": "ok",
+        "duration_ms": 2599
       },
       {
         "id": "volstress-20261213-1138-r10-3",
         "name": "Đặt âm lượng 5/31",
-        "status": "waiting",
-        "duration_ms": null
+        "status": "ok",
+        "duration_ms": 1434
       },
       {
         "id": "volstress-20261213-1138-r10-4",
