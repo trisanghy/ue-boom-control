@@ -1,8 +1,8 @@
 {
-  "id": "volume-battery-20261213-1028",
+  "id": "volume-battery-23pct-20261213-1037",
   "action": "volume_battery",
-  "target31": 9,
-  "gap_ms": 500,
+  "target31": 7,
+  "gap_ms": 1000,
   "reverse": true,
-  "expires_epoch_ms": 1797136080000
+  "expires_epoch_ms": 1797136560000
 }
