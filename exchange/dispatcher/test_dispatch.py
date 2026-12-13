@@ -14,9 +14,13 @@ class TestWindow(unittest.TestCase):
         self.assertEqual(window(p,{str(i) for i in range(100)},300),[])
         self.assertEqual(window(p,set(),10000000),[])
     def test_batch_summary(self):
-        p={"created_epoch_ms":100,"deadline_epoch_ms":200,"tasks":[{"id":"a"},{"id":"b"},{"id":"c"}]}
-        b=batch_summary(p,{"a":"status=ok","b":"status=suite_finished\nHoàn tất: 9/10 thành công","other":"status=ok"})
+        p={"created_epoch_ms":100,"deadline_epoch_ms":200,"tasks":[{"id":"a","action":"read_volume"},{"id":"b","action":"probe_suite"},{"id":"c","action":"battery_pair"}]}
+        b=batch_summary(p,{"a":"status=ok\nduration_ms=1234","b":"status=suite_finished\nHoàn tất: 9/10 thành công","other":"status=ok"})
         self.assertEqual((b["total"],b["done"],b["ok"],b["failed"]),(3,2,1,1))
+        self.assertEqual([s["status"] for s in b["steps"]],["ok","failed","waiting"])
+        self.assertEqual(b["steps"][0]["duration_ms"],1234)
+        self.assertIsNone(b["steps"][1]["duration_ms"])
+        self.assertIsNone(b["finished_epoch_ms"])
     def test_limit(self):
         p={"format":"BOOM_TEST_PLAN_V1","channel":CHANNEL,"deadline_epoch_ms":1000,
            "tasks":[{"id":"x","action":"volume_battery","target31":10}]}

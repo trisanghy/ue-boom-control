@@ -36,13 +36,43 @@ def result_ok(text):
     status = next((line[7:] for line in text.splitlines() if line.startswith("status=")), "")
     return status == "ok" or (status == "suite_finished" and "Hoàn tất: 10/10 thành công" in text)
 
+def step_name(task):
+    action = task["action"]
+    if action == "read_volume":
+        return "Đọc âm lượng"
+    if action == "probe_suite":
+        return "Kiểm tra giao thức nâng cao (10 phép thử)"
+    if action == "volume_step":
+        return "Đặt âm lượng " + str(task["target31"]) + "/31"
+    order = "SoC → ChargingInfo" if task.get("reverse", False) else "ChargingInfo → SoC"
+    gap = str(task.get("gap_ms", 500)) + " ms"
+    prefix = "Âm lượng " + str(task["target31"]) + "/31 · " if action == "volume_battery" else ""
+    return prefix + order + " · " + gap
+
+def result_field(text, key):
+    return next((line[len(key)+1:] for line in text.splitlines() if line.startswith(key+"=")), None)
+
+def positive_number(value):
+    return int(value) if value and value.isascii() and value.isdigit() and len(value)<=16 else None
+
 def batch_summary(plan, results):
-    ids = {t["id"] for t in plan["tasks"]}
+    tasks = plan["tasks"]
+    ids = {t["id"] for t in tasks}
     confirmed = {k: v for k, v in results.items() if k in ids}
     ok = sum(result_ok(v) for v in confirmed.values())
+    steps = []
+    for task in tasks:
+        id = task["id"]
+        body = confirmed.get(id)
+        status = "waiting" if body is None else "ok" if result_ok(body) else "stopped" if result_field(body,"status") in {"cancelled","suite_stopped","interrupted"} else "failed"
+        duration = positive_number(result_field(body,"duration_ms")) if body is not None else None
+        steps.append({"id":id,"name":step_name(task),"status":status,"duration_ms":duration})
+    stamps = [positive_number(result_field(v,"epoch_ms")) for v in confirmed.values()]
+    finished = max((v for v in stamps if v is not None),default=plan["created_epoch_ms"]) if len(confirmed)==len(ids) else None
     return {"id": "batch-" + str(plan["created_epoch_ms"]), "total": len(ids),
             "done": len(confirmed), "ok": ok, "failed": len(confirmed)-ok,
-            "started_epoch_ms": plan["created_epoch_ms"], "deadline_epoch_ms": plan["deadline_epoch_ms"]}
+            "started_epoch_ms": plan["created_epoch_ms"], "deadline_epoch_ms": plan["deadline_epoch_ms"],
+            "finished_epoch_ms":finished,"steps":steps}
 
 def main():
     plan = json.loads(PLAN.read_text(encoding="utf-8"))
