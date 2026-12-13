@@ -2525,6 +2525,110 @@ class MainActivity : Activity() {
                 Toast.makeText(this,"Đã sao chép dữ liệu kỹ thuật",Toast.LENGTH_SHORT).show()
             }.create())
     }
+    // LAB.50: use the existing exclusive RFCOMM worker and socket deadline.
+    // Fresh hardware identity + firmware gate every new control, never color alone.
+    private val labUniversalProfiles=mutableMapOf<String,LabUniversalProtocol.Profile>()
+    private fun labUniversalCandidate(device:BluetoothDevice)=LabUniversalProtocol.candidate(labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model})
+    private fun <T:Any> labUniversalRun(device:BluetoothDevice,operation:(LabUniversalProtocol.Session,LabUniversalProtocol.Profile)->T,done:(T)->Unit){
+        if(destroyed || !foreground || classic!=device || !labUniversalCandidate(device)){feedback("Cần chọn và nhận diện một loa Legacy trước.");return}
+        if(connectionBusy() || labQueuedAction!=null || waitingForOff() || scanDialog!=null || scanCallback!=null || powerRequestedOff){feedback("Bluetooth chưa sẵn sàng. Thử lại khi loa đang bật và rảnh.");return}
+        var result:T?=null
+        var profile:LabUniversalProtocol.Profile?=null
+        direct("Đọc thông tin bổ sung",completion={
+            if(!destroyed && foreground && classic==device){
+                val verified=profile
+                if(verified!=null)labUniversalProfiles[device.address]=verified else labUniversalProfiles.remove(device.address)
+                val value=result
+                if(value!=null)done(value) else feedback("Chưa xác minh được thao tác; không tự gửi lại.")
+            }
+        }){socket->
+            val session=LabUniversalProtocol.Session(socket.inputStream,socket.outputStream)
+            val fresh=session.identify()
+            profile=fresh
+            result=operation(session,fresh)
+            null
+        }
+    }
+    private fun labUniversalMenu(){
+        val device=classic ?: run{feedback("Chọn loa trước.");return}
+        val candidate=labUniversalCandidate(device)
+        val p=labUniversalProfiles[device.address]
+        val summary=if(p==null)"Chưa xác minh Hardware ID và firmware trong phiên này." else p.model+" · "+p.family+" · ID "+p.id+" · "+(p.firmware ?: "Firmware chưa đọc")
+        showChoices("Giao thức và âm thanh LAB",summary+"\nChức năng mới cần xác nhận thực tế. CPP chưa có bộ mã hoàn chỉnh.",listOf(
+            Choice("Xác minh model và giao thức","Chỉ đọc Hardware ID và firmware",false,candidate){labUniversalRun(device,{_,fresh->fresh}){labUniversalMenu()}},
+            Choice("Kiểm tra âm lượng 16/32 nấc","Chỉ đọc; chuyển 16 nấc khi có ACK không hỗ trợ",false,p?.family=="Legacy"){labUniversalRun(device,{s,fresh->s.level(fresh)}){v->showUpdateResult("Âm lượng firmware","Nấc "+v.raw+"/"+v.maximum+" · "+((100f*v.raw/v.maximum).roundToInt())+"%")}},
+            Choice("EQ trực tiếp trên loa","Preset và 5 dải; thử nghiệm trên firmware đủ điều kiện",false,p?.eqRead==true){labUniversalEq(device)},
+            Choice("Đọc trạng thái âm báo","Không thay đổi cài đặt",false,p?.eqRead==true){labUniversalRun(device,{s,fresh->s.sound(fresh)}){v->showUpdateResult("Âm báo loa",if(v)"Loa trả về: Bật" else "Loa trả về: Tắt")}},
+            Choice("Bluetooth Standby","BOOM 2 firmware 2.4.7 · có thể mất bật từ xa",false,p?.standbyWrite==true){labUniversalStandby(device)},
+            Choice("Đọc trạng thái PartyUp","MEGABOOM 3 firmware 1.6.45 · chưa điều khiển nhóm",false,p?.groupRead==true){labUniversalRun(device,{s,fresh->s.group(fresh)}){g->showUpdateResult("PartyUp","Trạng thái: "+g.state+" · chế độ âm thanh: 0x"+g.audioOption.toString(16))}},
+            Choice("Thông tin pin và phần cứng","Dùng các công cụ LAB đã có"){labAdvancedMenu()},
+            Choice("Cơ sở dữ liệu giao thức","165 opcode Legacy · CPP đang nghiên cứu"){openProjectLink("https://github.com/trisanghy/ue-boom-control/blob/research/ue-universal-protocol-20261213/research/ue-universal-protocol.json")}
+        ))
+    }
+    private fun labUniversalEq(device:BluetoothDevice){
+        labUniversalRun(device,{s,p->p to s.eq(p)}){pair->
+            val p=pair.first;val eq=pair.second
+            val choices=mutableListOf<Choice>()
+            for(i in 0..3)choices.add(Choice(LabUniversalProtocol.presets[i],"Preset firmware",eq.preset==i,p.eqWrite){
+                showChoices("Thử nghiệm EQ","Sẽ ghi một lần và đọc lại trên loa đã xác minh. Không gửi lại nếu thất bại.",listOf(Choice("Áp dụng "+LabUniversalProtocol.presets[i]){
+                    labUniversalRun(device,{s,fresh->require(fresh==p);s.setPreset(fresh,i)}){v->showUpdateResult("EQ","Loa xác nhận: "+LabUniversalProtocol.presets[v])}
+                }))
+            })
+            choices.add(Choice("Tùy chỉnh 5 dải","Giá trị tương đối, không phải dB",false,p.eqWrite){labUniversalEqEditor(device,p,eq.bands)})
+            choices.add(Choice("Lưu cấu hình hiện tại","3 ô lưu nội bộ; không ghi vào loa"){
+                showChoices("Lưu EQ","Lưu các dải đã đọc từ loa.",(1..3).map{slot->Choice("Cấu hình "+slot){
+                    prefs.edit().putString("lab.eq."+device.address+"."+slot,eq.bands.joinToString(",")).apply()
+                    feedback("Đã lưu cấu hình "+slot)
+                }})
+            })
+            choices.add(Choice("Cấu hình đã lưu","Mở bản nháp trước khi áp dụng",false,p.eqWrite){
+                val saved=(1..3).map{slot->
+                    val values=prefs.getString("lab.eq."+device.address+"."+slot,null)?.split(",")?.mapNotNull{it.toIntOrNull()}?.takeIf{it.size==5 && it.all{v->v in -128..127}}
+                    Choice("Cấu hình "+slot,values?.joinToString(" · ") ?: "Trống",false,values!=null){values?.let{labUniversalEqEditor(device,p,it)}}
+                }
+                showChoices("EQ đã lưu","Chỉ gửi khi chọn Áp dụng.",saved)
+            })
+            choices.add(Choice("Đọc lại EQ"){labUniversalEq(device)})
+            showChoices("EQ của loa",p.model+" · "+(p.firmware ?: "")+"\nPreset: "+LabUniversalProtocol.presets[eq.preset]+"\n5 dải: "+eq.bands.joinToString(" · ")+(if(p.eqWrite)"\nGhi thử nghiệm, chưa kiểm thử trên loa của bạn." else "\nChỉ đọc với firmware này."),choices)
+        }
+    }
+    private fun labUniversalEqEditor(device:BluetoothDevice,p:LabUniversalProtocol.Profile,initial:List<Int>){
+        if(classic!=device || !p.eqWrite || initial.size!=5)return
+        val draft=initial.toMutableList()
+        val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(8))}
+        box.addBlock(label("Mức tương đối −128…127, không phải dB. Chỉ gửi khi Áp dụng.",12f,Color.WHITE),6)
+        for((i,name) in listOf("Bass","Low Mid","Mid","High Mid","Treble").withIndex()){
+            val value=label(name+": "+draft[i],13f,Color.WHITE)
+            box.addBlock(value,4)
+            val seek=SeekBar(this).apply{
+                max=255;progress=draft[i]+128;contentDescription=name
+                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                    override fun onStartTrackingTouch(s:SeekBar){}
+                    override fun onStopTrackingTouch(s:SeekBar){}
+                    override fun onProgressChanged(s:SeekBar,v:Int,fromUser:Boolean){if(fromUser){draft[i]=v-128;value.text=name+": "+draft[i]}}
+                })
+            }
+            box.addBlock(seek,4)
+        }
+        showThemedDialog(AlertDialog.Builder(this).setTitle("EQ 5 dải · thử nghiệm").setView(ScrollView(this).apply{addView(box)})
+            .setNegativeButton("Hủy",null).setPositiveButton("Áp dụng"){_,_->
+                val target=draft.toList()
+                labUniversalRun(device,{s,fresh->require(fresh==p);s.setBands(fresh,target)}){actual->showUpdateResult("EQ","Preset loa trả về: "+LabUniversalProtocol.presets[actual.preset]+"\n"+actual.bands.joinToString(" · "))}
+            }.create())
+    }
+    private fun labUniversalStandby(device:BluetoothDevice){
+        labUniversalRun(device,{s,p->p to s.standby(p)}){pair->
+            val p=pair.first;val enabled=pair.second
+            showChoices("Bluetooth Standby",if(enabled)"Loa báo đang bật. Tắt có thể khiến loa không bật được từ xa; cần nút nguồn vật lý." else "Loa báo đang tắt. Bật để khôi phục khả năng kích hoạt từ xa.",listOf(
+                Choice(if(enabled)"Tắt Standby" else "Bật Standby","Ghi cài đặt lưu trên loa",false,p.standbyWrite){
+                    showChoices("Xác nhận thay đổi","Đây là cài đặt lưu trên loa. Không tự động tắt nguồn.",listOf(Choice("Xác nhận"){
+                        labUniversalRun(device,{s,fresh->require(fresh==p);s.setStandby(fresh,!enabled)}){v->showUpdateResult("Standby",if(v)"Loa xác nhận: Bật" else "Loa xác nhận: Tắt")}
+                    }))
+                }
+            ))
+        }
+    }
+
     private fun labAdvancedMenu(){
         val device=classic ?: return
         val model=labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model} ?: "Chưa đọc"
@@ -4584,6 +4688,7 @@ class MainActivity : Activity() {
             showChoices("Kích thước nút",choices=listOf(90,100,110,120).map{v->Choice("$v%",selected=prefs.getInt("controlScale",100)==v){prefs.edit().putInt("controlScale",v).apply();render()}})
         }
         val speaker=settingsSection(box,"Điều khiển loa")
+        settingAction(speaker,"Giao thức và EQ (LAB)","Nhận diện phần cứng · EQ · Standby · PartyUp"){labUniversalMenu()}
         settingAction(speaker,"Magic Button (thử nghiệm)",magicAction().label){magicMenu()}
         settingToggle(speaker,"Loa đọc pin khi còn 15%","voiceLowBattery",false)
         settingAction(speaker,"Tự tắt khi ngừng nhạc","Chỉ khi ứng dụng đang mở"){
