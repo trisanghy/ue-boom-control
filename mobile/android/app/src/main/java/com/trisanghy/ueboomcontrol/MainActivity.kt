@@ -510,15 +510,20 @@ class MainActivity : Activity() {
     private var labBatchDetails:TextView?=null
     private var labBatchBar:ProgressBar?=null
     private var labBatchStop:Button?=null
+    private var labBatchRows:List<TextView> = emptyList()
+    private var labBatchScroll:ScrollView?=null
+    private var labBatchFocus=-1
     private fun labAcceptBatch(address:String,status:LabBatchStatus){
         val changed=labBatchAddress!=address || labBatch?.id!=status.id
+        val layoutChanged=!changed && labBatch?.steps?.map{it.id}!=status.steps.map{it.id}
+        val reopen=layoutChanged && labBatchDialog?.isShowing==true
         if(!changed && (labBatch?.done ?: 0)>status.done)return
-        if(changed){
+        if(changed || layoutChanged){
             labBatchDialog?.dismiss()
             labProgressDialog?.dismiss()
         }
         labBatch=status;labBatchAddress=address
-        if(changed && foreground && labRemoteEnabled(address))labShowBatch()
+        if((changed || reopen) && foreground && labRemoteEnabled(address))labShowBatch()
         labUpdateBatch()
     }
     private fun labShowBatch(){
@@ -526,7 +531,8 @@ class MainActivity : Activity() {
         val address=labBatchAddress ?: return
         if(destroyed || !foreground || classic?.address!=address || labBatchDialog?.isShowing==true)return
         val body=column().apply{setPadding(dp(18),dp(10),dp(18),dp(12))}
-        body.addBlock(label("Kiểm thử pin tự động",18f,Color.WHITE,true),0)
+        body.addBlock(label("Kiểm tra pin nâng cao",18f,Color.WHITE,true),0)
+        body.addBlock(label("GitHub · "+batch.total+" bước",11f,accent),4)
         val summary=label("",15f,Color.WHITE,true);body.addBlock(summary,10)
         val bar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{
             max=100;progressTintList=android.content.res.ColorStateList.valueOf(accent)
@@ -534,6 +540,11 @@ class MainActivity : Activity() {
         body.addView(bar,LinearLayout.LayoutParams(-1,dp(12)).apply{topMargin=dp(5)})
         val current=label("",13f,Color.WHITE,true);body.addBlock(current,8)
         val details=label("",12f,0xffb6c7ca.toInt());body.addBlock(details,8)
+        val list=column()
+        labBatchRows=batch.steps.map{step->label(step.name,11f,Color.WHITE).also{list.addBlock(it,6)}}
+        val scroll=ScrollView(this).apply{isFillViewport=false;addView(list)}
+        labBatchScroll=scroll;labBatchFocus=-1
+        if(batch.steps.isNotEmpty())body.addView(scroll,LinearLayout.LayoutParams(-1,dp(210)).apply{topMargin=dp(5)})
         val actions=row()
         val stop=button("Dừng"){labSetTestMode(address,false)}
         actions.addView(stop,LinearLayout.LayoutParams(0,-2,1f))
@@ -547,6 +558,7 @@ class MainActivity : Activity() {
             if(labBatchDialog===dialog){
                 labBatchDialog=null;labBatchSummary=null;labBatchCurrent=null
                 labBatchDetails=null;labBatchBar=null;labBatchStop=null
+                labBatchRows=emptyList();labBatchScroll=null;labBatchFocus=-1
             }
         })
         labUpdateBatch()
@@ -559,7 +571,8 @@ class MainActivity : Activity() {
         val p=labProgress?.takeIf{it.address==address && it.source.startsWith("GitHub")}
         val active=p?.active ?: -1
         val pending=prefs.getString("lab.git.result."+address,null)!=null
-        labBatchSummary?.text="${batch.done}/${batch.total} · ${batch.percent}%"
+        val elapsed=LabTestProgress.clock(((batch.finished ?: minOf(now,batch.deadline))-batch.started).coerceAtLeast(0L))
+        labBatchSummary?.text="${batch.done}/${batch.total} · ${batch.percent}% · Tổng $elapsed"
         labBatchBar?.progress=batch.percent
         labBatchCurrent?.text=when{
             batch.complete->"Hoàn tất đợt kiểm thử"
@@ -571,9 +584,25 @@ class MainActivity : Activity() {
             labRemoteSuiteAddress==address->"Đang kiểm tra giao thức nâng cao"
             else->"Chờ bước tiếp theo / đồng bộ GitHub"
         }
-        labBatchDetails?.text="GitHub đã xác nhận: "+batch.ok+" đạt · "+batch.failed+" lỗi / dừng"+
-            "\nCòn "+(batch.total-batch.done)+" bước"+
-            "\nThời gian từ lúc tạo đợt: "+LabTestProgress.clock((minOf(now,batch.deadline)-batch.started).coerceAtLeast(0L))
+        labBatchDetails?.text=(if(batch.complete)"Hoàn tất" else "Đã xác nhận")+" · "+batch.ok+" đạt, "+batch.failed+" lỗi / dừng"
+        val runningId=if(active>=0)p?.source?.removePrefix("GitHub · ") else null
+        val pendingId=prefs.getString("lab.git.result."+address+".id",null)
+        for((i,step) in batch.steps.withIndex()){
+            val v=labBatchRows.getOrNull(i) ?: continue
+            val running=step.status=="waiting" && step.id==runningId
+            val sending=step.status=="waiting" && step.id==pendingId
+            val status=when{running->"Đang chạy";sending->"Đang gửi";step.status=="ok"->"Đạt";step.status=="failed"->"Lỗi";step.status=="stopped"->"Đã dừng";else->"Chờ"}
+            val duration=if(running && p!=null) p.total(SystemClock.elapsedRealtime()) else step.durationMs
+            val time=duration?.let{" · "+LabTestProgress.clock(it)} ?: if(step.status!="waiting")" · —" else ""
+            v.text="${i+1}. ${step.name}\n    $status$time"
+            v.setTextColor(when{running || sending->accent;step.status=="ok"->0xffa7d8b2.toInt();step.status=="failed"->0xfff0a6a6.toInt();else->0xffc0c9cd.toInt()})
+        }
+        val focus=batch.steps.indexOfFirst{it.id==runningId || it.id==pendingId}.takeIf{it>=0} ?: batch.steps.indexOfFirst{it.status=="waiting"}.takeIf{it>=0} ?: batch.steps.lastIndex
+        if(focus>=0 && focus!=labBatchFocus){
+            labBatchFocus=focus
+            val scroll=labBatchScroll;val v=labBatchRows.getOrNull(focus)
+            if(scroll!=null && v!=null)scroll.post{if(labBatchScroll===scroll)scroll.smoothScrollTo(0,(v.top-dp(50)).coerceAtLeast(0))}
+        }
         labBatchStop?.isEnabled=labRemoteEnabled(address) && !batch.complete
     }
 

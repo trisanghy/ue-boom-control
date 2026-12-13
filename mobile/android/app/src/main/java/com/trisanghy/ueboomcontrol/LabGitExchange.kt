@@ -78,7 +78,15 @@ internal object LabGitExchange {
     fun batch(text:String):LabBatchStatus? = runCatching{
         require(text.length<=LabTaskQueue.MAX_TEXT)
         val j=JSONObject(text).getJSONObject("batch")
-        LabBatchStatus(j.getString("id"),j.getInt("total"),j.getInt("done"),j.getInt("ok"),j.getInt("failed"),j.getLong("started_epoch_ms"),j.getLong("deadline_epoch_ms"))
+        val a=j.optJSONArray("steps")
+        val steps=if(a==null)emptyList() else {
+            require(a.length()<=1000)
+            (0 until a.length()).map{i->
+                val v=a.getJSONObject(i)
+                LabBatchStatus.Step(v.getString("id"),v.getString("name"),v.getString("status"),if(v.isNull("duration_ms"))null else v.getLong("duration_ms"))
+            }
+        }
+        LabBatchStatus(j.getString("id"),j.getInt("total"),j.getInt("done"),j.getInt("ok"),j.getInt("failed"),j.getLong("started_epoch_ms"),j.getLong("deadline_epoch_ms"),steps,if(j.isNull("finished_epoch_ms"))null else j.getLong("finished_epoch_ms"))
     }.getOrNull()
     fun tasks(text:String,now:Long):List<Task> = runCatching{
         require(text.length<=LabTaskQueue.MAX_TEXT)
