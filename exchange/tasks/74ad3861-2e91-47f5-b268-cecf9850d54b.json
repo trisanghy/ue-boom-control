@@ -1,5 +1,8 @@
 {
-  "id": "volume-read-20261213-1025",
-  "action": "read_volume",
-  "expires_epoch_ms": 1797135840000
+  "id": "volume-battery-20261213-1028",
+  "action": "volume_battery",
+  "target31": 9,
+  "gap_ms": 500,
+  "reverse": true,
+  "expires_epoch_ms": 1797136080000
 }
