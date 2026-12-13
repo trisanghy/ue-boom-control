@@ -99,5 +99,113 @@
       "reverse": true,
       "expires_epoch_ms": 1797142757000
     }
-  ]
+  ],
+  "batch": {
+    "id": "volumeab-20261213-1224",
+    "total": 16,
+    "done": 13,
+    "ok": 13,
+    "failed": 0,
+    "started_epoch_ms": 1797139457000,
+    "deadline_epoch_ms": 1797142757000,
+    "finished_epoch_ms": null,
+    "steps": [
+      {
+        "id": "volumeab-20261213-1224-01",
+        "name": "Vòng 1 · A → B → B → A",
+        "status": "ok",
+        "duration_ms": 3345
+      },
+      {
+        "id": "volumeab-20261213-1224-02",
+        "name": "Vòng 2 · B → A → A → B",
+        "status": "ok",
+        "duration_ms": 3284
+      },
+      {
+        "id": "volumeab-20261213-1224-03",
+        "name": "Vòng 3 · A → B → B → A",
+        "status": "ok",
+        "duration_ms": 3360
+      },
+      {
+        "id": "volumeab-20261213-1224-04",
+        "name": "Vòng 4 · B → A → A → B",
+        "status": "ok",
+        "duration_ms": 3305
+      },
+      {
+        "id": "volumeab-20261213-1224-05",
+        "name": "Vòng 5 · A → B → B → A",
+        "status": "ok",
+        "duration_ms": 3343
+      },
+      {
+        "id": "volumeab-20261213-1224-06",
+        "name": "Vòng 6 · B → A → A → B",
+        "status": "ok",
+        "duration_ms": 3063
+      },
+      {
+        "id": "volumeab-20261213-1224-07",
+        "name": "Vòng 7 · A → B → B → A",
+        "status": "ok",
+        "duration_ms": 1594
+      },
+      {
+        "id": "volumeab-20261213-1224-08",
+        "name": "Vòng 8 · B → A → A → B",
+        "status": "ok",
+        "duration_ms": 3394
+      },
+      {
+        "id": "volumeab-20261213-1224-09",
+        "name": "Vòng 9 · A → B → B → A",
+        "status": "ok",
+        "duration_ms": 40161
+      },
+      {
+        "id": "volumeab-20261213-1224-10",
+        "name": "Vòng 10 · B → A → A → B",
+        "status": "ok",
+        "duration_ms": 3289
+      },
+      {
+        "id": "volumeab-20261213-1224-11",
+        "name": "Vòng 11 · A → B → B → A",
+        "status": "ok",
+        "duration_ms": 1173
+      },
+      {
+        "id": "volumeab-20261213-1224-12",
+        "name": "Vòng 12 · B → A → A → B",
+        "status": "ok",
+        "duration_ms": 2911
+      },
+      {
+        "id": "volumeab-20261213-1224-13",
+        "name": "Vòng 13 · A → B → B → A",
+        "status": "ok",
+        "duration_ms": 2969
+      },
+      {
+        "id": "volumeab-20261213-1224-14",
+        "name": "Vòng 14 · B → A → A → B",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "volumeab-20261213-1224-15",
+        "name": "Vòng 15 · A → B → B → A",
+        "status": "waiting",
+        "duration_ms": null
+      },
+      {
+        "id": "volumeab-20261213-1224-16",
+        "name": "Vòng 16 · B → A → A → B",
+        "status": "waiting",
+        "duration_ms": null
+      }
+    ]
+  }
 }
