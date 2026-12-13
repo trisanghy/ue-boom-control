@@ -795,12 +795,16 @@ class MainActivity : Activity() {
             var value:String?=null
             direct("Đọc thông tin bổ sung",completion={
                 if(classic==device && !destroyed){
-                    value?.let{prefs.edit().putString("lab.info."+field+"."+device.address,it).apply()}
+                    value?.let{prefs.edit().putString("lab.info."+field+"."+device.address,it).putLong("lab.infoAt."+field+"."+device.address,System.currentTimeMillis()).apply()}
                     if(fields.size>1 && foreground && labQueuedAction==null)labReadLegacyExtras(device,fields.drop(1))
                     else feedback(if(labCachedInfo(device.address,"serial")!=null || labCachedInfo(device.address,"firmware")!=null)"Đã cập nhật thông tin loa; mở lại mục Thông tin loa." else "Loa chưa trả serial hoặc firmware.")
                 }
             }){socket->
-                value=if(field=="serial")LabIdentity.readSerial(socket.inputStream,socket.outputStream) else LabIdentity.readFirmware(socket.inputStream,socket.outputStream)
+                value=when(field){
+                    "serial"->LabIdentity.readSerial(socket.inputStream,socket.outputStream)
+                    "firmware"->LabIdentity.readFirmware(socket.inputStream,socket.outputStream)
+                    else->LabDiagnostics.read(socket.inputStream,socket.outputStream,field)
+                }
                 null
             }
         }
@@ -1017,6 +1021,80 @@ class MainActivity : Activity() {
     }
     private var magicLastEventAddress:String?=null
 
+    private var labFirmwareChecking=false
+    private fun labCheckFirmware(){
+        val device=classic ?: return
+        val address=device.address
+        val code=labCachedCode(address) ?: run{feedback("Cần đọc model và màu trước.");return}
+        val model=LabIdentity.lookup(code)?.model ?: return
+        val fw=labCachedInfo(address,"firmware") ?: run{feedback("Cần đọc firmware trước.");return}
+        val revision=labCachedInfo(address,"hardwareRevision")?.takeIf{it.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+"))}
+        if(revision==null){feedback("Cần đọc phiên bản phần cứng SPP trước.");return}
+        if(labFirmwareChecking){feedback("Đang kiểm tra firmware.");return}
+        showThemedDialog(AlertDialog.Builder(this).setTitle("Kiểm tra firmware hãng")
+            .setMessage("Gửi model, mã màu, revision, firmware và phiên bản Android tới mobileupdate.ultimateears.com. Không gửi tên, serial hoặc MAC. Không tự cài firmware.")
+            .setNegativeButton("Hủy",null).setPositiveButton("Kiểm tra"){_,_->
+                if(classic!=device || destroyed || labFirmwareChecking)return@setPositiveButton
+                labFirmwareChecking=true;feedback("Đang kiểm tra firmware từ hãng…",6000L)
+                maintenanceWorker.execute{
+                    val result=runCatching{LabFirmwareCheck.check(model,revision,code,fw,Build.VERSION.RELEASE,java.util.Locale.getDefault().language.ifBlank{"en"})}
+                    main.post{
+                        labFirmwareChecking=false
+                        if(destroyed || !foreground || classic!=device)return@post
+                        showUpdateResult("Firmware loa",result.getOrElse{"Chưa xác minh được firmware mới: "+(it.message ?: "Lỗi kết nối")})
+                    }
+                }
+            }.create())
+    }
+    private fun labAdvancedDetails(address:String,model:String):String=buildString{
+        val rawHw=labCachedInfo(address,"hardwareIdRaw")
+        val hw=rawHw?.let{LabDiagnostics.unhex(it)}?.let{LabDiagnostics.hardware(it)}
+        val revision=labCachedInfo(address,"hardwareRevision")
+        append("Revision BLE: "+(labCachedInfo(address,"hardware") ?: "Chưa đọc"))
+        append("\nRevision SPP: "+(revision ?: "Chưa đọc"))
+        if(hw!=null){
+            append("\nHardware ID chính: "+hw.hardwareId)
+            append("\nMã màu phần cứng chính (byte): "+hw.color)
+            append("\nHardware ID phụ: "+hw.secondaryId)
+            append("\nMã màu phần cứng phụ (byte): "+hw.secondaryColor)
+        }
+        if(rawHw!=null)append("\nHardware raw: "+rawHw)
+        if(model=="BOOM 3"){
+            append("\nMã chứng nhận (theo model): S-00170 / JNZS00170")
+            append("\nPin thiết kế (hồ sơ 2018): 3.200 mAh · 3,6 V · 11,52 Wh")
+            append("\nMã pin thiết kế: 533-000104 · tối đa 15 giờ theo hãng")
+        }
+        LabDiagnostics.productionEstimate(labCachedInfo(address,"serial"))?.let{append("\nSản xuất: "+it)}
+        val raw=labCachedInfo(address,"chargingRaw")
+        val sample=raw?.let{LabDiagnostics.unhex(it)}?.let{LabDiagnostics.charging(it)}
+        append("\n\nPIN NÂNG CAO · SPP")
+        if(sample!=null){
+            val timestamp=prefs.getLong("lab.infoAt.chargingRaw."+address,0L)
+            if(timestamp>0)append("\nLần đọc: "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(timestamp)))
+            append("\nMức pin thô: "+sample.chargeRaw)
+            append("\nNhiệt độ: "+String.format(java.util.Locale.US,"%.1f °C",sample.temperatureC))
+            append("\nĐiện áp (thô): "+sample.voltageRaw)
+            append("\nDòng điện (thô): "+sample.currentRaw)
+            append("\nThời gian còn lại (thô): "+sample.timeRaw+" / decoder hãng "+sample.vendorTimeRaw)
+            append("\nCờ sạc: 0x"+sample.flags.toString(16))
+            append("\nCờ cắm sạc nhanh: "+if(sample.fastChargerAttached)"Có" else "Không")
+            append("\nBộ đếm nội bộ (thô): "+sample.counterRaw)
+            append("\nCắm USB / đang sạc / quá nhiệt: chưa xác minh bit")
+        }else append("\nChưa có gói pin 12 byte hợp lệ.")
+        if(raw!=null)append("\nCharging raw: "+raw)
+        append("\nĐộ chai và chu kỳ sạc: chưa xác minh.")
+    }
+    private fun labAdvancedMenu(){
+        val device=classic ?: return
+        val model=labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model} ?: "Chưa đọc"
+        val supported=labCachedCode(device.address)?.let{LabIdentity.canRename(it)}==true
+        showChoices("Phần cứng và pin nâng cao",labAdvancedDetails(device.address,model),listOf(
+            Choice("Đọc tất cả thông tin nâng cao","SPP chỉ đọc; giữ nguyên tên và cài đặt",false,supported){labReadLegacyExtras(device,listOf("hardwareRevision","hardwareIdRaw","chargingRaw"))},
+            Choice("Đọc pin nâng cao","Nhiệt độ, điện áp, dòng và dữ liệu thô",false,supported){labReadLegacyExtras(device,listOf("chargingRaw"))},
+            Choice("Kiểm tra firmware mới","Máy chủ hãng · không cài firmware",false,supported){labCheckFirmware()},
+            Choice("Quay lại thông tin loa"){labIdentityMenu()}
+        ))
+    }
     private fun labIdentityMenu(){
         val code=deviceKey("lab.color.")?.let{prefs.getInt(it,-1)} ?: -1
         val item=LabIdentity.lookup(code)
@@ -1027,12 +1105,14 @@ class MainActivity : Activity() {
             append("\nMàu: "+(item?.let{it.color+" · 0x"+code.toString(16)} ?: "Chưa đọc"))
             append("\nPin: "+(batteryValue?.let{"$it% · lần đọc gần nhất"} ?: "Chưa đọc"))
             append("\nÂm lượng: "+(knownVolume()?.let{"${(it*100f/31).roundToInt()}%"} ?: "Chưa xác nhận"))
-            for((key,label) in listOf("serial" to "Serial", "firmware" to "Firmware", "software" to "Phần mềm", "hardware" to "Phần cứng", "manufacturer" to "Nhà sản xuất")){
+            if(item!=null)append("\nThương hiệu: Ultimate Ears · Logitech (theo model)")
+            for((key,label) in listOf("serial" to "Serial", "firmware" to "Firmware", "hardware" to "Revision phần cứng BLE", "hardwareRevision" to "Revision phần cứng SPP", "manufacturer" to "Nhà sản xuất (loa trả về)")){
                 append("\n"+label+": "+(address?.let{labCachedInfo(it,key)} ?: "Chưa có dữ liệu"))
             }
             append("\nBluetooth: "+(address ?: "Chưa chọn"))
         }
         showChoices("Thông tin loa",details,listOf(
+            Choice("Phần cứng và pin nâng cao","Revision SPP, nhiệt độ, điện áp và firmware",false,classic!=null){labAdvancedMenu()},
             Choice("Đọc serial, firmware và pin","Không đọc lại tên/model",false,classic!=null){classic?.let{labReadExtras(it,true)}},
             Choice("Đọc lại thông tin loa","Chỉ đọc lại khi bạn yêu cầu",false,classic!=null){labReadIdentity(true)},
             Choice("Đổi tên thật","Ghi một lần, xác nhận bằng đọc lại",false,classic!=null){labRename()},

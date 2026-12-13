@@ -52,7 +52,7 @@ internal object LabIdentity {
         }
         throw IOException("Không có phản hồi nhận diện")
     }
-    private fun request(input:InputStream,out:OutputStream,command:Int,expected:Int):ByteArray{
+    internal fun request(input:InputStream,out:OutputStream,command:Int,expected:Int):ByteArray{
         out.write(frame(command));out.flush()
         return response(input,expected)
     }
