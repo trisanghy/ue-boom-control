@@ -518,6 +518,7 @@ class MainActivity : Activity() {
     private fun labProbeStop(){
         val run=labProbeRun ?: return
         run.cancelled=true;labProbeRun=null
+        labRefreshScreenPolicy()
         labProbeStatus="Đã dừng · "+run.index+"/10 phép thử hoàn tất"
         if(!destroyed && foreground && batteryDialog?.isShowing==true)refreshBatteryDashboard()
     }
@@ -534,6 +535,7 @@ class MainActivity : Activity() {
         stopMagic()
         val now=SystemClock.elapsedRealtime()
         labProbeRun=LabProbeRun(address,System.currentTimeMillis(),now)
+        labRefreshScreenPolicy()
         labProbeStatusAddress=address;labProbeStatus="Chuẩn bị kiểm tra 10 phép thử"
         refreshBatteryDashboard()
         labProbePoll()
@@ -855,6 +857,24 @@ class MainActivity : Activity() {
         }
         if(labRemoteMessage.isNotBlank())tile.addBlock(label(labRemoteMessage,11f,accent),4)
     }
+    private fun labKeepScreenOn():Boolean{
+        if(destroyed || !foreground)return false
+        val address=classic?.address ?: return false
+        if(!prefs.getBoolean("lab.keepScreenOn."+address,true))return false
+        return labLogEnabled(address) || labLogRunning ||
+            labProbeRun?.address==address || labProbeInFlight ||
+            (labRemoteEnabled(address) && labUploadConfig()!=null)
+    }
+    private fun labApplyScreenPolicy(target:Window,keep:Boolean){
+        val flag=WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if((target.attributes.flags and flag!=0)==keep)return
+        if(keep)target.addFlags(flag) else target.clearFlags(flag)
+    }
+    private fun labRefreshScreenPolicy(){
+        val keep=labKeepScreenOn()
+        labApplyScreenPolicy(window,keep)
+        themedDialogs.forEach{it.window?.let{w->labApplyScreenPolicy(w,keep)}}
+    }
     private var labLogDue=0L
     private var labLogAddress:String?=null
     private var labLogRunning=false
@@ -963,6 +983,10 @@ class MainActivity : Activity() {
     private fun labLogCard(body:LinearLayout,address:String){
         val tile=card()
         tile.addBlock(label("Nhật ký nghiên cứu pin",15f,Color.WHITE,true),0)
+        val keep=prefs.getBoolean("lab.keepScreenOn."+address,true)
+        tile.addBlock(button(if(keep)"Giữ màn hình sáng khi test: Bật" else "Giữ màn hình sáng khi test: Tắt"){
+            if(classic?.address==address){prefs.edit().putBoolean("lab.keepScreenOn."+address,!keep).apply();labRefreshScreenPolicy();refreshBatteryDashboard()}
+        },6)
         val supported=labCachedCode(address)?.let{LabIdentity.canRename(it)}==true
         val enabled=labLogEnabled(address)
         tile.addBlock(label(if(enabled)"Tự ghi mỗi phút khi app đang mở và loa rảnh." else "Đang tắt · bật để tự ghi dữ liệu pin.",12f,0xffb6c7ca.toInt()),4)
@@ -2119,6 +2143,7 @@ class MainActivity : Activity() {
             if(!labProbePoll()){labLogPoll();magicPoll()}
             labUploadPoll()
             labRemotePoll()
+            labRefreshScreenPolicy()
             val idleMinutes=prefs.getInt("idleMinutes",0)
             val state=mediaSnapshot.state?.state
             val playing=state==PlaybackState.STATE_PLAYING
@@ -2579,8 +2604,8 @@ class MainActivity : Activity() {
             try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; labRestoreAppearance();render();sync() } catch(_:Exception){}
         }
     }
-    override fun onResume(){super.onResume();foreground=true;ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){foreground=false;labProbeStop();stopMagic();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
+    override fun onResume(){super.onResume();foreground=true;labRefreshScreenPolicy();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
+    override fun onPause(){foreground=false;labRefreshScreenPolicy();labProbeStop();stopMagic();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
         window.statusBarColor=base
@@ -3821,6 +3846,7 @@ class MainActivity : Activity() {
         dialog.setOnDismissListener{themedDialogs.remove(dialog);compactDialogs.remove(dialog);updateDialogBlur();onDismiss()}
         dialog.show()
         val w=dialog.window ?: return
+        labApplyScreenPolicy(w,labKeepScreenOn())
         w.setGravity(Gravity.CENTER)
         w.setLayout(minOf((resources.displayMetrics.widthPixels*(if(compact)0.86f else 0.92f)).toInt(),dp(if(compact)360 else 480)),-2)
         w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
@@ -3845,6 +3871,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
     }
     override fun onDestroy(){
+        foreground=false;labRefreshScreenPolicy()
         labProbeStop()
         stopMagic()
         updateCancellation?.cancel()
