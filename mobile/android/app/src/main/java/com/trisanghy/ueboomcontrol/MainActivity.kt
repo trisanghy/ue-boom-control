@@ -715,6 +715,8 @@ class MainActivity : Activity() {
     }
     private var labRemoteBusy=false
     private var labRemoteDue=0L
+    private var labRemoteQueueCount=0
+    private var labRemoteQueueAddress:String?=null
     private val labRemoteInterval=10_000L
     private var labRemoteMessage=""
     private var labRemoteSuiteId:String?=null
@@ -763,13 +765,15 @@ class MainActivity : Activity() {
             return
         }
         labRemoteBusy=true;labRemoteDue=now+labRemoteInterval
+        val completedIds=prefs.getStringSet("lab.git.done."+address,emptySet()).orEmpty().toSet()
         val registrationKey="lab.git.registered."+config.channel
         val register=!prefs.getBoolean(registrationKey,false)
         labUploadWorker.execute{
             val registered=if(register)runCatching{LabGitExchange.put(config,"channels/"+config.channel+".txt","BOOM_LAB_CHANNEL_V1\nchannel="+config.channel+"\n")}.getOrDefault(false) else true
 
             val sent=if(pending!=null && pendingId!=null)runCatching{LabGitExchange.put(config,"results/"+config.channel+"/"+pendingId+".txt",pending)}.getOrDefault(false) else false
-            val task=if(pending==null)runCatching{LabGitExchange.get(config,"tasks/"+config.channel+".json")?.let{LabGitExchange.task(it,System.currentTimeMillis())}}.getOrNull() else null
+            val candidates=if(pending==null)runCatching{LabGitExchange.get(config,"tasks/"+config.channel+".json")?.let{LabGitExchange.tasks(it,System.currentTimeMillis())}?.let{LabTaskQueue.pending(it,completedIds){t->t.id}} ?: emptyList()}.getOrNull() else null
+            val task=candidates?.firstOrNull()
             main.post{
                 labRemoteBusy=false
                 if(destroyed)return@post
@@ -780,6 +784,11 @@ class MainActivity : Activity() {
                     labRemoteMessage="Đã gửi kết quả bài test lên GitHub · chờ bài mới"
                     labRemoteDue=0
                     if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
+                }
+                if(candidates!=null && classic==device){
+                    val changed=labRemoteQueueAddress!=address || labRemoteQueueCount!=candidates.size
+                    labRemoteQueueAddress=address;labRemoteQueueCount=candidates.size
+                    if(changed && batteryDialog?.isShowing==true)refreshBatteryDashboard()
                 }
                 if(task==null || !foreground || classic!=device || !labRemoteEnabled(address) || labUploadConfig()!=config || System.currentTimeMillis()>=task.expires)return@post
                 val doneKey="lab.git.done."+address
@@ -794,6 +803,7 @@ class MainActivity : Activity() {
                 if(done.size>=1000){labRemoteMessage="Đã đạt giới hạn 1000 bài test; không chạy thêm.";return@post}
                 if(!prefs.edit().putStringSet(doneKey,done+task.id).putString("lab.git.claim."+address,task.id).commit())return@post
                 labRemoteMessage="Đang chạy bài test "+task.id
+                labRemoteQueueCount=(labRemoteQueueCount-1).coerceAtLeast(0)
                 if(task.action=="probe_suite"){
                     labProbeStart(address,"GitHub · "+task.id)
                     if(labProbeRun!=null){labRemoteSuiteId=task.id;labRemoteSuiteAddress=address}
@@ -805,6 +815,11 @@ class MainActivity : Activity() {
                 progress.start(0,SystemClock.elapsedRealtime())
                 labProgressRemoteActive=true;labProgressRemoteCancelled=false
                 labUpdateProgress()
+                val testStarted=SystemClock.elapsedRealtime()
+                val modeStart=batteryMode();val musicStart=audio.isMusicActive;val routeStart=routedToSpeaker()
+                val bleStart=batteryValue;val bleAge=if(pinUpdated>0)testStarted-pinUpdated else null
+                val annotation=prefs.getString("lab.batteryPlug."+address,"unknown")
+                val vStart=knownVolume()
                 var details="No response"
                 var ok=false
                 val testRevision=volumeRevision
@@ -816,7 +831,11 @@ class MainActivity : Activity() {
                     progress.finish(0,SystemClock.elapsedRealtime(),ok && !cancelled)
                     labUpdateProgress()
                     if(!destroyed){
-                        labRemoteResult(address,task.id,if(cancelled)"cancelled" else if(ok)"ok" else "failed",details)
+                        val context="\nduration_ms="+(SystemClock.elapsedRealtime()-testStarted)+"\nvolume31_cached_start="+vStart+
+                            "\nmode_start="+modeStart+"\nmode_end="+(if(classic==device)batteryMode() else -1)+
+                            "\nphone_music_active_start="+musicStart+"\nselected_route_start="+routeStart+
+                            "\nble_cached="+bleStart+"\nble_age_ms="+bleAge+"\nplug_annotation="+annotation
+                        labRemoteResult(address,task.id,if(cancelled)"cancelled" else if(ok)"ok" else "failed",details+context)
                     }
                 }){socket->
                     if(task.action=="battery_pair"){
@@ -979,6 +998,7 @@ class MainActivity : Activity() {
             labSetTestMode(address,!remote)
         },8)
         tile.addBlock(label("Tự nhận bài, điều khiển âm lượng 0–30%, giữ màn hình sáng, ghi pin và gửi kết quả. Không cần xác nhận từng bài. Log kỹ thuật được lưu trên GitHub công khai.",11f,0xffb6c7ca.toInt()),5)
+        if(remote && labRemoteQueueAddress==address)tile.addBlock(label("Bài đang chờ: "+labRemoteQueueCount,12f,accent,true),4)
         if(labRemoteMessage.isNotBlank())tile.addBlock(label(labRemoteMessage,11f,accent),4)
         if(labUploadAddress==address && labUploadMessage.isNotBlank())tile.addBlock(label(labUploadMessage,11f,accent),4)
         val at=prefs.getLong("lab.upload.last."+address,0)

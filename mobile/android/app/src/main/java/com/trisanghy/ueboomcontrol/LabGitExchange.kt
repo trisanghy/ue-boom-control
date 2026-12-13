@@ -61,7 +61,9 @@ internal object LabGitExchange {
     data class Task(val id:String,val action:String,val expires:Long,val target:Int?,val gap:Long,val reverse:Boolean)
     fun task(text:String,now:Long):Task?=runCatching{
         require(text.length<=4096)
-        val j=JSONObject(text)
+        parseTask(JSONObject(text),now)
+    }.getOrNull()
+    private fun parseTask(j:JSONObject,now:Long):Task{
         val id=j.getString("id")
         val action=j.getString("action")
         val expires=j.getLong("expires_epoch_ms")
@@ -71,6 +73,20 @@ internal object LabGitExchange {
         val target=if(action=="volume_step" || action=="volume_battery")j.getInt("target31").also{require(LabRemoteVolumePolicy.targetAllowed(it))} else null
         val gap=j.optLong("gap_ms",500)
         require(gap in listOf(0L,200L,500L,1000L))
-        Task(id,action,expires,target,gap,j.optBoolean("reverse",false))
-    }.getOrNull()
+        return Task(id,action,expires,target,gap,j.optBoolean("reverse",false))
+    }
+    fun tasks(text:String,now:Long):List<Task> = runCatching{
+        require(text.length<=LabTaskQueue.MAX_TEXT)
+        val j=JSONObject(text)
+        if(!j.has("tasks"))return@runCatching listOfNotNull(runCatching{parseTask(j,now)}.getOrNull())
+        val arr=j.getJSONArray("tasks")
+        require(arr.length() in 1..LabTaskQueue.MAX_TASKS)
+        // Expired entries are skipped; invalid/duplicate IDs reject the whole queue.
+        val ids=(0 until arr.length()).map{arr.getJSONObject(it).getString("id")}
+        require(ids.distinct().size==ids.size && ids.all{it.matches(Regex("[A-Za-z0-9_-]{1,64}"))})
+        (0 until arr.length()).mapNotNull{i->
+            val entry=arr.getJSONObject(i)
+            if(entry.getLong("expires_epoch_ms")<=now)null else parseTask(entry,now)
+        }
+    }.getOrDefault(emptyList())
 }
