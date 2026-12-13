@@ -1,0 +1,28 @@
+name: Love artwork isolated review
+on:
+  push:
+    branches: [experiment/love-button-review-20261213]
+    paths: ['artwork-review/retouch.py', '.github/workflows/love-review.yml']
+permissions:
+  contents: write
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install Pillow==11.3.0 numpy==2.2.6 opencv-python-headless==4.12.0.88
+      - run: python artwork-review/retouch.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: love-review-full-resolution
+          path: artwork-review/*.png
+      - name: Publish isolated proof only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add artwork-review/*.png artwork-review/checks.json
+          git commit -m "Save full-resolution Love review candidate"
+          git push origin HEAD:refs/heads/experiment/love-button-review-20261213
