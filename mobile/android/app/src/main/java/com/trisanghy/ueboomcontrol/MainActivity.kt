@@ -487,7 +487,8 @@ class MainActivity : Activity() {
         prefs.edit().putString("lab.info.chargingRaw."+address,raw)
             .putLong("lab.infoAt.chargingRaw."+address,at).apply()
         batteryValue=packet.chargeRaw;pinUpdated=SystemClock.elapsedRealtime();batteryRetryAfter=0L
-        recordBatterySample(packet.chargeRaw,voltage,packet.currentRaw,at,mode,level)
+        val plugged=if(labCachedCode(address)?.let{LabIdentity.lookup(it)?.model}=="BOOM 3" && labCachedInfo(address,"firmware")=="1.4.38")LabBatteryPresentation.observedState(packet.flags)?.plugged else null
+        recordBatterySample(packet.chargeRaw,voltage,packet.currentRaw,at,mode,level,plugged)
         refreshScheduleService()
         return true
     }
@@ -529,9 +530,9 @@ class MainActivity : Activity() {
         return if(state==PlaybackState.STATE_PLAYING || audio.isMusicActive)1
             else if(mediaSnapshot.granted && state in listOf(PlaybackState.STATE_PAUSED,PlaybackState.STATE_STOPPED))0 else -1
     }
-    private fun recordBatterySample(percent:Int,voltageMv:Int?=null,currentRaw:Int?=null,at:Long=System.currentTimeMillis(),mode:Int=batteryMode(),level:Int=if(volumeVerified)volume ?: -1 else -1){
+    private fun recordBatterySample(percent:Int,voltageMv:Int?=null,currentRaw:Int?=null,at:Long=System.currentTimeMillis(),mode:Int=batteryMode(),level:Int=if(volumeVerified)volume ?: -1 else -1,plugged:Boolean?=null){
         val address=classic?.address ?: return
-        val sample=BatterySample(at,percent,mode,level,voltageMv,currentRaw)
+        val sample=BatterySample(at,percent,mode,level,voltageMv,currentRaw,plugged)
         prefs.edit().putLong("lastObservedBatteryAt."+address,sample.at).apply()
         batteryWorker.execute{
             runCatching{batteryHistory.add(address,sample)}.onFailure{android.util.Log.e("BOOM","Battery history write",it)}
@@ -1796,6 +1797,7 @@ class MainActivity : Activity() {
                 val latest=data.lastOrNull()
                 val percent=batteryValue ?: latest?.percent
                 body.addBlock(label("Lịch sử pin",15f,Color.WHITE,true),0)
+                body.addBlock(label(if(labRemoteEnabled(address))"Đang kiểm thử · ưu tiên lệnh test" else "Cập nhật mỗi 5 giây khi Bluetooth rảnh",11f,accent),4)
                 val ranges=row()
                 for((hours,title) in listOf(6 to "6 giờ",24 to "24 giờ",168 to "7 ngày")){
                     ranges.addWeight(button(title,hours==range){batteryRangeHours=hours;refreshBatteryDashboard()},if(hours==6)0 else 6)
@@ -1812,15 +1814,18 @@ class MainActivity : Activity() {
                 val hero=card()
                 hero.addBlock(label(name,13f,accent,true),0)
                 hero.addBlock(label(percent?.let{"$it%"} ?: "—",38f,Color.WHITE,true),2)
-                val updated=latest?.let{java.text.SimpleDateFormat("HH:mm · dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date(it.at))}
+                if(forecast.plugged==true)hero.addBlock(label(if(percent==100)"Đã đầy · đang cắm sạc" else "⚡ Đang sạc",14f,0xffa7d8b2.toInt(),true),4)
+                else if(forecast.plugged==false)hero.addBlock(label("Đang dùng pin",12f,accent),4)
+                else if(forecast.charging)hero.addBlock(label("Pin đang tăng · chưa xác nhận cắm sạc",11f,accent),4)
+                val updated=latest?.let{java.text.SimpleDateFormat("HH:mm:ss · dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date(it.at))}
                 hero.addBlock(label(if(updated==null)"Chưa có dữ liệu BLE" else "Lần đọc gần nhất: $updated",11f,0xffb6c7ca.toInt()),4)
                 if(latest!=null && now-latest.at>BatteryAnalytics.MAX_GAP)hero.addBlock(label("Dữ liệu đã cũ, nhấn Đọc pin để cập nhật.",11f,accent),4)
                 body.addBlock(hero,10)
                 val metrics=row().apply{gravity=Gravity.TOP}
                 val left=card();left.addBlock(label("Còn lại",12f,accent,true),0);left.addBlock(label(batteryDuration(forecast.remainingHours),16f,Color.WHITE,true),6)
-                left.addBlock(label(if(forecast.remainingHours==null)"Cần mẫu pin ở mức sử dụng tương tự" else "Ước tính theo cách sử dụng hiện tại",10f,0xffb6c7ca.toInt()),4)
+                left.addBlock(label(if(forecast.remainingHours==null)"Chưa đủ lịch sử xả pin" else if(forecast.charging)"Ước tính khi rút sạc từ lịch sử xả" else "Ước tính theo lịch sử sử dụng",10f,0xffb6c7ca.toInt()),4)
                 val right=card();right.addBlock(label("Đến 100%",12f,accent,true),0);right.addBlock(label(if(percent==100)"Đã đầy" else batteryDuration(forecast.chargeHours),16f,Color.WHITE,true),6)
-                right.addBlock(label(if(forecast.charging)"Theo tốc độ sạc hiện tại" else "Nếu bắt đầu sạc với tốc độ đã quan sát",10f,0xffb6c7ca.toInt()),4)
+                right.addBlock(label(if(percent==100)"Pin đã đầy" else if(forecast.plugged==true)"Đang sạc · ước tính từ lịch sử và tốc độ sạc" else if(forecast.charging)"Ước tính theo xu hướng sạc" else "Nếu bắt đầu sạc · theo lịch sử",10f,0xffb6c7ca.toInt()),4)
                 metrics.addView(left,LinearLayout.LayoutParams(0,-1,1f));metrics.addView(right,LinearLayout.LayoutParams(0,-1,1f).apply{leftMargin=dp(8)});body.addBlock(metrics,8)
                 labBatteryCards(body,address,data,now,level)
                 settingToggle(body,"Ghi pin khi chạy nền","backgroundBattery",true,"Chỉ đọc loa BLE đã xác minh, khoảng 5 phút/lần"){refreshScheduleService()}
@@ -3952,7 +3957,8 @@ class MainActivity : Activity() {
         if(labQueuedAction!=null)return false
         if(ScheduleService.running || activePower!=null || waitingForWake() || !foreground || !prefs.getBoolean("autoBattery",true) || classic==null || powerRequestedOff || busy || gattBusy || queuedPower!=null || scanCallback!=null || scanDialog!=null || desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute)return false
         val now=SystemClock.elapsedRealtime()
-        if(now<batteryRetryAfter || (lastBatteryAttempt!=0L && now-lastBatteryAttempt<(if(batteryValue==null)15000L else 60000L)) || (pinUpdated!=0L && now-pinUpdated<60000))return false
+        val interval=BatteryAnalytics.pollInterval(batteryDialog?.isShowing==true && classic?.address?.let{!labRemoteEnabled(it)}==true)
+        if(now<batteryRetryAfter || (lastBatteryAttempt!=0L && now-lastBatteryAttempt<(if(batteryValue==null)minOf(15000L,interval) else interval)) || (pinUpdated!=0L && now-pinUpdated<interval))return false
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return false
         if(adapter?.isEnabled!=true || (!volumeVerified && !routedToSpeaker() && batteryLinkedBle()==null))return false
         val selected=classic ?: return false
