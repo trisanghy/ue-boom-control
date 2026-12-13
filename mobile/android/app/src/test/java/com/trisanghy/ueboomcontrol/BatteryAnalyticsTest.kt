@@ -6,6 +6,33 @@ import org.junit.Test
 class BatteryAnalyticsTest{
     private val start=1797000000000L
     private fun points(values:List<Int>,mode:Int=1,volume:Int=12,step:Int=5)=values.mapIndexed{i,p->BatterySample(start+i*step*60000L,p,mode,volume)}
+    @Test fun trialDischargeUsesFiveMinuteWeightedAverage(){
+        val now=start+300000L
+        val data=(0..60).map{i->BatterySample(start+i*5000L,93,1,12,currentRaw=if(i<=30)100 else 200,plugged=false)}
+        val trial=BatteryAnalytics.trialDischarge(data,3200,93,now)!!
+        assertEquals(149.1666666667,trial.rawAverage,1e-6)
+        assertEquals(300000L,trial.coverageMs)
+        assertEquals(2976.0,trial.remainingMah,1e-8)
+        assertEquals(2976.0/trial.rawAverage,trial.hours!!,1e-8)
+    }
+    @Test fun zeroReadingKeepsLastGoodTrial(){
+        val now=start+300000L
+        val data=(0..60).map{i->BatterySample(start+i*5000L,93,1,12,currentRaw=181,plugged=false)}
+        val good=BatteryAnalytics.trialSnapshot(BatteryAnalytics.trialDischarge(data,3200,93,now),now,93,3200)!!
+        assertEquals(2976.0/181.0,good.hours,1e-8)
+        val zero=data+BatterySample(now+5000L,93,1,12,currentRaw=0,plugged=false)
+        assertNull(BatteryAnalytics.trialDischarge(zero,3200,93,now+5000L))
+        assertEquals(good,BatteryAnalytics.validTrialSnapshot(good,now+5000L,3200))
+        assertNull(BatteryAnalytics.validTrialSnapshot(good,now+5000L,3000))
+        assertNull(BatteryAnalytics.validTrialSnapshot(good,now-1L,3200))
+    }
+    @Test fun trialRejectsSparseChargingOrZeroSamples(){
+        val now=start+300000L
+        val data=(0..60).map{i->BatterySample(start+i*5000L,93,1,12,currentRaw=181,plugged=false)}
+        assertNull(BatteryAnalytics.trialDischarge(data.takeLast(10),3200,93,now))
+        assertNull(BatteryAnalytics.trialDischarge(data.map{it.copy(plugged=true)},3200,93,now))
+        assertNull(BatteryAnalytics.trialDischarge(data.map{it.copy(currentRaw=0)},3200,93,now))
+    }
     @Test fun chartPollingIsAdaptive(){
         assertEquals(5000L,BatteryAnalytics.pollInterval(true))
         assertEquals(60000L,BatteryAnalytics.pollInterval(false))
