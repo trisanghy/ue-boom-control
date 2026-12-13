@@ -1,30 +1,17 @@
 {
-  "id": "volstress-20261213-1138-r10-6",
-  "action": "volume_step",
-  "target31": 2,
-  "expires_epoch_ms": 1797142819964,
-  "tasks": [
-    {
-      "id": "volstress-20261213-1138-r10-6",
-      "action": "volume_step",
-      "target31": 2,
-      "expires_epoch_ms": 1797142819964
-    },
-    {
-      "id": "volstress-20261213-1138-end",
-      "action": "read_volume",
-      "expires_epoch_ms": 1797142819964
-    }
-  ],
+  "id": "plan-finished-or-expired",
+  "action": "read_volume",
+  "expires_epoch_ms": 0,
+  "tasks": [],
   "batch": {
     "id": "batch-1797136706000",
     "total": 63,
-    "done": 61,
-    "ok": 56,
+    "done": 63,
+    "ok": 58,
     "failed": 5,
     "started_epoch_ms": 1797136706000,
     "deadline_epoch_ms": 1797147506000,
-    "finished_epoch_ms": null,
+    "finished_epoch_ms": 1797139532837,
     "steps": [
       {
         "id": "volstress-20261213-1138-start",
@@ -395,14 +382,14 @@
       {
         "id": "volstress-20261213-1138-r10-6",
         "name": "Đặt âm lượng 2/31",
-        "status": "waiting",
-        "duration_ms": null
+        "status": "ok",
+        "duration_ms": 2595
       },
       {
         "id": "volstress-20261213-1138-end",
         "name": "Đọc âm lượng",
-        "status": "waiting",
-        "duration_ms": null
+        "status": "ok",
+        "duration_ms": 438
       }
     ]
   }
