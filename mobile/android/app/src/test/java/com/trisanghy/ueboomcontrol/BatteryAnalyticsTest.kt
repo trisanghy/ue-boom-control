@@ -33,6 +33,35 @@ class BatteryAnalyticsTest{
         assertNull(BatteryAnalytics.trialDischarge(data.map{it.copy(plugged=true)},3200,93,now))
         assertNull(BatteryAnalytics.trialDischarge(data.map{it.copy(currentRaw=0)},3200,93,now))
     }
+    @Test fun bleOnlySamplesDoNotBreakRawCurrentAverage(){
+        val now=start+300000L
+        val raw=(0..60).map{i->BatterySample(start+i*5000L,99,1,4,currentRaw=181,plugged=false)}
+        val ble=(0..59).map{i->BatterySample(start+i*5000L+2000L,99,1,4)}
+        val all=(raw+ble+BatterySample(now+1000L,99,1,4)).sortedBy{it.at}
+        val result=BatteryAnalytics.trialDischarge(all,3200,99,now+1000L)!!
+        assertEquals(181.0,result.rawAverage,1e-8)
+        assertEquals(299000L,result.coverageMs)
+    }
+    @Test fun chargeUsesHistoricalDischargeNotChargingCurrent(){
+        val samples=listOf(BatterySample(start,95,1,4,currentRaw=181,plugged=false),
+            BatterySample(start+300000L,99,1,4,currentRaw=800,plugged=true))
+        val result=BatteryAnalytics.recentDischarge(samples,3200,99,start+300000L)!!
+        assertEquals(181.0,result.average,1e-8)
+        assertEquals(3168.0/181.0,result.hours,1e-8)
+        assertNull(BatteryAnalytics.recentDischarge(samples.takeLast(1),3200,99,start+300000L))
+        assertNull(BatteryAnalytics.trialDischarge(samples,3200,99,start+300000L))
+    }
+    @Test fun zeroDoesNotReplaceRecentNonzeroDischarge(){
+        val samples=listOf(BatterySample(start,95,1,4,currentRaw=181,plugged=false),
+            BatterySample(start+5000L,95,1,4,currentRaw=0,plugged=false))
+        assertEquals(181.0,BatteryAnalytics.recentDischarge(samples,3200,95,start+5000L)!!.average,1e-8)
+        assertNull(BatteryAnalytics.recentDischarge(samples.takeLast(1),3200,95,start+5000L))
+    }
+    @Test fun voltageAxisShowsReferenceAndNeverClipsOvervoltage(){
+        assertEquals(2500 to 4250,BatteryAnalytics.voltageAxis(listOf(4145,4247)))
+        assertEquals(2500 to 4300,BatteryAnalytics.voltageAxis(listOf(4251)))
+        assertEquals(2500 to 4500,BatteryAnalytics.voltageAxis(listOf(4500)))
+    }
     @Test fun chartPollingIsAdaptive(){
         assertEquals(5000L,BatteryAnalytics.pollInterval(true))
         assertEquals(60000L,BatteryAnalytics.pollInterval(false))
