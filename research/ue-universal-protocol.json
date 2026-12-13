@@ -1,0 +1,1976 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-13",
+  "status": "research_inventory_not_runtime_allowlist",
+  "scope": "60-entry reference index reviewed selectively; no claim of exhaustive source or hardware coverage. 166 legacy enum entries include UNKNOWN sentinel. CPP full mapping incomplete.",
+  "sources": {
+    "own": "https://github.com/trisanghy/ue-boom-control/blob/main/ue-boom-control/docs/PROTOCOL.en.md",
+    "ownReadme": "https://github.com/trisanghy/ue-boom-control/blob/main/README.md",
+    "legacy": "https://github.com/RaphaCrafts/Linux-Ultimate-Ears/blob/main/docs/protocol-research.md",
+    "catalog": "https://github.com/RaphaCrafts/Linux-Ultimate-Ears/blob/main/docs/legacy-command-catalog.json",
+    "implementation": "https://github.com/RaphaCrafts/Linux-Ultimate-Ears/blob/main/docs/implementation-protocol.md",
+    "windows": "https://github.com/RaphaCrafts/Linux-Ultimate-Ears/blob/main/docs/windows-validation.md",
+    "android": "https://github.com/RaphaCrafts/Linux-Ultimate-Ears/blob/main/docs/android-validation.md",
+    "ble": "https://github.com/milliamp/pyueboom",
+    "boom2": "https://github.com/kancelott/ue-boom-2-bt-le-reverse-engineering",
+    "skilo": "https://github.com/skilo-sh/Reversing-UE-Boom/blob/main/all_attributes.txt",
+    "power": "https://github.com/Cordedmink2/ue-speaker-power-control",
+    "switch": "https://github.com/Shingyx/BoomSwitch",
+    "older": "https://blog.countableset.com/2022/02/22/ue-boom-reverse-engineering/",
+    "mini": "https://github.com/carreolivierwork/ue-mini-boom-manager",
+    "ea": "https://github.com/canafar/UE-Battery-Protect",
+    "mac": "https://github.com/cstan11/ue-boom-macos",
+    "scope60": "https://github.com/trisanghy/ue-boom-control/issues/1#issuecomment-7673307686"
+  },
+  "model_profiles": [
+    {
+      "retail": "MEGABOOM",
+      "internal": "Titus",
+      "hardware_id": 3,
+      "family": "legacy",
+      "evidence": "static_APK_7.22.0.355",
+      "auto_enable": false
+    },
+    {
+      "retail": "BOOM 2",
+      "internal": "Maximus",
+      "hardware_id": 4,
+      "family": "legacy",
+      "evidence": "static_APK_7.22.0.355",
+      "auto_enable": false
+    },
+    {
+      "retail": "BOOM 3",
+      "internal": "Mendocino",
+      "hardware_id": 8,
+      "family": "legacy",
+      "evidence": "static_APK_7.22.0.355",
+      "auto_enable": false
+    },
+    {
+      "retail": "MEGABOOM 3",
+      "internal": "Humboldt",
+      "hardware_id": 9,
+      "family": "legacy",
+      "evidence": "static_APK_7.22.0.355",
+      "auto_enable": false
+    },
+    {
+      "retail": "HYPERBOOM",
+      "internal": "MotorCity",
+      "hardware_id": 10,
+      "family": "cpp",
+      "evidence": "static_APK_7.22.0.355",
+      "auto_enable": false
+    },
+    {
+      "retail": "BOOM 3 variant",
+      "internal": "MendocinoCR",
+      "hardware_id": 11,
+      "family": "cpp",
+      "evidence": "static_APK_7.22.0.355",
+      "auto_enable": false
+    },
+    {
+      "retail": "MEGABOOM 4",
+      "internal": "HumboldtPlus",
+      "hardware_id": 12,
+      "family": "cpp",
+      "evidence": "static_APK_7.22.0.355",
+      "auto_enable": false
+    },
+    {
+      "retail": "EPICBOOM",
+      "internal": "Puccini",
+      "hardware_id": 13,
+      "family": "cpp",
+      "evidence": "static_APK_7.22.0.355",
+      "auto_enable": false
+    },
+    {
+      "retail": "EVERBOOM",
+      "internal": "Chopin",
+      "hardware_id": 41,
+      "family": "cpp",
+      "evidence": "static_APK_7.22.0.355",
+      "auto_enable": false
+    },
+    {
+      "retail": "BOOM 4",
+      "internal": "MendocinoPlus",
+      "hardware_id": 48,
+      "family": "cpp",
+      "evidence": "static_APK_7.22.0.355",
+      "auto_enable": false
+    },
+    {
+      "retail": "HYPERBOOM variant",
+      "internal": "MotorCityPlus",
+      "hardware_id": 49,
+      "family": "cpp",
+      "evidence": "static_APK_7.22.0.355",
+      "auto_enable": false
+    }
+  ],
+  "unresolved_models": [
+    "BOOM (original)",
+    "ROLL",
+    "ROLL 2",
+    "MINI BOOM (separate legacy subset)",
+    "MINIROLL",
+    "WONDERBOOM",
+    "WONDERBOOM 2",
+    "WONDERBOOM 3",
+    "WONDERBOOM 4",
+    "WONDERBOOM PLAY",
+    "BLAST",
+    "MEGABLAST"
+  ],
+  "transport": {
+    "legacy": {
+      "spp_uuid": "00001101-0000-1000-8000-00805f9b34fb",
+      "service_name": "LWACP",
+      "frame": "u8 length excluding self; u16 big endian opcode; payload (max 253 bytes)",
+      "ack": "05 00 00 OP_HI OP_LO STATUS",
+      "ack_status": {
+        "0": "OK",
+        "1": "unrecognized",
+        "2": "length",
+        "3": "range",
+        "4": "timeout",
+        "5": "no peer",
+        "6": "peer not connected",
+        "7": "unavailable",
+        "8": "command failure",
+        "9": "busy"
+      },
+      "source_ids": [
+        "legacy",
+        "own"
+      ]
+    },
+    "cpp": {
+      "inner_body": "u8 feature; high nibble function, low nibble software ID; payload",
+      "outer_envelope": "unknown",
+      "auto_enable": false,
+      "source_ids": [
+        "legacy"
+      ]
+    },
+    "ios_external_accessory": {
+      "protocol": "com.logitech.ue.uemegaboom",
+      "evidence": "community MEGABOOM only",
+      "source_ids": [
+        "ea"
+      ]
+    }
+  },
+  "ble": {
+    "service": "000061fe-0000-1000-8000-00805f9b34fb",
+    "characteristics": [
+      {
+        "id": "power",
+        "uuid": "c6d6dc0d-07f5-47ef-9b59-630622b01fd3",
+        "access": "write",
+        "notes": "legacy: paired host address + 01 on / 02 off",
+        "evidence": "hardware community",
+        "auto_enable": false
+      },
+      {
+        "id": "battery",
+        "uuid": "2a19",
+        "access": "read",
+        "notes": "first byte 0..100",
+        "evidence": "hardware community",
+        "auto_enable": false
+      },
+      {
+        "id": "state",
+        "uuid": "4356a21c-a599-4b94-a1c8-4b91fca02a9a",
+        "access": "read",
+        "notes": "0 standby; 0x40 audio connected bit on documented BOOM3",
+        "evidence": "hardware community",
+        "auto_enable": false
+      },
+      {
+        "id": "name",
+        "uuid": "2a00",
+        "access": "read",
+        "notes": "device name",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "firmware",
+        "uuid": "2a28",
+        "access": "read",
+        "notes": "format model dependent",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "hardware_revision",
+        "uuid": "2a27",
+        "access": "read",
+        "notes": "format model dependent",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "serial",
+        "uuid": "2a25",
+        "access": "read",
+        "notes": "private identifier; do not publish",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "colour",
+        "uuid": "54f7f292-7ebb-4267-83c2-8e6ee7e881ff",
+        "access": "read",
+        "notes": "model-specific",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "colour_adk3",
+        "uuid": "2a24",
+        "access": "read",
+        "notes": "app alias; not universal standard colour",
+        "evidence": "static",
+        "auto_enable": false
+      },
+      {
+        "id": "alarm",
+        "uuid": "16e005bb-3862-43c7-8f5c-6f654a4ffdd2",
+        "access": "read/write observed",
+        "notes": "payload not validated",
+        "evidence": "static/observed",
+        "auto_enable": false
+      },
+      {
+        "id": "broadcast_address",
+        "uuid": "69c0f621-1354-4cf8-98a6-328b8faa1897",
+        "access": "read/write observed",
+        "notes": "no automatic writes",
+        "evidence": "static/observed",
+        "auto_enable": false
+      },
+      {
+        "id": "unknown",
+        "uuid": "16e009bb-3862-43c7-8f5c-6f654a4ffdd2",
+        "access": "observed",
+        "notes": "do not replay writes",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "unknown",
+        "uuid": "03ed06ef-6f39-4b62-8143-e2cc6d8a3cd9",
+        "access": "observed",
+        "notes": "do not replay writes",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "unknown",
+        "uuid": "765c2f02-4292-45c6-b69c-725e131f97a2",
+        "access": "observed",
+        "notes": "do not replay writes",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "unknown",
+        "uuid": "015c9ee9-f3bf-4f2c-a35b-58267432c9ca",
+        "access": "observed",
+        "notes": "do not replay writes",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "unknown",
+        "uuid": "8da149b6-5d82-11e5-885d-feff819cdc9f",
+        "access": "observed",
+        "notes": "do not replay writes",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "unknown",
+        "uuid": "fd6c01c5-25d5-4cd0-8806-52486311bd32",
+        "access": "observed",
+        "notes": "do not replay writes",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "unknown",
+        "uuid": "b8387326-c355-4efc-b258-a67a38c00efd",
+        "access": "observed",
+        "notes": "do not replay writes",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "unknown",
+        "uuid": "5e72ccf6-f526-4bfb-b334-0204a75c84ff",
+        "access": "observed",
+        "notes": "do not replay writes",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "unknown",
+        "uuid": "2a1a",
+        "access": "observed",
+        "notes": "do not replay writes",
+        "evidence": "observed",
+        "auto_enable": false
+      },
+      {
+        "id": "cpp_wake",
+        "uuid": "5e9bf2a8-f93f-4481-a67e-3b2f4a07891a",
+        "access": "static write",
+        "notes": "AUID + FF; default constant exists in app; authorization and support not validated",
+        "evidence": "static only",
+        "auto_enable": false
+      }
+    ],
+    "advertisement": {
+      "scope": "manufacturer data company 0x0003; layout verified on documented BOOM3/MEGABOOM3 only",
+      "length": "19 bytes on documented MEGABOOM3",
+      "fields": {
+        "colour_be16": [
+          0,
+          1
+        ],
+        "battery_charging": 2,
+        "volume": 3,
+        "power_state": 4,
+        "last_host": [
+          6,
+          11
+        ],
+        "classic_address": [
+          12,
+          17
+        ],
+        "observed_discriminator_at18": 34
+      },
+      "power_mask": "0xE0",
+      "audio_bit": "0x40",
+      "notes": "Do not confuse full scan offsets with manufacturer data; validate layout, age and paired address; volume byte is not independent PartyUp receiver volume.",
+      "source_ids": [
+        "ble",
+        "implementation"
+      ]
+    }
+  },
+  "legacy_catalog": {
+    "source_apk_sha256": "018e9d6159311034327780480ee3798a7cdf31c5e7d174b6c496bf2254410e76",
+    "evidence_id": "ev_1259699207ef62d5d8814913d959081b0146a49f02b1f10bdde571c8ddbe1a2d",
+    "count": 166,
+    "entries": [
+      {
+        "name": "Acknowledge",
+        "code": 0,
+        "hex": "0x0000",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryProtocolVersion",
+        "code": 1,
+        "hex": "0x0001",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnProtocolVersion",
+        "code": 2,
+        "hex": "0x0002",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryFirmwareVersion",
+        "code": 3,
+        "hex": "0x0003",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnFirmwareVersion",
+        "code": 4,
+        "hex": "0x0004",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryDeviceId",
+        "code": 6,
+        "hex": "0x0006",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnDeviceId",
+        "code": 7,
+        "hex": "0x0007",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryLanguageSetting",
+        "code": 352,
+        "hex": "0x0160",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnLanguageSetting",
+        "code": 353,
+        "hex": "0x0161",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetLanguage",
+        "code": 354,
+        "hex": "0x0162",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QuerySonfication",
+        "code": 355,
+        "hex": "0x0163",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnSonfication",
+        "code": 356,
+        "hex": "0x0164",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetSonfication",
+        "code": 357,
+        "hex": "0x0165",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryDeviceStatus",
+        "code": 358,
+        "hex": "0x0166",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnDeviceStatus",
+        "code": 359,
+        "hex": "0x0167",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "BeginDeviceInquery",
+        "code": 360,
+        "hex": "0x0168",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "BeginDeviceDiscovery",
+        "code": 361,
+        "hex": "0x0169",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "StopRestreaming",
+        "code": 362,
+        "hex": "0x016a",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "AnnounceBatteryLevel",
+        "code": 363,
+        "hex": "0x016b",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "PlaySound",
+        "code": 364,
+        "hex": "0x016c",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryBluetoothName",
+        "code": 365,
+        "hex": "0x016d",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnBluetoothName",
+        "code": 366,
+        "hex": "0x016e",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetBluetoothName",
+        "code": 367,
+        "hex": "0x016f",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryHardwareId",
+        "code": 368,
+        "hex": "0x0170",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnHardwareId",
+        "code": 369,
+        "hex": "0x0171",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryAudioRouting",
+        "code": 370,
+        "hex": "0x0172",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnAudioRouting",
+        "code": 371,
+        "hex": "0x0173",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetAudioRouting",
+        "code": 372,
+        "hex": "0x0174",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryChargingInfo",
+        "code": 373,
+        "hex": "0x0175",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnChargingInfo",
+        "code": 374,
+        "hex": "0x0176",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryEQSetting",
+        "code": 375,
+        "hex": "0x0177",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnEQSetting",
+        "code": 376,
+        "hex": "0x0178",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetEQSetting",
+        "code": 377,
+        "hex": "0x0179",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryNumberOfOtherConnectedDevices",
+        "code": 378,
+        "hex": "0x017a",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnNumberOfOtherConnectedDevices",
+        "code": 379,
+        "hex": "0x017b",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QuerySerialNumber",
+        "code": 380,
+        "hex": "0x017c",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnSerialNumber",
+        "code": 381,
+        "hex": "0x017d",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryAlarm",
+        "code": 382,
+        "hex": "0x017e",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnAlarm",
+        "code": 383,
+        "hex": "0x017f",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetAlarm",
+        "code": 384,
+        "hex": "0x0180",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryChargerRegister",
+        "code": 385,
+        "hex": "0x0181",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnChargerRegister",
+        "code": 386,
+        "hex": "0x0182",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QuerySoCVariables",
+        "code": 387,
+        "hex": "0x0183",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnSoCVariables",
+        "code": 388,
+        "hex": "0x0184",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryHardwareRevision",
+        "code": 389,
+        "hex": "0x0185",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnHardwareRevision",
+        "code": 390,
+        "hex": "0x0186",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SendAVRCPCommand",
+        "code": 391,
+        "hex": "0x0187",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryEQTable",
+        "code": 392,
+        "hex": "0x0188",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnEQTable",
+        "code": 393,
+        "hex": "0x0189",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetEQTable",
+        "code": 394,
+        "hex": "0x018a",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "Set32Volume",
+        "code": 397,
+        "hex": "0x018d",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "Query32Volume",
+        "code": 398,
+        "hex": "0x018e",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "Return32Volume",
+        "code": 399,
+        "hex": "0x018f",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetVolume",
+        "code": 400,
+        "hex": "0x0190",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryVolume",
+        "code": 401,
+        "hex": "0x0191",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnVolume",
+        "code": 402,
+        "hex": "0x0192",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryTWSSavePairFlag",
+        "code": 403,
+        "hex": "0x0193",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnTWSSavePairFlag",
+        "code": 404,
+        "hex": "0x0194",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetTWSSavePairFlag",
+        "code": 405,
+        "hex": "0x0195",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QuerySupportedLanguage",
+        "code": 406,
+        "hex": "0x0196",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnSupportedLanguage",
+        "code": 407,
+        "hex": "0x0197",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryCustomState",
+        "code": 408,
+        "hex": "0x0198",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnCustomState",
+        "code": 409,
+        "hex": "0x0199",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetCustomState",
+        "code": 410,
+        "hex": "0x019a",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryTWSBalance",
+        "code": 411,
+        "hex": "0x019b",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnTWSBalance",
+        "code": 412,
+        "hex": "0x019c",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetTWSBalance",
+        "code": 413,
+        "hex": "0x019d",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryFeatures",
+        "code": 414,
+        "hex": "0x019e",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnFeatures",
+        "code": 415,
+        "hex": "0x019f",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryPlaybackMetadata",
+        "code": 416,
+        "hex": "0x01a0",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnPlaybackMetadata",
+        "code": 417,
+        "hex": "0x01a1",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QuerySleepTimer",
+        "code": 418,
+        "hex": "0x01a2",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnSleepTimer",
+        "code": 419,
+        "hex": "0x01a3",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetSleepTimer",
+        "code": 420,
+        "hex": "0x01a4",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryConnectedDeviceNameRequest",
+        "code": 421,
+        "hex": "0x01a5",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnConnectedDeviceName",
+        "code": 422,
+        "hex": "0x01a6",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetOTAState",
+        "code": 423,
+        "hex": "0x01a7",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryOTAState",
+        "code": 424,
+        "hex": "0x01a8",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnOTAState",
+        "code": 425,
+        "hex": "0x01a9",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QuerySlaveBatteryLevel",
+        "code": 426,
+        "hex": "0x01aa",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnSlaveBatteryLevel",
+        "code": 427,
+        "hex": "0x01ab",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QuerySourceBluetoothAddress",
+        "code": 428,
+        "hex": "0x01ac",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnSourceBluetoothAddress",
+        "code": 429,
+        "hex": "0x01ad",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryDeviceBluetoothAddress",
+        "code": 430,
+        "hex": "0x01ae",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnDeviceBluetoothAddress",
+        "code": 431,
+        "hex": "0x01af",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryTWSSlaveBluetoothAddress",
+        "code": 432,
+        "hex": "0x01b0",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnTWSSlaveBluetoothAddress",
+        "code": 433,
+        "hex": "0x01b1",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SlaveRemoteOff",
+        "code": 434,
+        "hex": "0x01b2",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryAUXLevelInDB",
+        "code": 436,
+        "hex": "0x01b4",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnAUXLevelInDB",
+        "code": 437,
+        "hex": "0x01b5",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "MasterRemoteOff",
+        "code": 438,
+        "hex": "0x01b6",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryBLEState",
+        "code": 439,
+        "hex": "0x01b7",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnBLEState",
+        "code": 440,
+        "hex": "0x01b8",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetBLEState",
+        "code": 441,
+        "hex": "0x01b9",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "AdjustVolume",
+        "code": 443,
+        "hex": "0x01bb",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QuerySlaveVolume",
+        "code": 444,
+        "hex": "0x01bc",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnSlaveVolume",
+        "code": 445,
+        "hex": "0x01bd",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryDeviceColor",
+        "code": 446,
+        "hex": "0x01be",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnDeviceColor",
+        "code": 447,
+        "hex": "0x01bf",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryGestureEnable",
+        "code": 452,
+        "hex": "0x01c4",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnGestureEnable",
+        "code": 453,
+        "hex": "0x01c5",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetGestureEnable",
+        "code": 454,
+        "hex": "0x01c6",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "PartitionSerialFlash",
+        "code": 512,
+        "hex": "0x0200",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "MountPartition",
+        "code": 513,
+        "hex": "0x0201",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "GetPartitionMountState",
+        "code": 514,
+        "hex": "0x0202",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnPartitionMountState",
+        "code": 515,
+        "hex": "0x0203",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetPartitionMountState",
+        "code": 516,
+        "hex": "0x0204",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "CheckPartitionState",
+        "code": 517,
+        "hex": "0x0205",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnCheckPartitionState",
+        "code": 518,
+        "hex": "0x0206",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetEnableNotifications",
+        "code": 519,
+        "hex": "0x0207",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryEnableNotifications",
+        "code": 520,
+        "hex": "0x0208",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnEnableNotifications",
+        "code": 521,
+        "hex": "0x0209",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryPartitionFiveInfo",
+        "code": 522,
+        "hex": "0x020a",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnPartitionFiveInfo",
+        "code": 523,
+        "hex": "0x020b",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "GetSonificationFileSize",
+        "code": 525,
+        "hex": "0x020d",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnSonificationFileSize",
+        "code": 526,
+        "hex": "0x020e",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetBlockPartyState",
+        "code": 1024,
+        "hex": "0x0400",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryBlockPartyState",
+        "code": 1025,
+        "hex": "0x0401",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnBlockPartyState",
+        "code": 1026,
+        "hex": "0x0402",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryBlockPartyInfo",
+        "code": 1027,
+        "hex": "0x0403",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnBlockPartyInfo",
+        "code": 1028,
+        "hex": "0x0404",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "KickBlockPartyMember",
+        "code": 1031,
+        "hex": "0x0407",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryBlockPartyCurrentStreamingDeviceMAC",
+        "code": 1032,
+        "hex": "0x0408",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnBlockPartyCurrentStreamingDeviceMAC",
+        "code": 1033,
+        "hex": "0x0409",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "BlockPartyNotification",
+        "code": 1040,
+        "hex": "0x0410",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "TrackLengthInfoNotification",
+        "code": 1042,
+        "hex": "0x0412",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetBroadcastMode",
+        "code": 1043,
+        "hex": "0x0413",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryBroadcastMode",
+        "code": 1044,
+        "hex": "0x0414",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnBroadcastMode",
+        "code": 1045,
+        "hex": "0x0415",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "BroadcastStatusNotification",
+        "code": 1046,
+        "hex": "0x0416",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "AddReceiverToBroadcast",
+        "code": 1047,
+        "hex": "0x0417",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReceiverAddedToBroadcastNotification",
+        "code": 1048,
+        "hex": "0x0418",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "RemoveReceiverFromBroadcast",
+        "code": 1049,
+        "hex": "0x0419",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReceiverRemovedFromBroadcastNotification",
+        "code": 1050,
+        "hex": "0x041a",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetBroadcastSyncVolume",
+        "code": 1051,
+        "hex": "0x041b",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryReceiverVariableAttributes",
+        "code": 1052,
+        "hex": "0x041c",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "VariableReceiverAttributesNotification",
+        "code": 1053,
+        "hex": "0x041d",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryReceiverFixedAttributes",
+        "code": 1054,
+        "hex": "0x041e",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "FixedReceiverAttributesNotification",
+        "code": 1055,
+        "hex": "0x041f",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryReceiverOneAttribute",
+        "code": 1056,
+        "hex": "0x0420",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "GetOneReceiverAttributeNotification",
+        "code": 1057,
+        "hex": "0x0421",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetReceiverOneAttribute",
+        "code": 1058,
+        "hex": "0x0422",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetOneReceiverAttributeNotification",
+        "code": 1059,
+        "hex": "0x0423",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetReceiverIdentificationSignal",
+        "code": 1060,
+        "hex": "0x0424",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetReceiverIdentificationSignalNotification",
+        "code": 1061,
+        "hex": "0x0425",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetXUPPromiscuousMode",
+        "code": 1062,
+        "hex": "0x0426",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "QueryXUPPromiscuousMode",
+        "code": 1066,
+        "hex": "0x042a",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnXUPPromiscuousMode",
+        "code": 1067,
+        "hex": "0x042b",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "VoiceNotification",
+        "code": 1068,
+        "hex": "0x042c",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetVoiceLEDState",
+        "code": 1069,
+        "hex": "0x042d",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "GetVoiceControlFlag",
+        "code": 1070,
+        "hex": "0x042e",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnVoiceControlFlag",
+        "code": 1071,
+        "hex": "0x042f",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetVoiceControlFlag",
+        "code": 1072,
+        "hex": "0x0430",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "BLEAvailableNotification",
+        "code": 1075,
+        "hex": "0x0433",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "GetVoiceCapabilities",
+        "code": 1076,
+        "hex": "0x0434",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnVoiceCapabilities",
+        "code": 1077,
+        "hex": "0x0435",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetVoiceModeAcknowledge",
+        "code": 1078,
+        "hex": "0x0436",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "TapNotification",
+        "code": 1079,
+        "hex": "0x0437",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "SetVoiceModeFlag",
+        "code": 1081,
+        "hex": "0x0439",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "MagicButtonNotification",
+        "code": 1088,
+        "hex": "0x0440",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "MagicButtonLEDState",
+        "code": 1089,
+        "hex": "0x0441",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "PowerDownNotification",
+        "code": 1091,
+        "hex": "0x0443",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "GetMagicButtonStatus",
+        "code": 1092,
+        "hex": "0x0444",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "ReturnMagicButtonStatus",
+        "code": 1093,
+        "hex": "0x0445",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "AddPlaylistNotification",
+        "code": 1094,
+        "hex": "0x0446",
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      },
+      {
+        "name": "UNKNOWN",
+        "code": -1,
+        "hex": null,
+        "evidence": "static enum ID only",
+        "auto_enable": false
+      }
+    ]
+  },
+  "operations": [
+    {
+      "id": "protocol_version",
+      "query": "0001",
+      "response": "0002",
+      "set": null,
+      "evidence": "static",
+      "source_ids": [
+        "legacy"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "firmware",
+      "query": "0003",
+      "response": "0004",
+      "set": null,
+      "evidence": "capture/static",
+      "source_ids": [
+        "own",
+        "legacy"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "device_id",
+      "query": "0006",
+      "response": "0007",
+      "set": null,
+      "evidence": "capture/static",
+      "source_ids": [
+        "own",
+        "legacy"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "sound_setting",
+      "query": "0163",
+      "response": "0164",
+      "set": "0165",
+      "evidence": "capture/static",
+      "source_ids": [
+        "own",
+        "catalog"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "battery_announce",
+      "query": null,
+      "response": null,
+      "set": "016B",
+      "evidence": "capture/ack",
+      "source_ids": [
+        "own",
+        "windows"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "test_sound",
+      "query": null,
+      "response": null,
+      "set": "016C",
+      "evidence": "capture",
+      "source_ids": [
+        "own"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "name",
+      "query": "016D",
+      "response": "016E",
+      "set": "016F",
+      "evidence": "hardware_same_value",
+      "source_ids": [
+        "implementation",
+        "windows"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "hardware_id",
+      "query": "0170",
+      "response": "0171",
+      "set": null,
+      "evidence": "static",
+      "source_ids": [
+        "catalog"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "charging_info",
+      "query": "0175",
+      "response": "0176",
+      "set": null,
+      "evidence": "hardware_read/static_layout",
+      "source_ids": [
+        "ownReadme",
+        "legacy",
+        "windows"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "eq_preset",
+      "query": "0177",
+      "response": "0178",
+      "set": "0179",
+      "evidence": "hardware_same_value",
+      "source_ids": [
+        "implementation",
+        "windows"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "serial",
+      "query": "017C",
+      "response": "017D",
+      "set": null,
+      "evidence": "capture/static",
+      "source_ids": [
+        "own",
+        "catalog"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "alarm",
+      "query": "017E",
+      "response": "017F",
+      "set": "0180",
+      "evidence": "static_payload_incomplete",
+      "source_ids": [
+        "legacy"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "hardware_revision",
+      "query": "0185",
+      "response": "0186",
+      "set": null,
+      "evidence": "capture/static",
+      "source_ids": [
+        "own",
+        "catalog"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "eq_bands",
+      "query": "0188",
+      "response": "0189",
+      "set": "018A",
+      "evidence": "hardware_same_value",
+      "source_ids": [
+        "implementation",
+        "windows"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "volume32",
+      "query": "018E",
+      "response": "018F",
+      "set": "018D",
+      "evidence": "hardware_own_BOOM3",
+      "source_ids": [
+        "own",
+        "windows"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "volume16",
+      "query": "0191",
+      "response": "0192",
+      "set": "0190",
+      "evidence": "static",
+      "source_ids": [
+        "legacy"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "tws_balance",
+      "query": "019B",
+      "response": "019C",
+      "set": "019D",
+      "evidence": "hardware_pair",
+      "source_ids": [
+        "implementation",
+        "windows"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "features",
+      "query": "019E",
+      "response": "019F",
+      "set": null,
+      "evidence": "static_payload_incomplete",
+      "source_ids": [
+        "legacy"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "ble_standby",
+      "query": "01B7",
+      "response": "01B8",
+      "set": "01B9",
+      "evidence": "community_legacy",
+      "source_ids": [
+        "older",
+        "catalog"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "power_off",
+      "query": null,
+      "response": null,
+      "set": "01B6",
+      "evidence": "hardware_MEGABOOM3",
+      "source_ids": [
+        "mac",
+        "windows",
+        "own"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "relative_volume",
+      "query": null,
+      "response": null,
+      "set": "01BB",
+      "evidence": "legacy_only_failed_on_own_BOOM3",
+      "source_ids": [
+        "own",
+        "older"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "colour",
+      "query": "01BE",
+      "response": "01BF",
+      "set": null,
+      "evidence": "hardware_read/static",
+      "source_ids": [
+        "implementation",
+        "android"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "notification_mask",
+      "query": "0208",
+      "response": "0209",
+      "set": "0207",
+      "evidence": "static",
+      "source_ids": [
+        "implementation",
+        "legacy"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "partyup_broadcast",
+      "query": "0414",
+      "response": "0415",
+      "set": "0413",
+      "evidence": "hardware_pair",
+      "source_ids": [
+        "implementation",
+        "windows"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "partyup_membership",
+      "query": null,
+      "response": "0416",
+      "set": null,
+      "evidence": "hardware_pair",
+      "source_ids": [
+        "implementation",
+        "windows"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "partyup_add",
+      "query": null,
+      "response": "0418",
+      "set": "0417",
+      "evidence": "hardware_pair",
+      "source_ids": [
+        "implementation",
+        "windows"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "partyup_remove",
+      "query": null,
+      "response": "041A",
+      "set": "0419",
+      "evidence": "hardware_pair",
+      "source_ids": [
+        "implementation",
+        "windows"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "partyup_sync",
+      "query": null,
+      "response": null,
+      "set": "041B",
+      "evidence": "hardware_ack",
+      "source_ids": [
+        "implementation",
+        "windows"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "receiver_query",
+      "query": "0420",
+      "response": "0421",
+      "set": null,
+      "evidence": "completion_not_confirmed",
+      "source_ids": [
+        "implementation",
+        "android"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "receiver_set",
+      "query": null,
+      "response": "0423",
+      "set": "0422",
+      "evidence": "static_unverified",
+      "source_ids": [
+        "implementation"
+      ],
+      "auto_enable": false
+    },
+    {
+      "id": "shutdown_event",
+      "query": null,
+      "response": "0443",
+      "set": null,
+      "evidence": "static_simulation",
+      "source_ids": [
+        "android"
+      ],
+      "auto_enable": false
+    }
+  ],
+  "parameters": {
+    "volume32": "0..31",
+    "volume16": "0..15; only explicit unsupported fallback",
+    "name": "UTF-8 + NUL; 1..30 bytes per official static study, other limits need per-model verification",
+    "eq_preset": {
+      "0": "Out Loud",
+      "1": "Vocal",
+      "2": "Intimate",
+      "3": "Bass Boost",
+      "4": "Custom"
+    },
+    "eq_bands": "5 signed bytes; not calibrated dB",
+    "charging_info": {
+      "minimum_bytes": 12,
+      "fields": [
+        [
+          "temperature",
+          0,
+          1
+        ],
+        [
+          "voltage",
+          2,
+          3
+        ],
+        [
+          "raw_charge",
+          4,
+          4
+        ],
+        [
+          "flags",
+          5,
+          5
+        ],
+        [
+          "average_current",
+          6,
+          7
+        ],
+        [
+          "time_to_empty",
+          8,
+          9
+        ],
+        [
+          "count",
+          10,
+          11
+        ]
+      ],
+      "byte_order": "big endian",
+      "notes": "physical units and flags require firmware-specific verification"
+    },
+    "balance": "signed byte -128..127, only confirmed Stereo pair",
+    "group_config": "state 0 off /1 scan /2 broadcast /3 both; audio option 00 DoubleUp /50 host left /60 right /70 center",
+    "add_receiver": "MAC6 + mode (02 right observed)",
+    "remove_receiver": "MAC6",
+    "group_inventory": "count then 10 bytes/record: MAC6, BE16 state, BE16 colour; status 8 means playing this broadcast",
+    "receiver_volume_attribute": "001e; completion unconfirmed on tested firmware"
+  },
+  "policy": [
+    "No runtime writes from static inventory alone",
+    "Require explicit paired identity, model/firmware evidence, platform and capability gates",
+    "Unknown model: OS audio controls and supported standard battery reads only",
+    "Serialize, correlate and read back; do not retry ambiguous writes",
+    "No OTA, flash or charging-register operations enabled",
+    "Do not copy GPL implementation code without license review; this is factual research metadata"
+  ]
+}
