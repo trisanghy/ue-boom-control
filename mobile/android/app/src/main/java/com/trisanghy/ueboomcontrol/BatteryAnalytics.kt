@@ -107,6 +107,40 @@ internal object BatteryAnalytics{
         fun valid(v:Double?)=v?.takeIf{it.isFinite() && it in 0.0..240.0}
         return BatteryForecast(valid(remaining),valid(charge),(remaining!=null && measured.remainingHours==null)||(charge!=null && (measured.chargeHours==null || rises<3)),charging,plugged)
     }
+    // Experimental only: interpret the vendor raw load field as mAh consumed
+    // per hour (equivalent to mA). Its physical unit is not independently verified.
+    // Never replace the SOC/history forecast with this experimental estimate.
+    data class TrialDischarge(val rawAverage:Double,val coverageMs:Long,val remainingMah:Double,val hours:Double?)
+    fun trialDischarge(samples:List<BatterySample>,designMah:Int,percent:Int,now:Long):TrialDischarge?{
+        if(designMah !in 100..50000 || percent !in 0..100)return null
+        val from=now-300000L
+        val ordered=samples.filter{it.at in (from-90000L)..now}.sortedBy{it.at}.distinctBy{it.at}
+        val latest=ordered.lastOrNull() ?: return null
+        if(now-latest.at>90000L || latest.plugged!=false || latest.currentRaw?.let{it in 0..10000}!=true)return null
+        var weighted=0.0;var duration=0L
+        for((a,b) in ordered.zipWithNext()){
+            val dt=b.at-a.at
+            val x=a.currentRaw;val y=b.currentRaw
+            // Only explicit unplugged observations. Do not bridge missing data,
+            // charging, invalid values, or a change of operating mode.
+            if(dt !in 1..90000L || a.plugged!=false || b.plugged!=false ||
+                x==null || y==null || x !in 0..10000 || y !in 0..10000 ||
+                a.mode<0 || a.mode!=b.mode || b.mode!=latest.mode)continue
+            val begin=maxOf(a.at,from)
+            val end=minOf(b.at,now)
+            if(end<=begin)continue
+            val startValue=x+(y-x)*(begin-a.at).toDouble()/dt
+            val endValue=x+(y-x)*(end-a.at).toDouble()/dt
+            weighted+=(startValue+endValue)*0.5*(end-begin)
+            duration+=end-begin
+        }
+        // Require at least 80% of the five-minute window; no extrapolation.
+        if(duration<240000L)return null
+        val raw=weighted/duration
+        val remaining=designMah*percent/100.0
+        val hours=if(percent==0)0.0 else if(raw>0)(remaining/raw).takeIf{it.isFinite() && it in 0.0..240.0} else null
+        return TrialDischarge(raw,duration,remaining,hours)
+    }
     const val MAX_GAP=15*60000L
     // Visualization only: 0 = gap, 1 = observed close segment, 2 = short uncertain gap.
     // Never use this interpolation to estimate charge sessions or runtime.
