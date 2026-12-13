@@ -13,6 +13,19 @@ internal object BatteryCurve {
             return u*u*u*p0+3*u*u*t*c1+3*u*t*t*c2+t*t*t*p1
         }
     }
+    data class GraphSegment(val curve:Segment,val inferred:Boolean)
+    /** Display-only: connect every pair of valid recorded endpoints with shared
+     *  monotone tangents. Long gaps remain visibly estimated, never new readings. */
+    fun graph(samples:List<BatterySample>,voltage:Boolean=false):List<GraphSegment>{
+        val ordered=samples.filter{if(voltage)it.voltageMv?.let{v->v in 2500..5000}==true else it.percent in 0..100}
+            .sortedBy{it.at}.distinctBy{it.at}
+        val values=if(voltage)ordered.map{it.copy(percent=it.voltageMv!!)} else ordered
+        return smooth(values).mapIndexed{i,s->
+            val a=ordered[i];val b=ordered[i+1]
+            val inferred=if(voltage)b.at-a.at>BatteryAnalytics.MAX_GAP else BatteryAnalytics.graphLink(a,b)!=1
+            GraphSegment(s,inferred)
+        }
+    }
     fun smooth(samples:List<BatterySample>):List<Segment>{
         if(samples.size<2)return emptyList()
         val n=samples.size

@@ -32,7 +32,8 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         fun x(t:Long)=left+(right-left)*axis.fraction(t).toFloat()
         fun yValue(p:Double)=bottom-(bottom-top)*(p/100.0).toFloat()
         fun y(p:Int)=yValue(p.toDouble())
-        fun yVolt(mv:Int)=yValue((mv-vMin)*100.0/(vMax-vMin))
+        fun yVoltage(mv:Double)=yValue((mv-vMin)*100.0/(vMax-vMin))
+        fun yVolt(mv:Int)=yVoltage(mv.toDouble())
         val nowX=x(to)
         if(projections.isNotEmpty()){
             paint.color=0x0cffffff;canvas.drawRect(nowX,top,right,bottom,paint)
@@ -69,41 +70,30 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.CENTER;canvas.drawText("Chưa có mẫu pin trong khoảng này",(left+right)/2,(top+bottom)/2,paint);return
         }
         canvas.save();canvas.clipRect(left-dp(2f),top-dp(3f),right+dp(2f),bottom+dp(3f))
-        // One C1-continuous, monotone cubic path per measured interval.
-        // Do not connect missing data with a solid line or smooth forecasts.
-        val history=Path()
-        val gaps=Path()
-        val group=mutableListOf(ordered.first())
-        fun finishGroup(){
-            if(group.size>=2){
-                val first=group.first()
-                history.moveTo(x(first.at),y(first.percent))
-                for(segment in BatteryCurve.smooth(group)){
-                    val x0=x(segment.start);val x1=x(segment.end);val dx=(x1-x0)/3f
-                    history.cubicTo(x0+dx,yValue(segment.c1),x1-dx,yValue(segment.c2),x1,yValue(segment.p1))
-                }
+        // Shared tangents across measured and missing intervals: same smooth curve,
+        // different stroke styles. No synthetic samples enter history or analytics.
+        fun drawSeries(segments:List<BatteryCurve.GraphSegment>,color:Int,stroke:Float,ordinate:(Double)->Float){
+            val observed=Path();val inferred=Path()
+            var previousLink=0
+            for(item in segments){
+                val s=item.curve
+                val link=if(item.inferred)2 else 1
+                val path=if(item.inferred)inferred else observed
+                val x0=x(s.start);val x1=x(s.end);val dx=(x1-x0)/3f
+                if(previousLink!=link)path.moveTo(x0,ordinate(s.p0))
+                path.cubicTo(x0+dx,ordinate(s.c1),x1-dx,ordinate(s.c2),x1,ordinate(s.p1))
+                previousLink=link
             }
-            group.clear()
+            paint.color=color;paint.alpha=255;paint.strokeWidth=dp(stroke)
+            paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND
+            paint.style=Paint.Style.STROKE;paint.pathEffect=null
+            canvas.drawPath(observed,paint)
+            paint.alpha=190;paint.pathEffect=DashPathEffect(floatArrayOf(dp(3f),dp(2f)),0f)
+            canvas.drawPath(inferred,paint)
+            paint.alpha=255;paint.pathEffect=null;paint.style=Paint.Style.FILL
         }
-        for((old,sample) in ordered.zipWithNext()){
-            when(BatteryAnalytics.graphLink(old,sample)){
-                1->group.add(sample)
-                2->{finishGroup();gaps.moveTo(x(old.at),y(old.percent));gaps.lineTo(x(sample.at),y(sample.percent));group.add(sample)}
-                else->{finishGroup();group.add(sample)}
-            }
-        }
-        finishGroup()
-        paint.color=accent;paint.alpha=255;paint.strokeWidth=dp(2f);paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND;paint.style=Paint.Style.STROKE;paint.pathEffect=null
-        canvas.drawPath(history,paint)
-        paint.alpha=100;paint.pathEffect=DashPathEffect(floatArrayOf(dp(3f),dp(3f)),0f);canvas.drawPath(gaps,paint)
-        paint.alpha=255;paint.pathEffect=null
-        paint.style=Paint.Style.FILL
-        // Mark only isolated readings; no dots along the smooth stroke.
-        for(i in ordered.indices){
-            val isolated=(i==0 || BatteryAnalytics.graphLink(ordered[i-1],ordered[i])==0) &&
-                (i==ordered.lastIndex || BatteryAnalytics.graphLink(ordered[i],ordered[i+1])==0)
-            if(isolated)canvas.drawCircle(x(ordered[i].at),y(ordered[i].percent),dp(1.5f),paint)
-        }
+        drawSeries(BatteryCurve.graph(ordered),accent,2f,::yValue)
+        if(ordered.size==1)canvas.drawCircle(x(ordered[0].at),y(ordered[0].percent),dp(1.5f),paint)
         if(latest!=null){
             paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.8f);paint.alpha=110
             paint.pathEffect=DashPathEffect(floatArrayOf(dp(4f),dp(3f)),0f)
@@ -112,21 +102,10 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
                 canvas.drawLine(x(latest.at),y(latest.percent),x(latest.at+(hours*3600000.0).toLong()),y(target),paint)
             }
         }
-        // Only connect actual voltage samples with a short interval; never forecast voltage.
-        paint.color=orange;paint.alpha=255;paint.strokeWidth=dp(1.8f);paint.pathEffect=null
-        for((a,b) in voltage.zipWithNext()){
-            if(b.at-a.at in 1..BatteryAnalytics.MAX_GAP){
-                paint.style=Paint.Style.STROKE
-                canvas.drawLine(x(a.at),yVolt(a.voltageMv!!),x(b.at),yVolt(b.voltageMv!!),paint)
-            }
-        }
-        paint.style=Paint.Style.FILL
-        for(i in voltage.indices){
-            val s=voltage[i]
-            if((i==0 || s.at-voltage[i-1].at>BatteryAnalytics.MAX_GAP) &&
-                (i==voltage.lastIndex || voltage[i+1].at-s.at>BatteryAnalytics.MAX_GAP))
-                canvas.drawCircle(x(s.at),yVolt(s.voltageMv!!),dp(2f),paint)
-        }
+        // Voltage is independently interpolated between actual voltage endpoints.
+        // No voltage forecast or extrapolation beyond the last recorded reading.
+        drawSeries(BatteryCurve.graph(voltage,voltage=true),orange,1.8f,::yVoltage)
+        if(voltage.size==1)canvas.drawCircle(x(voltage[0].at),yVolt(voltage[0].voltageMv!!),dp(2f),paint)
         canvas.restore();paint.pathEffect=null;paint.alpha=255;paint.style=Paint.Style.FILL
     }
 }
