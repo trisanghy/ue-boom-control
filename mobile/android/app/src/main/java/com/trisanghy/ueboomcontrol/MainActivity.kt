@@ -595,9 +595,7 @@ class MainActivity : Activity() {
                 body.addView(graph,LinearLayout.LayoutParams(-1,dp(210)).apply{topMargin=dp(8)})
                 val voltage=data.lastOrNull{it.voltageMv!=null}
                 if(voltage!=null){
-                    body.addBlock(label(String.format(java.util.Locale.US,"Điện áp pin: %.3f V · loa báo",voltage.voltageMv!!/1000.0)+if(now-voltage.at>120000L)" · số đo cũ" else "",15f,0xffffa04d.toInt(),true),6)
-                    body.addBlock(label("Cam: điện áp loa báo · đường tham chiếu 4,20 V. Chưa hiệu chuẩn bằng đồng hồ đo.",10f,0xffb6c7ca.toInt()),4)
-                    if(voltage.voltageMv!!>4250)body.addBlock(label("Loa báo vượt 4,25 V · nếu đang sạc, rút sạc và kiểm tra.",12f,0xffffa04d.toInt(),true),4)
+                    body.addBlock(label(String.format(java.util.Locale.US,"Điện áp pin: %.3f V",voltage.voltageMv!!/1000.0)+if(now-voltage.at>120000L)" · số đo cũ" else "",13f,0xffffa04d.toInt(),true),6)
                 }
                 if(capacity!=null){
                     if(percent!=null)body.addBlock(label("Dung lượng còn lại: "+(capacity*percent/100.0).roundToInt()+" mAh (ước tính)",13f,Color.WHITE,true),4)
@@ -608,13 +606,8 @@ class MainActivity : Activity() {
                         else->String.format(java.util.Locale.US,"Dòng xả gần nhất: %.0f mA (ước tính sơ bộ)",trial.average)
                     }
                     body.addBlock(label(trialText,13f,0xffffa04d.toInt(),true),4)
-                    if(liveTrial==null && trial!=null){
-                        val stamp=java.text.SimpleDateFormat("HH:mm · dd/MM",java.util.Locale.getDefault()).format(java.util.Date(trial.at))
-                        body.addBlock(label(if(cachedTrial!=null)"Kết quả lần trước · $stamp · pin "+trial.percent+"%" else "Mẫu xả gần nhất · $stamp · chưa đủ trung bình 5 phút",10f,0xffb6c7ca.toInt()),3)
-                    }
-                    body.addBlock(label("Dự báo dùng dung lượng thiết kế 3.200 mAh và dòng trung bình loa báo; đơn vị dòng chưa hiệu chuẩn.",10f,0xffb6c7ca.toInt()),4)
                 }
-                body.addBlock(label("Nét liền: đường cong qua các mẫu pin thực tế. Nét đứt: khoảng thiếu mẫu hoặc dự báo. Cùng trục thời gian. "+if(forecast.provisional)"Ước tính sơ bộ từ ít mẫu." else "Không suy ra khi chưa có xu hướng đủ tin cậy.",10f,0xffb6c7ca.toInt()),4)
+                if(voltage?.voltageMv?.let{it>4250}==true)body.addBlock(label("Loa báo vượt 4,25 V · nếu đang sạc, rút sạc và kiểm tra.",12f,0xffffa04d.toInt(),true),4)
                 body.addBlock(label("5 lần sạc gần nhất",15f,Color.WHITE,true),14)
                 if(sessions.isEmpty())body.addBlock(label("Chưa quan sát được phiên sạc đủ dữ liệu.",12f,0xffb6c7ca.toInt()),6)
                 for(session in sessions.take(5)){
@@ -625,7 +618,6 @@ class MainActivity : Activity() {
                     tile.addBlock(label(if(session.endPercent==100)"Đã quan sát pin đạt 100%" else if(session.active)"Đang tăng pin" else "Phiên sạc quan sát được (có thể chưa đầy)",10f,0xffb6c7ca.toInt()),4)
                     body.addBlock(tile,6)
                 }
-                body.addBlock(label("Ước tính từ lịch sử riêng của loa. Điện áp và trạng thái sạc trực tiếp chỉ có trên model/firmware đã xác minh; BLE chỉ báo phần trăm.",11f,0xffb6c7ca.toInt()),12)
             }
         }
     }
@@ -2969,6 +2961,7 @@ class MainActivity : Activity() {
             ))
         }
         settingAction(speaker,"Điều khiển nhanh","Widget và Quick Settings"){quickControlsSettings()}
+        settingAction(speaker,"Quản lý pin","Biểu đồ, điện áp và thời lượng pin"){batteryDashboard()}
         settingAction(speaker,"Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)}
         settingAction(speaker,"Âm báo loa",when(soundRequest){true->"Đã gửi bật";false->"Đã gửi tắt";null->"Chưa xác định"}){
             showChoices("Âm báo loa",choices=listOf(Choice("Bật âm báo",selected=soundRequest==true){speakerCommand("Bật âm báo",Protocol.soundSetting(true),Protocol.testSound,true)},Choice("Tắt âm báo",selected=soundRequest==false){speakerCommand("Tắt âm báo",Protocol.soundSetting(false),setting=false)},Choice("Thử âm báo"){speakerCommand("Thử âm báo loa",Protocol.testSound)}))
