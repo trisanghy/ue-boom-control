@@ -597,14 +597,127 @@ class MainActivity : Activity() {
         }
         return true
     }
+    private var labRemoteBusy=false
+    private var labRemoteDue=0L
+    private var labRemoteMessage=""
+    private var labRemoteSuiteId:String?=null
+    private var labRemoteSuiteAddress:String?=null
+    private fun labGitChannel(address:String):String{
+        val key="lab.git.channel."+address
+        val saved=prefs.getString(key,null)
+        if(saved!=null)return saved
+        val id=java.util.UUID.randomUUID().toString()
+        prefs.edit().putString(key,id).apply()
+        return id
+    }
+    private fun labRemoteEnabled(address:String)=prefs.getBoolean("lab.git.remote."+address,false)
+    private fun labRemoteResult(address:String,id:String,status:String,details:String){
+        val key="lab.git.result."+address
+        val body="BOOM_TEST_RESULT_V1\nid="+id+"\nstatus="+status+"\nepoch_ms="+System.currentTimeMillis()+"\n"+labUploadHeader(address)+"\n"+details
+        // commit synchronously: claimed tasks are not replayed after a crash.
+        prefs.edit().putString(key,body).putString(key+".id",id).remove("lab.git.claim."+address).commit()
+        labRemoteMessage="Bài test "+id+": "+status
+        labRemoteDue=0
+        if(!destroyed && batteryDialog?.isShowing==true)refreshBatteryDashboard()
+    }
+    private fun labRemotePoll(){
+        val device=classic ?: return
+        val address=device.address
+        if(destroyed || !foreground || labRemoteBusy || labUploadBusy || !labRemoteEnabled(address))return
+        val config=labUploadConfig() ?: return
+        val now=SystemClock.elapsedRealtime()
+        if(now<labRemoteDue)return
+        if(labRemoteSuiteAddress==address && labRemoteSuiteId!=null){
+            if(labProbeRun!=null || labProbeInFlight)return
+            val id=labRemoteSuiteId!!
+            labRemoteSuiteId=null;labRemoteSuiteAddress=null
+            labRemoteResult(address,id,"suite_finished",labProbeStatus)
+            // Send detailed suite rows even if fewer than ten ordinary samples are waiting.
+            labUploadPoll(true)
+            return
+        }
+        val key="lab.git.result."+address
+        val pending=prefs.getString(key,null)
+        val pendingId=prefs.getString(key+".id",null)
+        val claimed=prefs.getString("lab.git.claim."+address,null)
+        if(pending==null && claimed!=null){
+            labRemoteResult(address,claimed,"interrupted","App was restarted or task did not finish; no replay.")
+            return
+        }
+        labRemoteBusy=true;labRemoteDue=now+30000L
+        labUploadWorker.execute{
+            val sent=if(pending!=null && pendingId!=null)runCatching{LabGitExchange.put(config,"results/"+config.channel+"/"+pendingId+".txt",pending)}.getOrDefault(false) else false
+            val task=if(pending==null)runCatching{LabGitExchange.get(config,"tasks/"+config.channel+".json")?.let{LabGitExchange.task(it,System.currentTimeMillis())}}.getOrNull() else null
+            main.post{
+                labRemoteBusy=false
+                if(destroyed)return@post
+                if(sent && prefs.getString(key,null)==pending){
+                    prefs.edit().remove(key).remove(key+".id").apply()
+                    labRemoteMessage="Đã gửi kết quả bài test lên GitHub"
+                }
+                if(task==null || !foreground || classic!=device || !labRemoteEnabled(address) || labUploadConfig()!=config || System.currentTimeMillis()>=task.expires)return@post
+                val doneKey="lab.git.done."+address
+                val done=prefs.getStringSet(doneKey,emptySet()).orEmpty()
+                if(task.id in done || connectionBusy() || labLogRunning || labProbeRun!=null || labProbeInFlight ||
+                    labQueuedAction!=null || !powerReady() || powerRequestedOff || draggingVolume || mediaDragging ||
+                    desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute || micState!=0 ||
+                    (!routedToSpeaker() && !freshVolumeEvidence()))return@post
+                if(labCachedCode(address)?.let{LabIdentity.canRename(it)}!=true)return@post
+                if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED ||
+                    checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return@post
+                if(done.size>=1000){labRemoteMessage="Đã đạt giới hạn 1000 bài test; không chạy thêm.";return@post}
+                if(!prefs.edit().putStringSet(doneKey,done+task.id).putString("lab.git.claim."+address,task.id).commit())return@post
+                labRemoteMessage="Đang chạy bài test "+task.id
+                if(task.action=="probe_suite"){
+                    labProbeStart(address)
+                    if(labProbeRun!=null){labRemoteSuiteId=task.id;labRemoteSuiteAddress=address}
+                    else labRemoteResult(address,task.id,"not_started","Speaker not ready")
+                    return@post
+                }
+                if(task.action=="volume_step" && !prefs.getBoolean("lab.git.volume."+address,false)){
+                    labRemoteResult(address,task.id,"not_allowed","Remote volume control disabled");return@post
+                }
+                var details="No response"
+                var ok=false
+                direct("Kiểm tra giao thức pin",passive=true,completion={result->
+                    if(!destroyed){
+                        labRemoteResult(address,task.id,if(ok)"ok" else "failed",details)
+                    }
+                }){socket->
+                    if(task.action=="battery_pair"){
+                        val first=if(task.reverse)LabBatteryProbe.Query.SOC else LabBatteryProbe.Query.CHARGING
+                        val second=if(task.reverse)LabBatteryProbe.Query.CHARGING else LabBatteryProbe.Query.SOC
+                        val start=SystemClock.elapsedRealtime()
+                        val r=LabBatteryProbe.run(LabBatteryProbe.Case(first,second,task.gap),socket.inputStream,socket.outputStream,
+                            {SystemClock.elapsedRealtime()-start},{Thread.sleep(it)},{Thread.currentThread().isInterrupted})
+                        details="first_tx="+r.first.tx+"\nfirst_rx="+r.first.rx+"\nsecond_tx="+r.second?.tx+"\nsecond_rx="+r.second?.rx+
+                            "\ngap_ms="+r.actualGap+"\noverlap9="+r.overlap9+"\nstatus="+r.status
+                        ok=r.status=="ok";null
+                    }else{
+                        val before=readVolume(socket)
+                        val target=task.target
+                        if(task.action=="volume_step" && target!=null){
+                            // Keep changes small, avoid unexpectedly loud playback.
+                            if(before>12 || kotlin.math.abs(target-before)>2){details="Rejected: volume before="+before+" target="+target;null}
+                            else{
+                                val after=setVolume(socket,target,before)
+                                details="volume_before="+before+"\nvolume_requested="+target+"\nvolume_after="+after
+                                ok=after==target;after
+                            }
+                        }else{details="volume31="+before;ok=true;before}
+                    }
+                }
+            }
+        }
+    }
     private val labUploadWorker=Executors.newSingleThreadExecutor()
     private var labUploadBusy=false
     private var labUploadDue=0L
     private var labUploadAddress:String?=null
     private var labUploadMessage=""
-    private fun labUploadEnabled(address:String)=prefs.getBoolean("lab.upload.enabled."+address,false)
+    private fun labUploadEnabled(address:String)=prefs.getBoolean("lab.upload.enabled."+address,false) && !prefs.getString("lab.git.token","").isNullOrBlank()
     private fun labUploadPending(address:String)=java.io.File(filesDir,labLogFile(address).name.removeSuffix(".tsv")+"-pending")
-    private fun labUploadConfig()=LabLogUpload.config(prefs.getString("lab.upload.url","").orEmpty(),prefs.getString("lab.upload.token","").orEmpty())
+    private fun labUploadConfig():LabLogUpload.Config?=classic?.address?.let{LabLogUpload.config(labGitChannel(it),prefs.getString("lab.git.token","").orEmpty())}
     private fun labUploadHeader(address:String):String{
         val model=labCachedCode(address)?.let{LabIdentity.lookup(it)?.model} ?: "unknown"
         val firmware=labCachedInfo(address,"firmware") ?: "unknown"
@@ -615,7 +728,7 @@ class MainActivity : Activity() {
     }
     private fun labUploadPoll(manual:Boolean=false){
         val address=classic?.address ?: return
-        if(destroyed || !foreground || labUploadBusy || (!manual && !labUploadEnabled(address)))return
+        if(destroyed || !foreground || labUploadBusy || labRemoteBusy || (!manual && !labUploadEnabled(address)))return
         val config=labUploadConfig() ?: run{
             if(manual)labUploadSetup(address)
             return
@@ -657,7 +770,7 @@ class MainActivity : Activity() {
                                 labUploadBusy=false
                                 if(saved.isSuccess){
                                     if(classic?.address==address){labLogCount=saved.getOrThrow();labLogStatus="Còn "+labLogCount+" mẫu chờ"}
-                                    labUploadMessage="Máy chủ đã nhận "+batch.samples.size+" mẫu · đã xóa phần gửi thành công"
+                                    labUploadMessage="GitHub đã nhận "+batch.samples.size+" mẫu · đã xóa phần gửi thành công"
                                     prefs.edit().putLong("lab.upload.last."+address,System.currentTimeMillis()).apply()
                                     labUploadDue=0
                                 }else labUploadMessage="Máy chủ đã nhận; chưa dọn được log, sẽ thử lại"
@@ -670,20 +783,19 @@ class MainActivity : Activity() {
         }
     }
     private fun labUploadSetup(address:String){
-        if(classic?.address!=address || labUploadBusy)return
+        if(classic?.address!=address || labUploadBusy || labRemoteBusy)return
         val form=column()
-        val endpoint=EditText(this).apply{setSingleLine(true);hint="https://…/v1/batches";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI;setText(prefs.getString("lab.upload.url",""))}
-        val token=EditText(this).apply{setSingleLine(true);hint="Mã kết nối riêng";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD;setText(prefs.getString("lab.upload.token",""))}
-        form.addBlock(endpoint,0);form.addBlock(token,8)
-        val dialog=AlertDialog.Builder(this).setTitle("Kết nối nơi nhận log")
-            .setMessage("Chỉ gửi dữ liệu pin tới máy chủ HTTPS bạn cấu hình. Máy chủ xác nhận lưu thành công mới xóa log đã gửi. Không gửi tên, serial, MAC hay tên bài hát.")
+        val token=EditText(this).apply{setSingleLine(true);hint="Mã truy cập GitHub";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD;setText(prefs.getString("lab.git.token",""))}
+        form.addBlock(token,0)
+        val dialog=AlertDialog.Builder(this).setTitle("Kết nối GitHub")
+            .setMessage("Repo công khai trisanghy/ue-boom-control. Log kỹ thuật và thời điểm đọc sẽ công khai trên nhánh trao đổi riêng. Không gửi tên, serial, MAC hay bài hát. Nhập token giới hạn repo, quyền Contents đọc/ghi. Không đưa token lên Git.")
             .setView(form).setNegativeButton("Hủy",null).setPositiveButton("Lưu và bật",null).create()
         showThemedDialog(dialog)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
-            val config=LabLogUpload.config(endpoint.text.toString(),token.text.toString().trim())
-            if(config==null){token.error="Cần địa chỉ HTTPS và mã kết nối hợp lệ";return@setOnClickListener}
-            if(classic?.address==address && !labUploadBusy){
-                prefs.edit().putString("lab.upload.url",config.endpoint).putString("lab.upload.token",config.token)
+            val config=LabLogUpload.config(labGitChannel(address),token.text.toString().trim())
+            if(config==null){token.error="Mã truy cập không hợp lệ";return@setOnClickListener}
+            if(classic?.address==address && !labUploadBusy && !labRemoteBusy){
+                prefs.edit().putString("lab.git.token",config.token)
                     .putBoolean("lab.upload.enabled."+address,true).putBoolean("lab.batteryLog."+address,true).apply()
                 labUploadDue=0;labLogDue=0;dialog.dismiss();refreshBatteryDashboard()
             }
@@ -691,7 +803,7 @@ class MainActivity : Activity() {
     }
     private fun labUploadControls(tile:LinearLayout,address:String){
         val enabled=labUploadEnabled(address)
-        tile.addBlock(label("Tự gửi log · mỗi 10 mẫu",13f,Color.WHITE,true),10)
+        tile.addBlock(label("GitHub · tự gửi mỗi 10 mẫu",13f,Color.WHITE,true),10)
         tile.addBlock(label(if(enabled)"Đang bật · chỉ xóa sau xác nhận lưu thành công" else "Đang tắt · dữ liệu giữ trên điện thoại",11f,0xffb6c7ca.toInt()),4)
         if(labUploadAddress==address && labUploadMessage.isNotBlank())tile.addBlock(label(labUploadMessage,11f,accent),4)
         val at=prefs.getLong("lab.upload.last."+address,0)
@@ -702,11 +814,40 @@ class MainActivity : Activity() {
             else{prefs.edit().putBoolean("lab.upload.enabled."+address,true).putBoolean("lab.batteryLog."+address,true).apply();labUploadDue=0;labLogDue=0;refreshBatteryDashboard();labUploadPoll()}
         }
         tile.addBlock(toggle,6)
-        val setup=button("Cài đặt nơi nhận log"){labUploadSetup(address)}
+        val setup=button("Kết nối GitHub"){labUploadSetup(address)}
         setup.isEnabled=!labUploadBusy;tile.addBlock(setup,6)
         val send=button("Gửi ngay"){labUploadPoll(true)}
         send.isEnabled=!labUploadBusy;tile.addBlock(send,6)
         tile.addBlock(label("Nếu mất mạng, giữ log để gửi lại. Khi đầy 720 mẫu, ngừng thêm mẫu thay vì ghi đè dữ liệu chờ gửi.",10f,0xffb6c7ca.toInt()),4)
+        val remote=labRemoteEnabled(address)
+        tile.addBlock(label("Bài test từ GitHub",13f,Color.WHITE,true),10)
+        tile.addBlock(label("Mã kênh: "+labGitChannel(address),10f,0xffb6c7ca.toInt()),4)
+        tile.addBlock(button("Sao chép mã kênh"){
+            val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("BOOM Git channel",labGitChannel(address)))
+        },4)
+        tile.addBlock(button(if(remote)"Dừng nhận bài test" else "Bật nhận bài test"){
+            if(remote){
+                prefs.edit().putBoolean("lab.git.remote."+address,false).putBoolean("lab.git.volume."+address,false).apply()
+                if(labRemoteSuiteAddress==address)labProbeStop()
+                refreshBatteryDashboard()
+            }else if(labUploadConfig()==null)labUploadSetup(address)
+            else showThemedDialog(AlertDialog.Builder(this).setTitle("Cho phép kiểm tra từ GitHub?")
+                .setMessage("Chỉ khi app đang mở: đọc pin, đọc âm lượng và chạy 10 phép thử. Không tải mã thực thi, không sửa firmware. Bạn có thể dừng bất cứ lúc nào.")
+                .setNegativeButton("Hủy",null).setPositiveButton("Bật"){_,_->
+                    if(classic?.address==address){prefs.edit().putBoolean("lab.git.remote."+address,true).apply();labRemoteDue=0;refreshBatteryDashboard()}
+                }.create())
+        },6)
+        if(remote){
+            val volumeAllowed=prefs.getBoolean("lab.git.volume."+address,false)
+            tile.addBlock(button(if(volumeAllowed)"Tắt điều khiển âm lượng từ xa" else "Cho phép thử âm lượng"){
+                if(volumeAllowed){prefs.edit().putBoolean("lab.git.volume."+address,false).apply();refreshBatteryDashboard()}
+                else showThemedDialog(AlertDialog.Builder(this).setTitle("Cho phép thử âm lượng?")
+                    .setMessage("Bài test có thể thay đổi tối đa 2 nấc mỗi lần, chỉ trong khoảng 0–12/31, khi app mở. Không tự phát nhạc hoặc bật/tắt nguồn.")
+                    .setNegativeButton("Hủy",null).setPositiveButton("Cho phép"){_,_->if(classic?.address==address){prefs.edit().putBoolean("lab.git.volume."+address,true).apply();refreshBatteryDashboard()}}.create())
+            },6)
+        }
+        if(labRemoteMessage.isNotBlank())tile.addBlock(label(labRemoteMessage,11f,accent),4)
     }
     private var labLogDue=0L
     private var labLogAddress:String?=null
@@ -1971,6 +2112,7 @@ class MainActivity : Activity() {
             pollSchedules();labMaybePrompt();if(!volumeVerified && !draggingVolume && desiredVolume.get()<0)sync();if(!labDrainQueue() && labQueuedAction==null && !autoBattery())autoVolumeRecovery()
             if(!labProbePoll()){labLogPoll();magicPoll()}
             labUploadPoll()
+            labRemotePoll()
             val idleMinutes=prefs.getInt("idleMinutes",0)
             val state=mediaSnapshot.state?.state
             val playing=state==PlaybackState.STATE_PLAYING

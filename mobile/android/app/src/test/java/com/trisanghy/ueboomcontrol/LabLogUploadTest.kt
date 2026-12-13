@@ -12,28 +12,17 @@ class LabLogUploadTest {
             val b=LabLogUpload.prepare(pending,rows,listOf("p1","p2"),"model=BOOM 3",false)!!
             assertEquals(10,b.samples.size)
             val retry=LabLogUpload.prepare(pending,rows+listOf("sample-13"),listOf("p1","p2","p3"),"changed",false)!!
-            assertEquals(b.digest,retry.digest)
-            assertFalse(LabLogUpload.receipt("ok",b.digest))
-            assertFalse(LabLogUpload.receipt("BOOM_STORED_V1 "+"0".repeat(64),b.digest))
-            assertTrue(LabLogUpload.receipt("BOOM_STORED_V1 "+b.digest,b.digest))
+            assertEquals(b.id,retry.id);assertEquals(b.text,retry.text)
             LabBatteryLog.append(samples,"sample-13");LabBatteryLog.append(probes,"p3")
             LabLogUpload.acknowledge(pending,samples,probes,b)
             assertEquals(listOf("sample-11","sample-12","sample-13"),LabBatteryLog.read(samples))
             assertEquals(listOf("p3"),LabBatteryLog.read(probes))
-            LabLogUpload.acknowledge(pending,samples,probes,b)
-            assertEquals(3,LabBatteryLog.read(samples).size)
             assertFalse(pending.exists())
         }finally{dir.deleteRecursively()}
     }
-    @Test fun validHttpsOnly(){
-        val token="a".repeat(40)
-        assertNotNull(LabLogUpload.config("https://relay.example/v1/batches",token))
-        assertNull(LabLogUpload.config("http://relay.example/v1/batches",token))
-        assertNull(LabLogUpload.config("https://user@relay.example/v1/batches",token))
-        assertNull(LabLogUpload.config("https://relay.example/v1/batches?secret=x",token))
-        assertNull(LabLogUpload.config("https://relay.example/v1/batches","bad"))
-    }
-    @Test fun fullOutboxDoesNotDiscard(){
+    @Test fun configurationAndFullQueue(){
+        assertNotNull(LabLogUpload.config("12345678-1234-1234-1234-123456789abc","a".repeat(40)))
+        assertNull(LabLogUpload.config("https://other.example","a".repeat(40)))
         val dir=kotlin.io.path.createTempDirectory("boom-full").toFile()
         try{
             val file=java.io.File(dir,"samples")

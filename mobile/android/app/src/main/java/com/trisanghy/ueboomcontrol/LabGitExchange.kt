@@ -1,0 +1,76 @@
+package com.trisanghy.ueboomcontrol
+
+import java.net.URL
+import java.util.Base64
+import javax.net.ssl.HttpsURLConnection
+import org.json.JSONObject
+
+/** A fixed repository and branch. No arbitrary network host, downloaded code, or raw speaker writes. */
+internal object LabGitExchange {
+    const val REPO="trisanghy/ue-boom-control"
+    const val BRANCH="experiment/ue-boom-lab-exchange"
+    private const val MAX=512_000
+    data class Response(val status:Int,val body:String)
+    private fun request(config:LabLogUpload.Config,path:String,body:String?=null):Response {
+        require(path.matches(Regex("[A-Za-z0-9/_\\-.]+")) && !path.contains(".."))
+        val url="https://api.github.com/repos/"+REPO+"/contents/exchange/"+path+
+            (if(body==null)"?ref=experiment%2Fue-boom-lab-exchange" else "")
+        val c=URL(url).openConnection() as HttpsURLConnection
+        c.instanceFollowRedirects=false;c.connectTimeout=8000;c.readTimeout=10000
+        c.setRequestProperty("Authorization","Bearer "+config.token)
+        c.setRequestProperty("Accept","application/vnd.github+json")
+        c.setRequestProperty("X-GitHub-Api-Version","2022-11-28")
+        if(body!=null){
+            val bytes=body.toByteArray(Charsets.UTF_8)
+            c.requestMethod="PUT";c.doOutput=true
+            c.setRequestProperty("Content-Type","application/json")
+            c.setFixedLengthStreamingMode(bytes.size)
+        }
+        try{
+            if(body!=null)c.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}
+            val code=c.responseCode
+            val input=if(code in 200..299)c.inputStream else c.errorStream
+            val result=input?.use{
+                val out=java.io.ByteArrayOutputStream();val buf=ByteArray(4096)
+                while(true){val n=it.read(buf);if(n<0)break;require(out.size()+n<=MAX);out.write(buf,0,n)}
+                out.toString("UTF-8")
+            }.orEmpty()
+            return Response(code,result)
+        }finally{c.disconnect()}
+    }
+    fun get(config:LabLogUpload.Config,path:String):String? {
+        val r=request(config,path)
+        if(r.status==404)return null
+        require(r.status==200){"GitHub HTTP "+r.status}
+        val json=JSONObject(r.body)
+        require(json.optString("encoding")=="base64")
+        return String(Base64.getMimeDecoder().decode(json.getString("content")),Charsets.UTF_8)
+    }
+    fun put(config:LabLogUpload.Config,path:String,text:String):Boolean{
+        require(text.toByteArray(Charsets.UTF_8).size<=LabLogUpload.MAX_BYTES)
+        val existing=get(config,path)
+        if(existing!=null)return existing==text
+        val body=JSONObject().put("message","lab exchange: "+path.substringAfterLast('/'))
+            .put("branch",BRANCH).put("content",Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))).toString()
+        val r=request(config,path,body)
+        // Creation response is the receipt. If ambiguous/conflict, read the same file on retry.
+        if(r.status==201)return true
+        if(r.status in listOf(409,422,200))return get(config,path)==text
+        return false
+    }
+    data class Task(val id:String,val action:String,val expires:Long,val target:Int?,val gap:Long,val reverse:Boolean)
+    fun task(text:String,now:Long):Task?=runCatching{
+        require(text.length<=4096)
+        val j=JSONObject(text)
+        val id=j.getString("id")
+        val action=j.getString("action")
+        val expires=j.getLong("expires_epoch_ms")
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,64}")))
+        require(action in setOf("battery_pair","read_volume","volume_step","probe_suite"))
+        require(expires>now && expires-now<=3600000L)
+        val target=if(action=="volume_step")j.getInt("target31").also{require(it in 0..12)} else null
+        val gap=j.optLong("gap_ms",500)
+        require(gap in listOf(0L,200L,500L,1000L))
+        Task(id,action,expires,target,gap,j.optBoolean("reverse",false))
+    }.getOrNull()
+}
