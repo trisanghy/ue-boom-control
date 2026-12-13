@@ -212,6 +212,7 @@ class ScheduleService:Service(){
             "on","off"->{
                 if(item.action=="on" && routed)return
                 val ble=prefs.getString("verifiedBLE."+item.address,null)
+                if(item.action=="off" && (ble!=null || routed))PowerOffMedia.pause(this,item.address)
                 if(ble!=null){sendBle(adapter.getRemoteDevice(ble),item.action=="on");return}
                 require(item.action=="off" && routed){"Chưa xác minh BLE cho loa"}
                 classic(device){socket->Protocol.ack(socket.inputStream,socket.outputStream,byteArrayOf(2,1,0xb6.toByte()))}
