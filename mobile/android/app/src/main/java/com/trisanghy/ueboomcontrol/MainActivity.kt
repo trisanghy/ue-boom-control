@@ -4267,7 +4267,7 @@ class MainActivity : Activity() {
         box.addBlock(scanStatus,0);box.addBlock(toggle,4)
         box.addView(listView,LinearLayout.LayoutParams(-1,dp(340)))
         val dialog=AlertDialog.Builder(this).setTitle("Tìm loa BLE").setView(box).setNegativeButton("Đóng",null).create()
-        fun isLikely(c:BleCandidate)=c.strong || c.name.contains("boom",true) || c.name.contains("ultimate ears",true) || c.name.contains("roll",true) || c.hints.contains("61FE") || c.hints.contains("FE61") || c.hints.contains("MAC gợi ý")
+        fun isLikely(c:BleCandidate)=c.strong || c.beacon!=null || c.name.contains("boom",true) || c.name.contains("ultimate ears",true) || c.name.contains("roll",true) || c.hints.contains("61FE") || c.hints.contains("FE61") || c.hints.contains("MAC gợi ý")
         val items=object:BaseAdapter(){
             override fun getCount()=rows.size
             override fun getItem(position:Int)=rows[position]
@@ -4335,8 +4335,9 @@ class MainActivity : Activity() {
                 val selectedModel=labCachedCode(selected.address)?.let{LabIdentity.lookup(it)?.model}
                 val beacon=LabPassiveBeacon.decode(rec?.getManufacturerSpecificData(0x0003),"0000fe61" in uuids,selected.address,selectedModel)
                 // A MAC at an arbitrary offset can be the audio host, not the speaker.
-                // Only exact address, saved verified BLE, or the scoped decoded layout is strong.
-                val strong=d.address==selected.address || beacon!=null || d.address==linkedBle()?.address
+                // Only the existing exact address or saved verified BLE grants automatic linking.
+                // A decoded beacon is observation evidence only; a new address still needs verification.
+                val strong=d.address==selected.address || d.address==linkedBle()?.address
                 val hints=listOfNotNull(if(mfr!=null)"MFR 00E0" else null,if("000061fe" in uuids)"61FE" else null,if("0000fe61" in uuids)"FE61" else null,if("0000180f" in uuids)"Pin" else null,if(macMatch)"MAC gợi ý" else null,if(nameMatch)"Tên khớp" else null).joinToString("/")
                 if(!found.containsKey(d.address))bleTrace("Scan ${d.address.takeLast(5)} $n $hints RSSI=${result.rssi} connectable=${result.isConnectable}")
                 add(BleCandidate(d,n,hints,result.rssi,strong,result.isConnectable,beacon,SystemClock.elapsedRealtime()))
