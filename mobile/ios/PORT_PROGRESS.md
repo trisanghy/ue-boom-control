@@ -36,3 +36,6 @@ Round 1 iOS 0.2.3 (02cc8bd0c7a0), CI 48903610930: device and simulator builds pa
 
 ## iOS 0.3.6 build 18 — direct IPA updates
 - Settings: compare numeric iOS-only release tags, download exact versioned unsigned IPA, verify file size and SHA-256, share/save via iOS system sheet, cancel and retry. CI publishes versioned iOS prerelease and checksum after package verification. No automatic installation or signing claimed. Added policy tests; real network and device validation pending.
+
+## iOS 0.3.7 build 19 — Android lightweight artwork parity
+- Both mobile builds use byte-identical 768px preview, 256px thumbnail and 360x780 backdrop from pinned artwork revision. No full PNG datasets in iOS asset catalog; stale datasets removed. Selected original fetched on demand, bounded and validated by exact PNG byte count, SHA-256 and dimensions, then one retained cache file. Offline preview and manual retry preserved. CI checks 60 shared preview assets. Release permission failure no longer blocks simulator checks. Device network and final IPA size pending CI.

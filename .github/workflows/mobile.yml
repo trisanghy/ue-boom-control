@@ -250,6 +250,7 @@ jobs:
           path: mobile/ios/build-ios.log
           if-no-files-found: ignore
       - name: Publish verified unsigned iOS update
+        continue-on-error: true
         if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
         env:
           GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}

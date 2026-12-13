@@ -29,6 +29,8 @@ ios = root/"mobile/ios/Sources/Assets.xcassets"
 android = root/"mobile/android/app/src/main/assets/speakers"
 android.mkdir(parents=True,exist_ok=True)
 shutil.rmtree(android / "original", ignore_errors=True)  # Never bundle originals in Android APK.
+for rawset in ios.glob("original-speaker-*.dataset"):
+    shutil.rmtree(rawset)  # Remove stale full-resolution iOS assets on incremental builds.
 for item in catalog:
     ident = item["id"]
     data = subprocess.check_output(["git","show","FETCH_HEAD:ue-boom-control/assets/approved/v1/full/"+ident+".png"],cwd=root)
@@ -38,13 +40,7 @@ for item in catalog:
         item["originalSha256"] = hashlib.sha256(data).hexdigest()
         assert item["originalSha256"] == grade["fullSha256"][ident]
         item["originalBytes"] = len(data)
-        # iOS retains its current bundled artwork; Android downloads only selected original.
-        rawset = ios / ("original-speaker-"+ident+".dataset")
-        rawset.mkdir(parents=True, exist_ok=True)
-        (rawset / "original.png").write_bytes(data)
-        (rawset / "Contents.json").write_text(json.dumps({"data":[{"filename":"original.png","idiom":"universal"}],"info":{"author":"xcode","version":1}}))
-        ios_image = original.convert("RGBA")
-        ios_image.thumbnail((1080,1080), Image.Resampling.LANCZOS)
+        # Both platforms bundle the same lightweight preview and fetch one original on demand.
         image = original.convert("RGBA")
         image.thumbnail((768,768), Image.Resampling.LANCZOS)
         assert image.getchannel("A").getextrema()[0] < 255
@@ -71,10 +67,9 @@ for item in catalog:
         key = "speaker-"+ident+suffix
         dest = ios/(key+".imageset")
         dest.mkdir(parents=True, exist_ok=True)
-        if suffix == "":
-            ios_image.save(dest/"image.png", optimize=True)
-        else:
-            (dest/"image.png").write_bytes((android/(ident+suffix+".png")).read_bytes())
+        preview = (android/(ident+suffix+".png")).read_bytes()
+        (dest/"image.png").write_bytes(preview)
+        assert (dest/"image.png").read_bytes() == preview
         (dest/"Contents.json").write_text(json.dumps({"images":[{"filename":"image.png","idiom":"universal"}],"info":{"author":"xcode","version":1}}))
 (android/"catalog.json").write_text(json.dumps(catalog,ensure_ascii=False))
 (android/"artwork-revision.txt").write_text(revision)
@@ -83,4 +78,9 @@ for item in catalog:
     swift += '        .init(id: '+json.dumps(item["id"])+', name: '+json.dumps(item["name"])+', fabric: 0x'+item["fabric"]+', cap: 0x'+item["cap"]+'),\n'
 swift += '    ]\n    static func resolve(_ id: String) -> Self { all.first { $0.id == id } ?? all[0] }\n}\n'
 (root/"mobile/ios/Sources/SpeakerCatalog.swift").write_text(swift)
-print("Verified",len(catalog),"original PNGs; Android lightweight previews only, iOS originals bundled, revision",revision)
+assert not list(ios.glob("original-speaker-*.dataset"))
+for item in catalog:
+    for suffix in ("", "-thumb", "-backdrop"):
+        name = item["id"] + suffix
+        assert (ios/("speaker-"+name+".imageset")/"image.png").read_bytes() == (android/(name+".png")).read_bytes()
+print("Verified",len(catalog),"original PNGs; both platforms use byte-identical lightweight previews, revision",revision)

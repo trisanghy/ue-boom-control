@@ -755,6 +755,8 @@ struct Home: View {
                     action("Tải lại ảnh gốc", detail: "Đang dùng ảnh dự phòng") { artworkRetry += 1 }
                 } else if originalID == finish.id, let image = originalArtwork, let cg = image.cgImage {
                     Text("PNG gốc: \(cg.width) × \(cg.height) px").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Ảnh nhẹ dự phòng · đang tải PNG gốc nếu cần").font(.caption).foregroundStyle(.secondary)
                 }
                 Toggle("Full màn hoàn toàn", isOn: $hideBars)
                 Toggle("% pin trong biểu tượng", isOn: $batteryInside)
