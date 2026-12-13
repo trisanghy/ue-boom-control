@@ -98,7 +98,7 @@ internal object ApkUpdater{
                     require(++count<=32){"Gói CI không hợp lệ"}
                     // GitHub/proxy ZIPs can include a common directory prefix. Never extract to entry paths.
                     val parts=entry.name.split('/').filter{it.isNotEmpty()}
-                    require(!entry.name.startsWith("/") && !entry.name.contains('\\\\') && parts.none{it==".." || it=="."}){"Đường dẫn gói CI không hợp lệ"}
+                    require(!entry.name.startsWith("/") && !entry.name.contains('\\') && parts.none{it==".." || it=="."}){"Đường dẫn gói CI không hợp lệ"}
                     val entryName=parts.lastOrNull().orEmpty()
                     if(!entry.isDirectory && entryName in listOf(name,"SHA256SUMS.txt")){
                         val limit=if(entryName==name)maxBytes else 65536L
