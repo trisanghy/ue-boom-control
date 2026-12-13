@@ -11,7 +11,7 @@ A native SwiftUI utility for controlling a paired Ultimate Ears BOOM 3 from a Ma
 [CI builds](https://github.com/trisanghy/ue-boom-control/actions) · [Branch DMG files](https://github.com/trisanghy/ue-boom-control/tree/main/ue-boom-control/releases/latest) · [Source](ue-boom-control/Sources/Main.swift) · [Bluetooth protocol and engineering notes](ue-boom-control/docs/PROTOCOL.en.md)
 
 <!-- UE_BUILD_BEGIN -->
-**Latest successful branch build: 0.4.48** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49050509436) · Source `e34faccf5283`
+**Latest successful branch build: 0.4.48** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49079973619) · Source `9bc13c3d8416`
 <!-- UE_BUILD_END -->
 
 ## Download DMG
@@ -167,21 +167,21 @@ CI captures the **actual built SwiftUI views**, in an isolated capture mode with
 **Interactive speaker image:** Click the body of the speaker image (outside the +/− symbols) to turn the speaker on or off, just like the Power button. Click **+** directly on the image to increase volume by one hardware step, or **−** to decrease it by one step. These two hotspots use direct RFCOMM volume commands with ACK and readback; they do not toggle power. No need to use the volume slider.
 
 <!-- UE_GALLERY_BEGIN -->
-**Screenshot source:** `e34faccf5283` · [CI capture](https://github.com/trisanghy/ue-boom-control/actions/runs/49050509436) · [Provenance](ue-boom-control/screenshots/BUILD.md)
+**Screenshot source:** `9bc13c3d8416` · [CI capture](https://github.com/trisanghy/ue-boom-control/actions/runs/49079973619) · [Provenance](ue-boom-control/screenshots/BUILD.md)
 
 | English | Vietnamese |
 |---|---|
-| ![main English](ue-boom-control/screenshots/main-en.png?v=e34faccf5283) | ![main Vietnamese](ue-boom-control/screenshots/main-vi.png?v=e34faccf5283) |
-| ![main-disconnected English](ue-boom-control/screenshots/main-disconnected-en.png?v=e34faccf5283) | ![main-disconnected Vietnamese](ue-boom-control/screenshots/main-disconnected-vi.png?v=e34faccf5283) |
-| ![speaker English](ue-boom-control/screenshots/speaker-en.png?v=e34faccf5283) | ![speaker Vietnamese](ue-boom-control/screenshots/speaker-vi.png?v=e34faccf5283) |
-| ![device English](ue-boom-control/screenshots/device-en.png?v=e34faccf5283) | ![device Vietnamese](ue-boom-control/screenshots/device-vi.png?v=e34faccf5283) |
-| ![paired English](ue-boom-control/screenshots/paired-en.png?v=e34faccf5283) | ![paired Vietnamese](ue-boom-control/screenshots/paired-vi.png?v=e34faccf5283) |
-| ![actions English](ue-boom-control/screenshots/actions-en.png?v=e34faccf5283) | ![actions Vietnamese](ue-boom-control/screenshots/actions-vi.png?v=e34faccf5283) |
-| ![media English](ue-boom-control/screenshots/media-en.png?v=e34faccf5283) | ![media Vietnamese](ue-boom-control/screenshots/media-vi.png?v=e34faccf5283) |
-| ![schedule English](ue-boom-control/screenshots/schedule-en.png?v=e34faccf5283) | ![schedule Vietnamese](ue-boom-control/screenshots/schedule-vi.png?v=e34faccf5283) |
-| ![settings English](ue-boom-control/screenshots/settings-en.png?v=e34faccf5283) | ![settings Vietnamese](ue-boom-control/screenshots/settings-vi.png?v=e34faccf5283) |
-| ![settings-advanced English](ue-boom-control/screenshots/settings-advanced-en.png?v=e34faccf5283) | ![settings-advanced Vietnamese](ue-boom-control/screenshots/settings-advanced-vi.png?v=e34faccf5283) |
-| ![appearance English](ue-boom-control/screenshots/appearance-en.png?v=e34faccf5283) | ![appearance Vietnamese](ue-boom-control/screenshots/appearance-vi.png?v=e34faccf5283) |
+| ![main English](ue-boom-control/screenshots/main-en.png?v=9bc13c3d8416) | ![main Vietnamese](ue-boom-control/screenshots/main-vi.png?v=9bc13c3d8416) |
+| ![main-disconnected English](ue-boom-control/screenshots/main-disconnected-en.png?v=9bc13c3d8416) | ![main-disconnected Vietnamese](ue-boom-control/screenshots/main-disconnected-vi.png?v=9bc13c3d8416) |
+| ![speaker English](ue-boom-control/screenshots/speaker-en.png?v=9bc13c3d8416) | ![speaker Vietnamese](ue-boom-control/screenshots/speaker-vi.png?v=9bc13c3d8416) |
+| ![device English](ue-boom-control/screenshots/device-en.png?v=9bc13c3d8416) | ![device Vietnamese](ue-boom-control/screenshots/device-vi.png?v=9bc13c3d8416) |
+| ![paired English](ue-boom-control/screenshots/paired-en.png?v=9bc13c3d8416) | ![paired Vietnamese](ue-boom-control/screenshots/paired-vi.png?v=9bc13c3d8416) |
+| ![actions English](ue-boom-control/screenshots/actions-en.png?v=9bc13c3d8416) | ![actions Vietnamese](ue-boom-control/screenshots/actions-vi.png?v=9bc13c3d8416) |
+| ![media English](ue-boom-control/screenshots/media-en.png?v=9bc13c3d8416) | ![media Vietnamese](ue-boom-control/screenshots/media-vi.png?v=9bc13c3d8416) |
+| ![schedule English](ue-boom-control/screenshots/schedule-en.png?v=9bc13c3d8416) | ![schedule Vietnamese](ue-boom-control/screenshots/schedule-vi.png?v=9bc13c3d8416) |
+| ![settings English](ue-boom-control/screenshots/settings-en.png?v=9bc13c3d8416) | ![settings Vietnamese](ue-boom-control/screenshots/settings-vi.png?v=9bc13c3d8416) |
+| ![settings-advanced English](ue-boom-control/screenshots/settings-advanced-en.png?v=9bc13c3d8416) | ![settings-advanced Vietnamese](ue-boom-control/screenshots/settings-advanced-vi.png?v=9bc13c3d8416) |
+| ![appearance English](ue-boom-control/screenshots/appearance-en.png?v=9bc13c3d8416) | ![appearance Vietnamese](ue-boom-control/screenshots/appearance-vi.png?v=9bc13c3d8416) |
 <!-- UE_GALLERY_END -->
 
 ## Build and CI
