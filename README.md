@@ -119,6 +119,18 @@ Mac: mở Lịch tự động, chọn hành động nguồn/âm lượng/media, 
 
 Ảnh mới Android 0.4.55 và iOS được CI chụp và công bố cùng bản phát hành, kèm file BUILD.txt ghi commit. [Theo dõi lượt chụp mới](https://github.com/trisanghy/ue-boom-control/actions). Các bộ ảnh ở trên là bộ đã xác minh hiện có, không gắn nhãn 0.4.55 trước khi CI hoàn thành.
 
+#### Gallery mobile mới — ảnh CI, tự xuất hiện khi công bố thành công
+
+| Trang chính Android | Cài đặt Android | Chọn mẫu Android |
+|---|---|---|
+| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.55/android-01-home.png" width="240" alt="Android 0.4.55 - Trang chính"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.55/android-04-settings.png" width="240" alt="Android 0.4.55 - Cài đặt"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.55/android-05-appearance.png" width="240" alt="Android 0.4.55 - Mẫu loa"> |
+
+| Trang chính iOS | Cài đặt iOS | Chọn mẫu iOS |
+|---|---|---|
+| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/ios-v0.3.12/ios-01-home.png" width="240" alt="iOS 0.3.12 - Trang chính"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/ios-v0.3.12/ios-02-settings.png" width="240" alt="iOS 0.3.12 - Cài đặt"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/ios-v0.3.12/ios-03-appearance.png" width="240" alt="iOS 0.3.12 - Mẫu loa"> |
+
+Nếu ảnh mới chưa hiện, CI chưa công bố file; sử dụng bộ ảnh đã xác minh ở trên. Các ảnh không được dựng lại hay chỉnh sửa bằng AI.
+
 ### macOS
 
 <!-- UE_GALLERY_BEGIN -->
