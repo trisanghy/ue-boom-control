@@ -1,5 +1,5 @@
 {
-  "source": "User-approved edited artwork; not manufacturer photography",
+  "source": "User-approved edited artwork, including AI restoration previews; not manufacturer photography",
   "ids": [
     "night",
     "lagoon",
@@ -23,7 +23,7 @@
     "camo"
   ],
   "referenceGrade": {
-    "revision": "85f80c137a76e0c8905d42b4c67be167e795249c",
+    "revision": "c3981130004f3f0b934ebe722990200067fa9d46",
     "solidIds": [
       "night",
       "lagoon",
@@ -47,16 +47,16 @@
       "berry-pink": "249a6514612f77a810136c3f888ed4e0dff335e945482181726e1677cccc912d",
       "cotton-white": "981fe4ef3a6c530945061dfbf90f546a1e8440eb165cbdd254b8dea98c6b2508",
       "graphite": "a0c7ee38561438286ea900233b05f7296aebae7c097966ccc3c83e376170de04",
-      "unicorn": "b8d1459e14a1a85d086f0b10d2b0fb0460f274fd0bad8f4e9a6a5ea8b082116f",
-      "tropical": "1f8792fdb7b827b612930e4a2ed1b95eb00d8807d21187e3ff77dcd000d89800",
-      "avocado": "5a93d09896c03e14032a0a2e6adf09ac69eb43ff66036f4e8969d5a6ebf01656",
-      "peach": "60d8f490642f58526887e76a810ed0a4559a88aa0e58f9677c35b34b170b73c5",
-      "lagoon-waves": "225f21f09963aa673774588539359a46f7ada9b2ae9cc376a771688e31e8e769",
-      "love": "6dbe6e2364aeb28fbfb45102916a4cef77e1df8e01cd9260776472fa7ec28e4b",
-      "graffiti": "26f0447565327d7300e63be179579428fe39738414be538172edc8b71b788cb9",
-      "monochrome-art": "681c137d12560059e6aaa9b8d8edf5dd75f5fe16579947c5e5d4f72d3e981ff6",
-      "geo-pacific": "1cdba0c9b3433b41982794740c6f67907b364a774146cef2fb25844d87652f4d",
-      "camo": "b9f1deed8ff7644ded282329c3e82ce92ea8412c038605156d3148be9186a5f0"
+      "unicorn": "d2c58482504ee97455052122395266354cd1047e1a4c7aa5fad41b5b90739a4a",
+      "tropical": "71146dc89f85265c3ccfc2c408da6f765aca0312492c1e73e95260d0db8c6311",
+      "avocado": "f6c0140c3a89e88f0caaac340edc8033affa527b5f732bf285f612b5bc70e8bc",
+      "peach": "718e5fe36966828b5f444acb2c8690c3a13eeb062b7a49d2814a29741c7948cf",
+      "lagoon-waves": "20f889012555a6e7674b2a007dae4072e039ba607b36e2745e17169a33184820",
+      "love": "d8c52e8c17eedecdb28b018ea56b6fab75d77a39f9122280c0f834fb64177f24",
+      "graffiti": "6c4b5c4c10f4a79943d86b0a10a12d76fcc5ad047d4f3e13684cc0ce354ce7da",
+      "monochrome-art": "0d35b5f06e31f24b41538520123d67f8919ab2a76d8823f81efe4f152436b98c",
+      "geo-pacific": "7a2d8d690f1d862bb28d37066db7f39227d874df0d72a05413b3e591d1df9ccd",
+      "camo": "882635d76da30af53ddc0f5bed64d5026950d87d22286313a996a953f5c33123"
     },
     "approvedSourceSha256": {
       "azure-blue": "9948bb28847bb6f2f7de761469c9fc6ca6bff462b44d5b2796db221bd0ab90e5",
@@ -70,8 +70,8 @@
       "sunset": "533cf36e454316dd5ec44d685736a046653258dd38d437820dc9a434d852a4c0",
       "ultraviolet": "e9bb019cf21dabbae3b244fbcfe2f6749342fa699bacfef49da3eaa678c93ea2"
     },
-    "method": "exact approved files; background removal on five opaque images and aspect-preserving resize only",
-    "previousRevision": "bdb0d43bb5a13a55db7a6c001ce9b9c00b023b2d",
+    "method": "Unchanged approved solid artwork; ten user-authorized AI-restored pattern previews, isolated, resized, converted to RGBA and cataloged. Patterns and colors are approximate.",
+    "previousRevision": "85f80c137a76e0c8905d42b4c67be167e795249c",
     "buttonCalibration": {
       "reference": "azure-blue",
       "solidUnchanged": [
@@ -110,7 +110,7 @@
           "height": 0.22
         }
       },
-      "method": "Actual approved rubber donor, original button color sample, narrow local repair; alpha, dimensions and all pixels outside edit mask preserved"
+      "method": "AI-restored pattern previews aligned to common silhouette and control layout; exact original pixel geometry not verified. Solid images unchanged."
     }
   }
 }
