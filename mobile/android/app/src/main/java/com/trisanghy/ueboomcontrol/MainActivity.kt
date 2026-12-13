@@ -2201,9 +2201,9 @@ class MainActivity : Activity() {
         val w=d.intrinsicWidth*scale;val h=d.intrinsicHeight*scale
         val left=(art.width-w)/2;val top=(art.height-h)/2
         for((v,up) in listOf(artPlus to true,artMinus to false)){
-            val width=(w*(if(up)0.43f else 0.28f)).roundToInt().coerceAtLeast(1)
-            val height=(h*(if(up)0.195f else 0.185f)).roundToInt().coerceAtLeast(1)
-            val p=FrameLayout.LayoutParams(width,height);p.leftMargin=(left+(w-width)/2).roundToInt();p.topMargin=(top+h*(if(up)0.235f else 0.435f)-height/2).roundToInt()
+            val width=(w*(if(up)0.46f else 0.24f)).roundToInt().coerceAtLeast(1)
+            val height=(h*(0.22f)).roundToInt().coerceAtLeast(1)
+            val p=FrameLayout.LayoutParams(width,height);p.leftMargin=(left+(w-width)/2).roundToInt();p.topMargin=(top+h*(if(up)0.25f else 0.49f)-height/2).roundToInt()
             val old=v.layoutParams as FrameLayout.LayoutParams
             if(old.width!=width || old.height!=height || old.topMargin!=p.topMargin || old.leftMargin!=p.leftMargin)v.layoutParams=p
         }
@@ -2287,7 +2287,7 @@ class MainActivity : Activity() {
         val hotspot=view !is Button
         fun feedback(pressed:Boolean){
             view.isPressed=pressed
-            if(hotspot)view.background=if(pressed)bg((accent and 0x00ffffff) or 0x47000000,5)else null
+            if(hotspot){view.background=null;if(pressed)pulseSpeaker()}
             else {view.animate().cancel();view.animate().scaleX(if(pressed)0.94f else 1f).scaleY(if(pressed)0.94f else 1f).setDuration(if(pressed)80 else 160).start()}
         }
         val repeat=object:Runnable{override fun run(){
