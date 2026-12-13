@@ -749,7 +749,7 @@ class MainActivity : Activity() {
             setSingleLine(true);imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_DONE
             textSize=16f;setTextColor(Color.WHITE);setHintTextColor(accent)
             background=bg(0x18ffffff,12);setPadding(dp(12),dp(10),dp(12),dp(10))
-            minHeight=dp(48);setText(initial);hint="Nhập tên loa"
+            minHeight=dp(48);setText(initial);this.hint="Nhập tên loa"
             isSelectAllOnFocus=true
         }
         panel.addBlock(field,12)
@@ -766,7 +766,7 @@ class MainActivity : Activity() {
         }
         field.setOnEditorActionListener{_,action,event->
             if(action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
-                (event?.keyCode==KeyEvent.KEYCODE_ENTER && event.action==KeyEvent.ACTION_DOWN)){submit();true}else false
+                (event?.keyCode==KeyEvent.KEYCODE_ENTER && event?.action==KeyEvent.ACTION_DOWN)){submit();true}else false
         }
         if(reset!=null)panel.addBlock(button("Dùng tên gốc"){dialog.dismiss();reset()},8)
         val actions=row()
