@@ -1,0 +1,19 @@
+BOOM_BATTERY_LOG_V1
+model=BOOM 3 firmware=1.4.38 hardware=0 color=0x113 app=0.4.35-lab.26 bas=none
+mode: 1=playing,0=idle,2=mic,-1=unknown; volume=0..31; raw units unverified; plug_annotation=user observation; '-'=missing
+rows=1/1; interval_ms=60000
+epoch_ms	elapsed_ms	read_duration_ms	volume31_start	volume31_end	volume_verified	media_mode_start	media_mode_end	phone_music_active	selected_audio_route	ble_percent_cached	ble_age_ms	plug_annotation	charging_response_ms	soc_response_ms	battery_raw	soc_raw	soc_charging	soc_variables_first_byte	voltage_raw	temperature_raw	load_raw	flags_hex	time_raw	vendor_time_raw	counter_raw	soc_matches	status
+1797132196221	1082042917	540	10	10	true	1	1	true	true	97	5920	unplugged	499	537	017E10436108005C01BF0000	617E10436108005C01BF	97	97	4163	382	92	8	447	447	0	true	ok
+
+BOOM_BATTERY_PROBE_V1
+run_epoch_ms	case	requested_gap_ms	actual_gap_ms	case_epoch_ms	volume31_start	volume31_end	mode_start	mode_end	phone_music_active	selected_route	plug_annotation	plug_annotation_epoch_ms	ble_cached	ble_age_ms	first_tx	first_tx_at_ms	first_rx	first_rx_at_ms	first_latency_ms	first_ignored_ids	second_tx	second_tx_at_ms	second_rx	second_rx_at_ms	second_latency_ms	second_ignored_ids	overlap9	same_soc	status
+1797132214795	CHARGING_alone	0	-	1797132214824	10	10	1	1	true	true	unplugged	1797131107712	97	24524	020175	474	0E0176017E10446108005900670000	511	37		-	-	-	-	-	-	-	-	ok
+1797132214795	SOC_alone	0	-	1797132217323	10	10	1	1	true	true	unplugged	1797131107712	97	27023	020183	468	0C0184617E1044610800590067	512	44		-	-	-	-	-	-	-	-	ok
+1797132214795	CHARGING_SOC_0	0	0	1797132219362	10	10	1	1	true	true	unplugged	1797131107712	97	29062	020175	438	0E0176017E104161080059006A0000	490	52	184:13	020183	490	0C0184617E104161080059006A	553	63		true	true	ok
+1797132214795	SOC_CHARGING_0	0	0	1797132222388	10	10	1	1	true	true	unplugged	1797131107712	97	32089	020183	466	0C0184617E104161080059006A	486	20		020175	486	0E0176017E10446108005A00B80000	554	68	184:13	false	true	ok
+1797132214795	CHARGING_SOC_200	200	201	1797132225412	10	10	1	1	true	true	unplugged	1797131107712	97	35112	020175	405	0E0176017E10436108005900650000	468	63		020183	669	0C0184617E1043610800590065	717	48		true	true	ok
+1797132214795	SOC_CHARGING_200	200	202	1797132228445	10	10	1	1	true	true	unplugged	1797131107712	97	38146	020183	445	0C0184617E1043610800590065	491	46		020175	693	0E0176017E10446108005B01660000	739	46		false	true	ok
+1797132214795	CHARGING_SOC_500	500	502	1797132231486	10	10	1	1	true	true	unplugged	1797131107712	97	41187	020175	454	0E0176017E10456108005C01AE0000	505	51		020183	1007	0C0184617E10456108005C01AE	1060	53		true	true	ok
+1797132214795	SOC_CHARGING_500	500	500	1797132234541	10	10	1	1	true	true	unplugged	1797131107712	97	44241	020183	402	0C0184617E10456108005C01AE	431	29		020175	931	0E0176017E104361080058002D0000	954	23		false	true	ok
+1797132214795	CHARGING_SOC_1000	1000	1001	1797132237610	10	10	1	1	true	true	unplugged	1797131107712	97	47311	020175	414	0E0176017D10436108005800010000	435	21		020183	1436	0C0184617D1043610800580001	1455	19	176:15	true	true	ok
+1797132214795	SOC_CHARGING_1000	1000	1000	1797132240649	10	10	1	1	true	true	unplugged	1797131107712	97	50349	020183	390	0C0184617D1043610800580001	427	37		020175	1427	0E0176017E10426108005800010000	1455	28	184:13	false	true	ok
