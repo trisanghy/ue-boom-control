@@ -42,6 +42,7 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             paint.color=0x25ffffff;paint.strokeWidth=dp(1f);canvas.drawLine(left,yy,right,yy,paint)
             paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.RIGHT;canvas.drawText("$p%",left-dp(4f),yy+dp(3f),paint)
         }
+        if(voltage.isNotEmpty()){
         paint.color=orange;paint.textAlign=Paint.Align.LEFT
         val ticks=(listOf(vMin,3000,3500,4000,vMax).filter{it in vMin..vMax}.distinct()).sorted()
         for(mv in ticks){
@@ -53,6 +54,7 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         paint.pathEffect=DashPathEffect(floatArrayOf(dp(4f),dp(3f)),0f)
         canvas.drawLine(left,yVolt(4200),right,yVolt(4200),paint)
         paint.pathEffect=null
+        }
         val format=SimpleDateFormat(if(axis.end-axis.start>48*3600000L)"dd/MM" else "HH:mm",Locale.getDefault())
         paint.color=0xffb6c7ca.toInt()
         paint.textAlign=Paint.Align.LEFT;canvas.drawText(format.format(Date(axis.start)),left,height-dp(17f),paint)
