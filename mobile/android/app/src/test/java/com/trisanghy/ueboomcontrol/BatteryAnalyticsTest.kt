@@ -6,6 +6,57 @@ import org.junit.Test
 class BatteryAnalyticsTest{
     private val start=1797000000000L
     private fun points(values:List<Int>,mode:Int=1,volume:Int=12,step:Int=5)=values.mapIndexed{i,p->BatterySample(start+i*step*60000L,p,mode,volume)}
+    @Test fun trialDischargeUsesFiveMinuteWeightedAverage(){
+        val now=start+300000L
+        val data=(0..60).map{i->BatterySample(start+i*5000L,93,1,12,currentRaw=if(i<=30)100 else 200,plugged=false)}
+        val trial=BatteryAnalytics.trialDischarge(data,3200,93,now)!!
+        assertEquals(149.1666666667,trial.rawAverage,1e-6)
+        assertEquals(300000L,trial.coverageMs)
+        assertEquals(2976.0,trial.remainingMah,1e-8)
+        assertEquals(2976.0/trial.rawAverage,trial.hours!!,1e-8)
+    }
+    @Test fun zeroReadingKeepsLastGoodTrial(){
+        val now=start+300000L
+        val data=(0..60).map{i->BatterySample(start+i*5000L,93,1,12,currentRaw=181,plugged=false)}
+        val good=BatteryAnalytics.trialSnapshot(BatteryAnalytics.trialDischarge(data,3200,93,now),now,93,3200)!!
+        assertEquals(2976.0/181.0,good.hours,1e-8)
+        val zero=data+BatterySample(now+5000L,93,1,12,currentRaw=0,plugged=false)
+        assertNull(BatteryAnalytics.trialDischarge(zero,3200,93,now+5000L))
+        assertEquals(good,BatteryAnalytics.validTrialSnapshot(good,now+5000L,3200))
+        assertNull(BatteryAnalytics.validTrialSnapshot(good,now+5000L,3000))
+        assertNull(BatteryAnalytics.validTrialSnapshot(good,now-1L,3200))
+    }
+    @Test fun trialRejectsSparseChargingOrZeroSamples(){
+        val now=start+300000L
+        val data=(0..60).map{i->BatterySample(start+i*5000L,93,1,12,currentRaw=181,plugged=false)}
+        assertNull(BatteryAnalytics.trialDischarge(data.takeLast(10),3200,93,now))
+        assertNull(BatteryAnalytics.trialDischarge(data.map{it.copy(plugged=true)},3200,93,now))
+        assertNull(BatteryAnalytics.trialDischarge(data.map{it.copy(currentRaw=0)},3200,93,now))
+    }
+    @Test fun bleOnlySamplesDoNotBreakRawCurrentAverage(){
+        val now=start+300000L
+        val raw=(0..60).map{i->BatterySample(start+i*5000L,99,1,4,currentRaw=181,plugged=false)}
+        val ble=(0..59).map{i->BatterySample(start+i*5000L+2000L,99,1,4)}
+        val all=(raw+ble+BatterySample(now+1000L,99,1,4)).sortedBy{it.at}
+        val result=BatteryAnalytics.trialDischarge(all,3200,99,now+1000L)!!
+        assertEquals(181.0,result.rawAverage,1e-8)
+        assertEquals(299000L,result.coverageMs)
+    }
+    @Test fun chargeUsesHistoricalDischargeNotChargingCurrent(){
+        val samples=listOf(BatterySample(start,95,1,4,currentRaw=181,plugged=false),
+            BatterySample(start+300000L,99,1,4,currentRaw=800,plugged=true))
+        val result=BatteryAnalytics.recentDischarge(samples,3200,99,start+300000L)!!
+        assertEquals(181.0,result.average,1e-8)
+        assertEquals(3168.0/181.0,result.hours,1e-8)
+        assertNull(BatteryAnalytics.recentDischarge(samples.takeLast(1),3200,99,start+300000L))
+        assertNull(BatteryAnalytics.trialDischarge(samples,3200,99,start+300000L))
+    }
+    @Test fun zeroDoesNotReplaceRecentNonzeroDischarge(){
+        val samples=listOf(BatterySample(start,95,1,4,currentRaw=181,plugged=false),
+            BatterySample(start+5000L,95,1,4,currentRaw=0,plugged=false))
+        assertEquals(181.0,BatteryAnalytics.recentDischarge(samples,3200,95,start+5000L)!!.average,1e-8)
+        assertNull(BatteryAnalytics.recentDischarge(samples.takeLast(1),3200,95,start+5000L))
+    }
     @Test fun voltageAxisShowsReferenceAndNeverClipsOvervoltage(){
         assertEquals(2500 to 4250,BatteryAnalytics.voltageAxis(listOf(4145,4247)))
         assertEquals(2500 to 4300,BatteryAnalytics.voltageAxis(listOf(4251)))
