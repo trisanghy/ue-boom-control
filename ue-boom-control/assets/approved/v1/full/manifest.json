@@ -1,5 +1,5 @@
 {
-  "source": "Approved AI lineup, not verified official product photography",
+  "source": "User-approved edited artwork; not manufacturer photography",
   "ids": [
     "night",
     "lagoon",
@@ -21,5 +21,96 @@
     "monochrome-art",
     "geo-pacific",
     "camo"
-  ]
+  ],
+  "referenceGrade": {
+    "revision": "85f80c137a76e0c8905d42b4c67be167e795249c",
+    "solidIds": [
+      "night",
+      "lagoon",
+      "ultraviolet",
+      "heather-gray",
+      "forest",
+      "sunset",
+      "azure-blue",
+      "berry-pink",
+      "cotton-white",
+      "graphite"
+    ],
+    "fullSha256": {
+      "night": "6c06ed1a2be58fd1bab9f59a7aa515709d903f52476be980ccbb6eb43c6a8c22",
+      "lagoon": "9a860905ea269e5d4f096758c763560cd6fc7f07be2928123e56e23311e338f3",
+      "ultraviolet": "3591f75757af4dabb5ec249b988fa7c8b637b98d6e3c31969008bbea17e714c9",
+      "heather-gray": "83a1ecda43635b98481abb2dabba3dce945cad422a1a160341ec261722d5aa14",
+      "forest": "e49742b766aee5873dd8557549f64c65edbbcaed6041c0b1a11e4e8a970697bc",
+      "sunset": "44fb4ad87c89f11a23f26f6d70cbcf72a53031a433b9c2f5de90375c865057b6",
+      "azure-blue": "c5d63fc8cf37109cd6d0658853f53095b1e518c8d461df8802f908eeea3c9cb0",
+      "berry-pink": "249a6514612f77a810136c3f888ed4e0dff335e945482181726e1677cccc912d",
+      "cotton-white": "981fe4ef3a6c530945061dfbf90f546a1e8440eb165cbdd254b8dea98c6b2508",
+      "graphite": "a0c7ee38561438286ea900233b05f7296aebae7c097966ccc3c83e376170de04",
+      "unicorn": "b8d1459e14a1a85d086f0b10d2b0fb0460f274fd0bad8f4e9a6a5ea8b082116f",
+      "tropical": "1f8792fdb7b827b612930e4a2ed1b95eb00d8807d21187e3ff77dcd000d89800",
+      "avocado": "5a93d09896c03e14032a0a2e6adf09ac69eb43ff66036f4e8969d5a6ebf01656",
+      "peach": "60d8f490642f58526887e76a810ed0a4559a88aa0e58f9677c35b34b170b73c5",
+      "lagoon-waves": "225f21f09963aa673774588539359a46f7ada9b2ae9cc376a771688e31e8e769",
+      "love": "6dbe6e2364aeb28fbfb45102916a4cef77e1df8e01cd9260776472fa7ec28e4b",
+      "graffiti": "26f0447565327d7300e63be179579428fe39738414be538172edc8b71b788cb9",
+      "monochrome-art": "681c137d12560059e6aaa9b8d8edf5dd75f5fe16579947c5e5d4f72d3e981ff6",
+      "geo-pacific": "1cdba0c9b3433b41982794740c6f67907b364a774146cef2fb25844d87652f4d",
+      "camo": "b9f1deed8ff7644ded282329c3e82ce92ea8412c038605156d3148be9186a5f0"
+    },
+    "approvedSourceSha256": {
+      "azure-blue": "9948bb28847bb6f2f7de761469c9fc6ca6bff462b44d5b2796db221bd0ab90e5",
+      "berry-pink": "4d45b61b818c3f7e28e78487f300587960734baaa17c18855096af15f24eec1c",
+      "cotton-white": "6962f177cb096a09527c613879ced508616fa7176ead112e695e51032ff967a9",
+      "forest": "6a29a9384bab4a9cfa344ded815b8060876550d2023796ff0eee6dc86abd75ae",
+      "graphite": "9bbc471962f37aa314fde214a2ff24605df9472fadcf43ad81b94b320ce400e7",
+      "heather-gray": "102554bb84a9efec08510f738989e6c43b22861c18a1ba022927ed03abd39966",
+      "lagoon": "be93dff65fd9a27fcc44844ae16a0a4fdd1bf9533321ad5f4cabf70265261ec4",
+      "night": "f5d05d8a7661052422e9a54bd7f3e6fbf544ed2547a500dd829ad0631996f79b",
+      "sunset": "533cf36e454316dd5ec44d685736a046653258dd38d437820dc9a434d852a4c0",
+      "ultraviolet": "e9bb019cf21dabbae3b244fbcfe2f6749342fa699bacfef49da3eaa678c93ea2"
+    },
+    "method": "exact approved files; background removal on five opaque images and aspect-preserving resize only",
+    "previousRevision": "bdb0d43bb5a13a55db7a6c001ce9b9c00b023b2d",
+    "buttonCalibration": {
+      "reference": "azure-blue",
+      "solidUnchanged": [
+        "night",
+        "lagoon",
+        "ultraviolet",
+        "heather-gray",
+        "forest",
+        "sunset",
+        "azure-blue",
+        "berry-pink",
+        "cotton-white",
+        "graphite"
+      ],
+      "patternEdited": [
+        "unicorn",
+        "tropical",
+        "avocado",
+        "peach",
+        "lagoon-waves",
+        "love",
+        "graffiti",
+        "monochrome-art",
+        "geo-pacific",
+        "camo"
+      ],
+      "hotspots": {
+        "plus": {
+          "centerY": 0.25,
+          "width": 0.46,
+          "height": 0.22
+        },
+        "minus": {
+          "centerY": 0.49,
+          "width": 0.24,
+          "height": 0.22
+        }
+      },
+      "method": "Actual approved rubber donor, original button color sample, narrow local repair; alpha, dimensions and all pixels outside edit mask preserved"
+    }
+  }
 }
