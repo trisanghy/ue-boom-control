@@ -19,7 +19,7 @@ internal object LabLogUpload {
     }
     private fun encode(s:String)=Base64.getEncoder().encodeToString(s.toByteArray(Charsets.UTF_8))
     private fun decode(s:String)=String(Base64.getDecoder().decode(s),Charsets.UTF_8)
-    fun prepare(pending:File,rows:List<String>,probes:List<String>,header:String,manual:Boolean):Batch? {
+    fun prepare(pending:File,rows:List<String>,probes:List<String>,header:String,manual:Boolean,flushProbes:Boolean=false):Batch? {
         if(pending.isFile){
             val parts=pending.readLines()
             val legacy=parts.firstOrNull()=="BOOM_OUTBOX_1"
@@ -34,7 +34,7 @@ internal object LabLogUpload {
             if(legacy)LabBatteryLog.atomicWrite(pending,parts.take(4).mapIndexed{i,v->if(i==0)"BOOM_OUTBOX_2" else v}+id+parts.drop(4))
             return batch
         }
-        if(!manual && rows.size<BATCH)return null
+        if(!manual && rows.size<BATCH && !(flushProbes && probes.isNotEmpty()))return null
         val selected=rows.take(BATCH);val extra=probes.take(PROBES)
         if(selected.isEmpty() && extra.isEmpty())return null
         val text=buildString{

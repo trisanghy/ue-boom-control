@@ -59,3 +59,5 @@ Lab.25: actual-time progress popup for local and GitHub suite/single tests. Full
 Lab.26: correct Kotlin interpolation in progress labels so counts, percentage, current index and step names display actual values rather than literal placeholders.
 
 Lab.27: auto remote volume reduction from above 30% to an allowed target (verified steps); remote-enabled mode runs allowed volume tests without a second toggle. Add volume_battery readback and raw pair, cancellation on manual volume or recovery changes, guard live claim from false interruption, and keep actual progress. Remote reception remains opt-in, foreground only, no automatic music or power. LAB only.
+
+Lab.28: one test-mode button, configured GitHub opt-in retained, 10s foreground task polling, immediate next poll after successful result, automatic ordinary batches of 10 and probe-row flush even on partial batch; stop retains unsent data. No repeated permission dialogs after pairing, cap 30%, keep-awake and actual progress retained. Added probe flush unit test. LAB only.

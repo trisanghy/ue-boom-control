@@ -2,6 +2,16 @@ package com.trisanghy.ueboomcontrol
 import org.junit.Assert.*
 import org.junit.Test
 class LabLogUploadTest {
+    @Test fun autoFlushOnlyWhenProbeRowsExist(){
+        val dir=kotlin.io.path.createTempDirectory("boom-probes").toFile()
+        try{
+            val pending=java.io.File(dir,"pending")
+            assertNull(LabLogUpload.prepare(pending,listOf("sample"),emptyList(),"model=BOOM 3",false,true))
+            val b=LabLogUpload.prepare(pending,listOf("sample"),listOf("probe"),"model=BOOM 3",false,true)!!
+            assertEquals(listOf("sample"),b.samples);assertEquals(listOf("probe"),b.probes)
+            assertEquals(b.id,LabLogUpload.prepare(pending,emptyList(),emptyList(),"model=BOOM 3",false,true)!!.id)
+        }finally{dir.deleteRecursively()}
+    }
     @Test fun exactTenAndCrashSafeRetry(){
         val dir=kotlin.io.path.createTempDirectory("boom-upload").toFile()
         try{
