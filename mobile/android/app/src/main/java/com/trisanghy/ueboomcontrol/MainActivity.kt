@@ -523,7 +523,7 @@ class MainActivity : Activity() {
             labProgressDialog?.dismiss()
         }
         labBatch=status;labBatchAddress=address
-        if((changed || reopen) && foreground && labRemoteEnabled(address))labShowBatch()
+        if(reopen && foreground && labRemoteEnabled(address))labShowBatch()
         labUpdateBatch()
     }
     private fun labShowBatch(){
@@ -531,7 +531,7 @@ class MainActivity : Activity() {
         val address=labBatchAddress ?: return
         if(destroyed || !foreground || classic?.address!=address || labBatchDialog?.isShowing==true)return
         val body=column().apply{setPadding(dp(18),dp(10),dp(18),dp(12))}
-        body.addBlock(label("Kiểm tra pin nâng cao",18f,Color.WHITE,true),0)
+        body.addBlock(label("Kiểm thử chức năng",18f,Color.WHITE,true),0)
         body.addBlock(label("GitHub · "+batch.total+" bước",11f,accent),4)
         val summary=label("",15f,Color.WHITE,true);body.addBlock(summary,10)
         val bar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{
@@ -546,14 +546,13 @@ class MainActivity : Activity() {
         labBatchScroll=scroll;labBatchFocus=-1
         if(batch.steps.isNotEmpty())body.addView(scroll,LinearLayout.LayoutParams(-1,dp(210)).apply{topMargin=dp(5)})
         val actions=row()
-        val stop=button("Dừng"){labSetTestMode(address,false)}
-        actions.addView(stop,LinearLayout.LayoutParams(0,-2,1f))
-        actions.addView(button("Ẩn"){labBatchDialog?.dismiss()},LinearLayout.LayoutParams(0,-2,1f).apply{leftMargin=dp(8)})
+        actions.addView(button("Ẩn"){labBatchDialog?.dismiss()},LinearLayout.LayoutParams(0,-2,1f))
+        actions.addView(button("Cài đặt"){labBatchDialog?.dismiss();if(settingsDialog?.isShowing!=true)settings()},LinearLayout.LayoutParams(0,-2,1f).apply{leftMargin=dp(8)})
         body.addBlock(actions,10)
         val dialog=AlertDialog.Builder(this).setView(body).create()
         dialog.setCanceledOnTouchOutside(false)
         labBatchDialog=dialog;labBatchSummary=summary;labBatchCurrent=current
-        labBatchDetails=details;labBatchBar=bar;labBatchStop=stop
+        labBatchDetails=details;labBatchBar=bar;labBatchStop=null
         showThemedDialog(dialog,onDismiss={
             if(labBatchDialog===dialog){
                 labBatchDialog=null;labBatchSummary=null;labBatchCurrent=null
@@ -598,7 +597,7 @@ class MainActivity : Activity() {
             v.setTextColor(when{running || sending->accent;step.status=="ok"->0xffa7d8b2.toInt();step.status=="failed"->0xfff0a6a6.toInt();else->0xffc0c9cd.toInt()})
         }
         val focus=batch.steps.indexOfFirst{it.id==runningId || it.id==pendingId}.takeIf{it>=0} ?: batch.steps.indexOfFirst{it.status=="waiting"}.takeIf{it>=0} ?: batch.steps.lastIndex
-        if(focus>=0 && focus!=labBatchFocus){
+        if(focus>=0 && focus>labBatchFocus){
             labBatchFocus=focus
             val scroll=labBatchScroll;val v=labBatchRows.getOrNull(focus)
             if(scroll!=null && v!=null)scroll.post{if(labBatchScroll===scroll)scroll.smoothScrollTo(0,(v.top-dp(50)).coerceAtLeast(0))}
@@ -619,7 +618,7 @@ class MainActivity : Activity() {
         labProgressDialog?.dismiss()
         val p=LabTestProgress(title,source,address,names,SystemClock.elapsedRealtime())
         labProgress=p
-        if(foreground && !destroyed && !(source.startsWith("GitHub") && labBatchAddress==address && labBatch!=null))labShowProgress()
+        if(foreground && !destroyed && !source.startsWith("GitHub"))labShowProgress()
         return p
     }
     private fun labStopProgress(){
@@ -657,14 +656,14 @@ class MainActivity : Activity() {
         val scroll=ScrollView(this).apply{isFillViewport=false;addView(list)}
         body.addView(scroll,LinearLayout.LayoutParams(-1,dp(if(p.steps.size>1)210 else 65)).apply{topMargin=dp(5)})
         val actions=row()
-        val stop=button("Dừng"){if(p.source.startsWith("GitHub") && labRemoteEnabled(p.address))labSetTestMode(p.address,false) else labStopProgress()}
+        val stop=button("Cài đặt"){labProgressDialog?.dismiss();if(settingsDialog?.isShowing!=true)settings()}
         actions.addView(stop,LinearLayout.LayoutParams(0,-2,1f))
         actions.addView(button("Ẩn"){labProgressDialog?.dismiss()},LinearLayout.LayoutParams(0,-2,1f).apply{leftMargin=dp(8)})
         body.addBlock(actions,10)
         val dialog=AlertDialog.Builder(this).setView(body).create()
         dialog.setCanceledOnTouchOutside(false)
         labProgressDialog=dialog;labProgressSummary=summary;labProgressCurrent=current
-        labProgressBar=bar;labProgressRows=lines;labProgressStopButton=stop
+        labProgressBar=bar;labProgressRows=lines;labProgressStopButton=null
         showThemedDialog(dialog,onDismiss={
             if(labProgressDialog===dialog){
                 labProgressDialog=null;labProgressSummary=null;labProgressCurrent=null
@@ -894,7 +893,7 @@ class MainActivity : Activity() {
     private fun labRunMedia(address:String,task:LabGitExchange.Task){
         val command=task.media ?: return labRemoteResult(address,task.id,"failed","missing_media_command")
         val started=SystemClock.elapsedRealtime()
-        val p=labBeginProgress(address,"Kiểm tra từ GitHub","GitHub · "+task.id,listOf(when(command){"play"->"Phát nhạc";"pause"->"Dừng nhạc";else->"Chuyển bài"}))
+        val p=labBeginProgress(address,"Kiểm tra từ GitHub","GitHub · "+task.id,listOf(when(command){"play"->"Phát nhạc";"pause"->"Dừng nhạc";"previous"->"Bài trước";else->"Chuyển bài"}))
         p.start(0,started)
         labProgressRemoteActive=true;labProgressRemoteCancelled=false
         val epoch=recoveryEpoch
@@ -924,13 +923,13 @@ class MainActivity : Activity() {
         if(controller==null || state==null){finish("failed","media_session_ambiguous");return}
         val before=state.state
         val trackBefore=seekIdentity(controller.metadata)
-        val required=when(command){"play"->PlaybackState.ACTION_PLAY;"pause"->PlaybackState.ACTION_PAUSE;else->PlaybackState.ACTION_SKIP_TO_NEXT}
-        if(command=="next" && trackBefore==null){finish("failed","track_identity_unavailable");return}
+        val required=when(command){"play"->PlaybackState.ACTION_PLAY;"pause"->PlaybackState.ACTION_PAUSE;"previous"->PlaybackState.ACTION_SKIP_TO_PREVIOUS;else->PlaybackState.ACTION_SKIP_TO_NEXT}
+        if(command in setOf("next","previous") && trackBefore==null){finish("failed","track_identity_unavailable");return}
         if(!allowed() || state.actions and required==0L){
             finish("failed","media_action_unavailable");return
         }
         val dispatched=runCatching{
-            when(command){"play"->controller.transportControls.play();"pause"->controller.transportControls.pause();else->controller.transportControls.skipToNext()}
+            when(command){"play"->controller.transportControls.play();"pause"->controller.transportControls.pause();"previous"->controller.transportControls.skipToPrevious();else->controller.transportControls.skipToNext()}
         }.isSuccess
         if(!dispatched){finish("failed","media_dispatch_failed");return}
         val verify=object:Runnable{
@@ -938,7 +937,7 @@ class MainActivity : Activity() {
                 if(destroyed)return
                 if(!allowed()){finish("cancelled","media_verification_cancelled");return}
                 val after=runCatching{controller.playbackState?.state}.getOrNull()
-                val changed=command=="next" && runCatching{seekIdentity(controller.metadata)?.let{it!=trackBefore}==true}.getOrDefault(false)
+                val changed=command in setOf("next","previous") && runCatching{seekIdentity(controller.metadata)?.let{it!=trackBefore}==true}.getOrDefault(false)
                 val confirmed=when(command){
                     "play"->after==PlaybackState.STATE_PLAYING && audio.isMusicActive
                     "pause"->after in listOf(PlaybackState.STATE_PAUSED,PlaybackState.STATE_STOPPED) && !audio.isMusicActive
@@ -1030,7 +1029,7 @@ class MainActivity : Activity() {
                     else labRemoteResult(address,task.id,"not_started","Speaker not ready")
                     return@post
                 }
-                val name=when(task.action){"battery_pair"->"Đọc cặp dữ liệu pin";"read_volume"->"Đọc âm lượng";"volume_battery"->"Đặt âm lượng "+task.target+"/31 và đọc pin";else->"Thử âm lượng "+task.target+"/31"}
+                val name=when(task.action){"read_identity"->"Đọc model và màu";"read_firmware"->"Đọc firmware";"read_hardware"->"Đọc phần cứng";"sound_test"->"Thử âm báo";"announce_battery"->"Loa đọc pin";"battery_pair"->"Đọc cặp dữ liệu pin";"read_volume"->"Đọc âm lượng";"volume_battery"->"Đặt âm lượng "+task.target+"/31 và đọc pin";else->"Thử âm lượng "+task.target+"/31"}
                 val progress=labBeginProgress(address,"Kiểm tra từ GitHub","GitHub · "+task.id,listOf(name))
                 progress.start(0,SystemClock.elapsedRealtime())
                 labProgressRemoteActive=true;labProgressRemoteCancelled=false
@@ -1045,7 +1044,7 @@ class MainActivity : Activity() {
                 val testRevision=volumeRevision
                 val testEpoch=recoveryEpoch
                 val allowedToContinue={ labRemoteEnabled(address) && !labProgressRemoteCancelled && volumeRevision==testRevision && recoveryEpoch==testEpoch && !Thread.currentThread().isInterrupted && System.currentTimeMillis()<task.expires }
-                direct("Kiểm tra giao thức pin",passive=true,completion={result->
+                direct(name,passive=true,completion={result->
                     val cancelled=labProgressRemoteCancelled || volumeRevision!=testRevision || recoveryEpoch!=testEpoch
                     labProgressRemoteActive=false;labProgressRemoteCancelled=false
                     progress.finish(0,SystemClock.elapsedRealtime(),ok && !cancelled)
@@ -1058,7 +1057,24 @@ class MainActivity : Activity() {
                         labRemoteResult(address,task.id,if(cancelled)"cancelled" else if(ok)"ok" else "failed",details+context)
                     }
                 }){socket->
-                    if(task.action=="battery_pair"){
+                    if(task.action in setOf("read_identity","read_firmware","read_hardware","sound_test","announce_battery")){
+                        if(!allowedToContinue())throw java.io.InterruptedIOException("test_cancelled")
+                        details=when(task.action){
+                            "read_identity"->{
+                                val code=LabIdentity.readColor(socket.inputStream,socket.outputStream)
+                                val identity=LabIdentity.lookup(code)
+                                "model="+(identity?.model ?: "unknown")+"\ncolor_code="+code.toString(16)
+                            }
+                            "read_firmware"->"firmware="+LabIdentity.readFirmware(socket.inputStream,socket.outputStream)
+                            "read_hardware"->"hardware_revision="+LabDiagnostics.read(socket.inputStream,socket.outputStream,"hardwareRevision")
+                            else->{
+                                val packet=if(task.action=="sound_test")Protocol.testSound else Protocol.announceBattery
+                                Protocol.ack(socket.inputStream,socket.outputStream,packet)
+                                "speaker_ack=true\naudible_output=not_verified"
+                            }
+                        }
+                        ok=allowedToContinue();null
+                    }else if(task.action=="battery_pair"){
                         val first=if(task.reverse)LabBatteryProbe.Query.SOC else LabBatteryProbe.Query.CHARGING
                         val second=if(task.reverse)LabBatteryProbe.Query.CHARGING else LabBatteryProbe.Query.SOC
                         val start=SystemClock.elapsedRealtime()
@@ -1177,11 +1193,11 @@ class MainActivity : Activity() {
     private fun labUploadSetup(address:String,enableTest:Boolean=false){
         if(classic?.address!=address || labUploadBusy || labRemoteBusy)return
         val form=column()
-        val token=EditText(this).apply{setSingleLine(true);hint="Mã truy cập GitHub";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD;setText(prefs.getString("lab.git.token",""))}
+        val token=EditText(this).apply{setSingleLine(true);hint="Mã truy cập GitHub";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD;}
         form.addBlock(token,0)
         val dialog=AlertDialog.Builder(this).setTitle("Kết nối GitHub")
             .setMessage("Repo công khai trisanghy/ue-boom-control. Log kỹ thuật và thời điểm đọc sẽ công khai trên nhánh trao đổi riêng. Không gửi tên, serial, MAC hay bài hát. Nhập token giới hạn repo, quyền Contents đọc/ghi. Không đưa token lên Git.")
-            .setView(form).setNegativeButton("Hủy",null).setPositiveButton("Lưu và bật",null).create()
+            .setView(form).setNegativeButton("Hủy",null).setPositiveButton("Lưu mã",null).create()
         showThemedDialog(dialog)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
             val config=LabLogUpload.config(labGitChannel(address),token.text.toString().trim())
@@ -1190,7 +1206,8 @@ class MainActivity : Activity() {
                 prefs.edit().putString("lab.git.token",config.token)
                     .apply()
                 dialog.dismiss()
-                if(enableTest)labSetTestMode(address,true) else refreshBatteryDashboard()
+                if(enableTest)labSetTestMode(address,true)
+                labRefreshTestSettings()
             }
         }
     }
@@ -1215,14 +1232,32 @@ class MainActivity : Activity() {
         if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
         if(on)labRemotePoll()
     }
+    private fun labRefreshTestSettings(){
+        val old=settingsDialog ?: return
+        if(!old.isShowing)return
+        val offset=settingsScroll?.scrollY ?: 0
+        old.dismiss();settings(offset)
+    }
+    private fun labDeleteGitToken(){
+        // Token is global; disable every saved remote session before removing it.
+        val address=classic?.address
+        if(address!=null)labSetTestMode(address,false)
+        val edit=prefs.edit().remove("lab.git.token")
+        prefs.all.keys.filter{it.startsWith("lab.git.remote.") || it.startsWith("lab.upload.enabled.")}.forEach{edit.putBoolean(it,false)}
+        if(!edit.commit()){feedback("Không xóa được mã GitHub.");return}
+        labRemoteDue=0;labUploadDue=0
+        labRemoteMessage="Đã xóa mã GitHub · giữ nhật ký chưa gửi"
+        labRefreshTestSettings()
+    }
     private fun labUploadControls(tile:LinearLayout,address:String){
         val remote=labRemoteEnabled(address)
-        tile.addBlock(label("Chế độ test tự động",15f,Color.WHITE,true),0)
+        tile.addBlock(label("Chế độ test toàn bộ chức năng",15f,Color.WHITE,true),0)
         tile.addBlock(label(if(remote)"Đang bật · kiểm tra bài mới mỗi 10 giây" else "Đang tắt",12f,if(remote)accent else 0xffb6c7ca.toInt(),true),4)
         tile.addBlock(button(if(remote)"Dừng chế độ test" else "Bật chế độ test",primary=!remote){
             labSetTestMode(address,!remote)
+            labRefreshTestSettings()
         },8)
-        tile.addBlock(label("Tự nhận bài, phát/dừng/chuyển bài nhạc đang chọn, điều khiển âm lượng 0–30%, ghi pin và gửi kết quả cả khi thu nhỏ app. Có thông báo Dừng test. Chạy nền tối đa 3 giờ mỗi phiên; có thể hao pin điện thoại. Log kỹ thuật được lưu trên GitHub công khai.",11f,0xffb6c7ca.toInt()),5)
+        tile.addBlock(label("Tự nhận bài kiểm thử pin, âm lượng 0–30%, nhạc, nhận diện loa, firmware, phần cứng và âm báo. Gửi kết quả cả khi thu nhỏ app; tối đa 3 giờ mỗi phiên. Chỉ gửi log kỹ thuật công khai, không gửi thông tin cá nhân.",11f,0xffb6c7ca.toInt()),5)
         val batch=labBatch?.takeIf{labBatchAddress==address}
         if(batch!=null){
             tile.addBlock(label("Đợt kiểm thử: "+batch.done+"/"+batch.total+" · "+batch.percent+"%",12f,accent,true),4)
@@ -1233,9 +1268,20 @@ class MainActivity : Activity() {
         val at=prefs.getLong("lab.upload.last."+address,0)
         if(at>0)tile.addBlock(label("Gửi log gần nhất: "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(at)),10f,0xffb6c7ca.toInt()),4)
         tile.addBlock(label("Mã kênh: "+labGitChannel(address),10f,0xffb6c7ca.toInt()),6)
-        val setup=button(if(labUploadConfig()==null)"Kết nối GitHub" else "Đổi mã GitHub"){labUploadSetup(address)}
-        setup.isEnabled=!labUploadBusy && !labRemoteBusy
+        val setup=button(if(labUploadConfig()==null)"Nhập mã GitHub" else "Đổi mã GitHub"){labUploadSetup(address)}
+        setup.isEnabled=!remote && !labUploadBusy && !labRemoteBusy
         tile.addBlock(setup,6)
+        val remove=button("Xóa mã GitHub"){labDeleteGitToken()}
+        remove.isEnabled=!prefs.getString("lab.git.token","").isNullOrBlank()
+        tile.addBlock(remove,4)
+        val testing=labProbeRun?.address==address
+        val local=button(if(testing)"Dừng kiểm tra pin nâng cao" else "Chạy kiểm tra pin nâng cao"){
+            if(testing)labProbeStop() else labProbeStart(address)
+            labRefreshTestSettings()
+        }
+        local.isEnabled=labCachedCode(address)?.let{LabIdentity.canRename(it)}==true && !remote && (testing || !labProbeInFlight)
+        tile.addBlock(local,6)
+        if(labProgress?.address==address)tile.addBlock(button("Xem tiến trình kiểm tra"){labShowProgress()},6)
         tile.addBlock(button("Sao chép mã kênh"){
             val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("BOOM Git channel",labGitChannel(address)))
@@ -1368,7 +1414,6 @@ class MainActivity : Activity() {
     private fun labLogCard(body:LinearLayout,address:String){
         val tile=card()
         tile.addBlock(label("Nhật ký nghiên cứu pin",15f,Color.WHITE,true),0)
-        labUploadControls(tile,address)
         val supported=labCachedCode(address)?.let{LabIdentity.canRename(it)}==true
         val enabled=labLogEnabled(address)
         tile.addBlock(label(if(enabled)"Tự ghi mỗi phút khi app đang mở và loa rảnh." else "Bật chế độ test để tự ghi và gửi dữ liệu pin.",12f,0xffb6c7ca.toInt()),4)
@@ -1376,13 +1421,7 @@ class MainActivity : Activity() {
         val sample=button("Ghi ngay một mẫu"){labLogPoll(true)}
         sample.isEnabled=supported
         tile.addBlock(sample,6)
-        val testing=labProbeRun?.address==address
-        if(labProgress?.address==address && labBatchAddress!=address)tile.addBlock(button("Xem tiến trình kiểm tra"){labShowProgress()},6)
-        val test=button(if(testing)"Dừng kiểm tra nâng cao" else "Chạy kiểm tra nâng cao"){
-            if(testing)labProbeStop() else labProbeStart(address)
-        }
-        test.isEnabled=supported && (testing || !labProbeInFlight)
-        tile.addBlock(test,6)
+        tile.addBlock(button("Cài đặt kiểm thử"){if(settingsDialog?.isShowing!=true)settings()},6)
         if(labProbeStatusAddress==address && labProbeStatus.isNotBlank())tile.addBlock(label(labProbeStatus,11f,accent),4)
         tile.addBlock(label("10 phép thử đọc pin. Không đổi âm lượng, nhạc hay nguồn. Có thể thử lại khi cắm/rút sạc.",10f,0xffb6c7ca.toInt()),4)
         tile.addBlock(button("Sao chép nhật ký và kết quả kiểm tra"){labLogCopy(address)},6)
@@ -4187,6 +4226,15 @@ class MainActivity : Activity() {
         }
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
+        val tests=settingsSection(box,"Kiểm thử chức năng")
+        val testAddress=classic?.address
+        if(testAddress!=null)labUploadControls(tests,testAddress)
+        else{
+            tests.addBlock(label("Chọn loa để bắt đầu kiểm thử.",12f,0xffb6c7ca.toInt()),4)
+            val remove=button("Xóa mã GitHub"){labDeleteGitToken()}
+            remove.isEnabled=!prefs.getString("lab.git.token","").isNullOrBlank()
+            tests.addBlock(remove,4)
+        }
         val credits=settingsSection(box,"Giới thiệu")
         credits.addBlock(label("BOOM Control LAB  •  "+packageManager.getPackageInfo(packageName,0).versionName,16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
