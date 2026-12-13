@@ -215,7 +215,9 @@ class ScheduleService:Service(){
                 classic(device){socket->
                     val current=Protocol.timedVolume(socket.inputStream,socket.outputStream)
                     if(current>0 && target==0)prefs.edit().putInt("volume."+item.address,current).apply()
-                    val actual=Protocol.moveVolume(current,target,{Protocol.timedVolume(socket.inputStream,socket.outputStream)},{p->Protocol.volumeWrite(socket.inputStream,socket.outputStream,p)},{ms->Thread.sleep(ms)})
+                    val model=LabIdentity.lookup(prefs.getInt("lab.color."+item.address,-1))?.model
+                    val preferDirect=Protocol.preferDirect32(model,prefs.getString("lab.info.firmware."+item.address,null))
+                    val actual=Protocol.trackPreferredVolume(current,{target},{Protocol.timedVolume(socket.inputStream,socket.outputStream)},{p->Protocol.volumeWrite(socket.inputStream,socket.outputStream,p)},{ms->Thread.sleep(ms)},preferDirect)
                     if(actual>0)prefs.edit().putInt("volume."+item.address,actual).apply()
                 }
             }
