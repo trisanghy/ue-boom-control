@@ -1,140 +1,134 @@
 {
-  "id": "volstress-20261213-1138-r7-5",
+  "id": "volstress-20261213-1138-r7-6",
   "action": "volume_step",
-  "target31": 3,
-  "expires_epoch_ms": 1797140550287,
+  "target31": 2,
+  "expires_epoch_ms": 1797140958622,
   "tasks": [
-    {
-      "id": "volstress-20261213-1138-r7-5",
-      "action": "volume_step",
-      "target31": 3,
-      "expires_epoch_ms": 1797140550287
-    },
     {
       "id": "volstress-20261213-1138-r7-6",
       "action": "volume_step",
       "target31": 2,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r8-1",
       "action": "volume_step",
       "target31": 3,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r8-2",
       "action": "volume_step",
       "target31": 4,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r8-3",
       "action": "volume_step",
       "target31": 5,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r8-4",
       "action": "volume_step",
       "target31": 4,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r8-5",
       "action": "volume_step",
       "target31": 3,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r8-6",
       "action": "volume_step",
       "target31": 2,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r9-1",
       "action": "volume_step",
       "target31": 3,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r9-2",
       "action": "volume_step",
       "target31": 4,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r9-3",
       "action": "volume_step",
       "target31": 5,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r9-4",
       "action": "volume_step",
       "target31": 4,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r9-5",
       "action": "volume_step",
       "target31": 3,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r9-6",
       "action": "volume_step",
       "target31": 2,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r10-1",
       "action": "volume_step",
       "target31": 3,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r10-2",
       "action": "volume_step",
       "target31": 4,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r10-3",
       "action": "volume_step",
       "target31": 5,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r10-4",
       "action": "volume_step",
       "target31": 4,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r10-5",
       "action": "volume_step",
       "target31": 3,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-r10-6",
       "action": "volume_step",
       "target31": 2,
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     },
     {
       "id": "volstress-20261213-1138-end",
       "action": "read_volume",
-      "expires_epoch_ms": 1797140550287
+      "expires_epoch_ms": 1797140958622
     }
   ],
   "batch": {
     "id": "batch-1797136706000",
     "total": 63,
-    "done": 42,
-    "ok": 41,
+    "done": 43,
+    "ok": 42,
     "failed": 1,
     "started_epoch_ms": 1797136706000,
     "deadline_epoch_ms": 1797147506000,
@@ -395,8 +389,8 @@
       {
         "id": "volstress-20261213-1138-r7-5",
         "name": "Đặt âm lượng 3/31",
-        "status": "waiting",
-        "duration_ms": null
+        "status": "ok",
+        "duration_ms": 306
       },
       {
         "id": "volstress-20261213-1138-r7-6",
