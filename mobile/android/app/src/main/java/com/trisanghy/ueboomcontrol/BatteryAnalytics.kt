@@ -1,10 +1,10 @@
 package com.trisanghy.ueboomcontrol
 
-internal data class BatterySample(val at:Long,val percent:Int,val mode:Int,val volume:Int,val voltageMv:Int?=null,val currentRaw:Int?=null)
+internal data class BatterySample(val at:Long,val percent:Int,val mode:Int,val volume:Int,val voltageMv:Int?=null,val currentRaw:Int?=null,val plugged:Boolean?=null)
 internal data class BatteryCharge(val start:Long,val end:Long,val startPercent:Int,val endPercent:Int,val active:Boolean)
 internal data class BatteryEstimate(val remainingHours:Double?,val chargeHours:Double?,val charging:Boolean)
 
-internal data class BatteryForecast(val remainingHours:Double?,val chargeHours:Double?,val provisional:Boolean,val charging:Boolean=false)
+internal data class BatteryForecast(val remainingHours:Double?,val chargeHours:Double?,val provisional:Boolean,val charging:Boolean=false,val plugged:Boolean?=null)
 
 internal data class BatteryGraphAxis(val start:Long,val end:Long){
     fun fraction(time:Long):Double=((time-start).toDouble()/(end-start).coerceAtLeast(1L)).coerceIn(0.0,1.0)
@@ -19,6 +19,36 @@ internal object BatteryAnalytics{
         val future=futureHours.takeIf{it.isFinite() && it in 0.0..240.0} ?: 0.0
         return BatteryGraphAxis(start,now+(future*3600000.0).toLong())
     }
+    // The UI requests 5 s only while visible. All other foreground reads retain 60 s.
+    fun pollInterval(chartVisible:Boolean)=if(chartVisible)5000L else 60000L
+    // Recent confirmed state overrides trend inference, including when SOC is unchanged.
+    fun freshPlugState(samples:List<BatterySample>,now:Long):Boolean?=
+        samples.lastOrNull{it.plugged!=null}?.takeIf{now-it.at in 0..120000L}?.plugged
+    // Empirical Bayes: blend current evidence with previous actual charging sessions.
+    // Prefer past segments near current SOC, because the final part of charging is slower.
+    fun historyChargeHours(samples:List<BatterySample>,now:Long,percent:Int):Double?{
+        if(percent==100)return 0.0
+        val observed=charges(samples,now).filter{!it.active && it.end>=now-WEEK &&
+            it.end-it.start>=60000L && it.endPercent-it.startPercent>=2}.take(10)
+        val priorSegments=observed.filter{it.endPercent>=percent-10 && it.startPercent<=percent+10}.ifEmpty{observed}
+        val priorHours=priorSegments.sumOf{(it.end-it.start)/HOUR}
+        val priorGain=priorSegments.sumOf{it.endPercent-it.startPercent}
+        val priorRate=if(priorHours>0 && priorGain>=2)(priorGain/priorHours).takeIf{it in 2.0..100.0} else null
+        val recent=samples.filter{it.at>=now-60*60000L}
+        var first=recent.lastOrNull() ?: return null
+        val last=first
+        for(i in recent.lastIndex-1 downTo 0){
+            val a=recent[i];val b=recent[i+1]
+            if(a.plugged!=true || b.plugged!=true || !contiguous(a,b) || a.percent>b.percent)break
+            first=a
+        }
+        val h=(last.at-first.at)/HOUR
+        val gain=last.percent-first.percent
+        val rate=if(h>=1.0/60 && gain>=2 && gain/h in 2.0..100.0){
+            if(priorRate!=null)(gain+priorRate*0.25)/(h+0.25) else gain/h
+        }else priorRate
+        return rate?.let{(100-percent)/it}
+    }
     // Forecast is deliberately separate from measured history and charge detection.
     fun forecast(samples:List<BatterySample>,mode:Int,volume:Int,now:Long):BatteryForecast{
         val latest=samples.lastOrNull() ?: return BatteryForecast(null,null,false)
@@ -32,8 +62,8 @@ internal object BatteryAnalytics{
             // Sparse but plausible readings can support a provisional projection, not a recorded charge session.
             if(elapsed !in 60000L..60*60000L || graphLink(a,b)==0)continue
             val hours=elapsed/HOUR
-            if(delta>0 && delta/hours in 2.0..100.0){up+=delta;upHours+=hours}
-            if(elapsed<=MAX_GAP && delta<0 && mode>=0 && a.mode==mode && b.mode==mode &&
+            if(a.plugged!=false && b.plugged!=false && delta>0 && delta/hours in 2.0..100.0){up+=delta;upHours+=hours}
+            if(a.plugged!=true && b.plugged!=true && elapsed<=MAX_GAP && delta<0 && mode>=0 && a.mode==mode && b.mode==mode &&
                 (mode==0 || (volume>=0 && a.volume>=0 && b.volume>=0 && kotlin.math.abs(a.volume-volume)<=5 && kotlin.math.abs(b.volume-volume)<=5)) &&
                 -delta/hours in 0.5..20.0){down-=delta;downHours+=hours}
         }
@@ -52,10 +82,30 @@ internal object BatteryAnalytics{
         val elapsed=(latest.at-first.at)/HOUR
         val activeCharge=latest.percent<100 && rises>=1 && gain>=2 && elapsed>0 && gain/elapsed in 2.0..100.0
         val currentCharge=if(activeCharge)(100-latest.percent)*elapsed/gain else null
-        val charge=if(latest.percent==100)0.0 else currentCharge ?: measured.chargeHours ?: if(up>=2 && upHours>0)(100-latest.percent)*upHours/up else null
-        val remaining=if(activeCharge || measured.charging)null else measured.remainingHours ?: if(latest.percent==0)0.0 else if(down>=2 && downHours>0)latest.percent*downHours/down else null
+        val plugged=freshPlugState(samples,now)
+        val charging=plugged ?: (activeCharge || measured.charging)
+        val charge=if(latest.percent==100)0.0 else if(plugged==true)
+            historyChargeHours(samples,now,latest.percent) ?: currentCharge ?: measured.chargeHours ?: if(up>=2 && upHours>0)(100-latest.percent)*upHours/up else null
+            else currentCharge ?: measured.chargeHours ?: if(up>=2 && upHours>0)(100-latest.percent)*upHours/up else null
+        // Prior from completed discharge intervals, including less similar use only
+        // when comparable history is insufficient. Never use charge-confirmed data.
+        var priorDrop=0.0;var priorTime=0.0
+        val historical=samples.filter{it.at>=now-WEEK}
+        for((a,b) in historical.zipWithNext()){
+            if(!contiguous(a,b) || a.plugged==true || b.plugged==true || a.mode<0 || a.mode!=b.mode || b.percent>a.percent)continue
+            val t=(b.at-a.at)/HOUR
+            val d=a.percent-b.percent
+            if(d>20*t+1)continue
+            if(a.plugged==null && b.plugged==null && a.mode!=mode)continue
+            priorDrop+=d;priorTime+=t
+        }
+        val prior=if(priorTime>=0.1 && priorDrop>=2)(priorDrop/priorTime).takeIf{it in 0.2..30.0} else null
+        val remaining=if(latest.percent==0)0.0 else measured.remainingHours ?: if(down>=2 && downHours>0){
+            val rate=if(prior!=null)(down+prior*0.25)/(downHours+0.25) else down/downHours
+            latest.percent/rate
+        }else prior?.let{latest.percent/it}
         fun valid(v:Double?)=v?.takeIf{it.isFinite() && it in 0.0..240.0}
-        return BatteryForecast(valid(remaining),valid(charge),(remaining!=null && measured.remainingHours==null)||(charge!=null && (measured.chargeHours==null || rises<3)),activeCharge || measured.charging)
+        return BatteryForecast(valid(remaining),valid(charge),(remaining!=null && measured.remainingHours==null)||(charge!=null && (measured.chargeHours==null || rises<3)),charging,plugged)
     }
     const val MAX_GAP=15*60000L
     // Visualization only: 0 = gap, 1 = observed close segment, 2 = short uncertain gap.
@@ -84,7 +134,7 @@ internal object BatteryAnalytics{
         }
         for(p in samples){
             val old=previous
-            if(old==null || !contiguous(old,p)){end(false);previous=p;continue}
+            if(old==null || !contiguous(old,p) || old.plugged==false || p.plugged==false){end(false);previous=p;continue}
             val high=peak
             if(high!=null && p.percent<high.percent-1){end(false)}
             if(p.percent>old.percent){
@@ -108,7 +158,7 @@ internal object BatteryAnalytics{
         val windows=sessions.filter{it.end>=now-WEEK}
         var windowIndex=windows.lastIndex
         for((a,b) in recent.zipWithNext()){
-            if(!contiguous(a,b) || mode<0 || a.mode!=mode || b.mode!=mode || b.percent>a.percent)continue
+            if(!contiguous(a,b) || a.plugged==true || b.plugged==true || mode<0 || a.mode!=mode || b.mode!=mode || b.percent>a.percent)continue
             while(windowIndex>=0 && windows[windowIndex].end<a.at)windowIndex--
             if(windowIndex>=0 && windows[windowIndex].start<=b.at && windows[windowIndex].end>=a.at)continue
             val duration=(b.at-a.at)/HOUR
@@ -122,7 +172,7 @@ internal object BatteryAnalytics{
         // Empirical Bayes: a weak prior from the same mode; never invent a factory runtime.
         val prior=if(priorHours>0 && priorDrop>0)priorDrop/priorHours else 0.0
         val rate=if(hours>=0.5 && drop>=3) (drop+prior*0.25)/(hours+0.25) else null
-        val remaining=rate?.takeIf{it>0 && !charging}?.let{latest.percent/it}
+        val remaining=rate?.takeIf{it>0}?.let{latest.percent/it}
         val observed=sessions.filter{it.end-it.start>=10*60000L && it.endPercent-it.startPercent>=5}.take(5)
         val chargeHours=observed.sumOf{(it.end-it.start)/HOUR}
         val gain=observed.sumOf{it.endPercent-it.startPercent}
