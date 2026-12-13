@@ -1,0 +1,39 @@
+package com.trisanghy.ueboomcontrol
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class BatteryCurveTest{
+    private fun points(vararg values:Pair<Int,Int>)=values.map{(minute,percent)->BatterySample(1700000000000L+minute*60000L,percent,1,12)}
+    @Test fun irregularTimesRemainMonotoneAndPassAllReadings(){
+        val data=points(0 to 58,2 to 61,7 to 61,9 to 70,13 to 75,24 to 91,31 to 100)
+        val segments=BatteryCurve.smooth(data)
+        assertEquals(data.size-1,segments.size)
+        for((i,s) in segments.withIndex()){
+            assertEquals(data[i].percent.toDouble(),s.value(0.0),1e-9)
+            assertEquals(data[i+1].percent.toDouble(),s.value(1.0),1e-9)
+            var last=s.p0
+            for(j in 1..100){
+                val v=s.value(j/100.0)
+                assertTrue(v>=last-1e-9 && v<=s.p1+1e-9)
+                last=v
+            }
+        }
+        for((a,b) in segments.zipWithNext()){
+            val left=3*(a.p1-a.c2)/(a.end-a.start)
+            val right=3*(b.c1-b.p0)/(b.end-b.start)
+            assertEquals(left,right,1e-12)
+        }
+    }
+    @Test fun chargingDischargingAndPlateausDoNotOvershoot(){
+        val segments=BatteryCurve.smooth(points(0 to 99,1 to 100,6 to 100,8 to 80,10 to 79,30 to 82,34 to 81,35 to 0))
+        for(s in segments)for(i in 0..100){
+            val v=s.value(i/100.0)
+            assertTrue(v>=minOf(s.p0,s.p1)-1e-9 && v<=maxOf(s.p0,s.p1)+1e-9)
+        }
+    }
+    @Test fun twoReadingsFormStraightLine(){
+        val s=BatteryCurve.smooth(points(0 to 60,5 to 70)).single()
+        assertEquals(65.0,s.value(0.5),1e-9)
+    }
+}

@@ -1,0 +1,1 @@
+Android 0.4.37: port device-confirmed LAB identity, real rename (BOOM 3/MEGABOOM 3), cached first read, 10-second one-time artwork prompt, standard DIS data. Stable package, signing, update channel and artwork retained. No APK artwork import. iOS unchanged; Classic SPP rename not assumed available.

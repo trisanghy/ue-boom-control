@@ -1,0 +1,70 @@
+name: Publish verified stable macOS and Android
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/stable.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: stable-release-main
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+      ANDROID_SOURCE: e9fd6355530150398b442ef321bf0698388fe6aa
+      MAC_SOURCE: 4e6d2936f7bc52e03e39d5996b4dcbcc68db4d64
+      APK_SHA: 49e772754078e0d5023f8feeec6015c58f78689ea29360af7202b65b192f90da
+      DMG_SHA: 9edd61770d2626409f0352d60d14f436558fd9dd4ebdbe5daf7479edba2ade37
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source and prior successful CI
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$ANDROID_SOURCE" "$MAC_SOURCE"
+          git diff --exit-code "$ANDROID_SOURCE" HEAD -- mobile/android mobile/prepare-artwork.py mobile/ci/capture-android.sh ue-boom-control/assets/approved/v1/full/manifest.json
+          git diff --exit-code "$MAC_SOURCE" HEAD -- ue-boom-control/Sources ue-boom-control/Resources ue-boom-control/scripts ue-boom-control/assets/approved
+          for run in 49101162239 49101212391; do
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)" = success
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49101162239" --jq .head_sha)" = "$ANDROID_SOURCE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49101212391" --jq .head_sha)" = "$MAC_SOURCE"
+          grep -q "Source commit: $MAC_SOURCE" ue-boom-control/releases/latest/BUILD.md
+          grep -q 'Version: 0.4.49' ue-boom-control/releases/latest/BUILD.md
+          grep -q 'versionName = "0.4.55"' mobile/android/app/build.gradle.kts
+      - name: Verify immutable APK and DMG
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/stable-android" "$RUNNER_TEMP/stable-mac"
+          gh release download android-v0.4.55 --pattern 'BOOM-Control-0.4.55.apk' --pattern SHA256SUMS.txt --pattern SIGNING.txt --dir "$RUNNER_TEMP/stable-android"
+          cd "$RUNNER_TEMP/stable-android"
+          sha256sum -c SHA256SUMS.txt
+          echo "$APK_SHA  BOOM-Control-0.4.55.apk" | sha256sum -c -
+          grep -qi '99a1c5761361183489f60ad953f987de3144a00187da1f3a64df967bd4e7a53f' SIGNING.txt
+          cd "$GITHUB_WORKSPACE/ue-boom-control/releases/latest"
+          sha256sum -c SHA256SUMS.txt
+          echo "$DMG_SHA  UE-Boom-Control-arm64.dmg" | sha256sum -c -
+          cp UE-Boom-Control-arm64.dmg SHA256SUMS.txt BUILD.md "$RUNNER_TEMP/stable-mac/"
+      - name: Publish stable macOS release
+        run: |
+          set -euo pipefail
+          tag=macos-v0.4.49
+          dir="$RUNNER_TEMP/stable-mac"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/existing-mac"
+            gh release download "$tag" --pattern UE-Boom-Control-arm64.dmg --dir "$RUNNER_TEMP/existing-mac"
+            echo "$DMG_SHA  $RUNNER_TEMP/existing-mac/UE-Boom-Control-arm64.dmg" | sha256sum -c -
+            gh release edit "$tag" --draft=false --prerelease=false --latest=false
+          else
+            gh release create "$tag" "$dir/UE-Boom-Control-arm64.dmg" "$dir/SHA256SUMS.txt" "$dir/BUILD.md" --target "$GITHUB_SHA" --title "BOOM Control macOS 0.4.49 — Stable" --latest=false --notes "Stable macOS Apple Silicon release. Original verified build: $MAC_SOURCE; main promotion: $GITHUB_SHA. CI: https://github.com/$GITHUB_REPOSITORY/actions/runs/49101212391. Ad-hoc signed, not notarized; no physical Bluetooth test in CI."
+          fi
+      - name: Promote Android without replacing signed assets
+        run: |
+          set -euo pipefail
+          gh release edit android-v0.4.55 --draft=false --prerelease=false --latest --title "BOOM Control Android 0.4.55 — Stable" --notes "Stable Android release (build 83). Original signed and tested APK retained byte-for-byte. Source $ANDROID_SOURCE imported into main at $GITHUB_SHA. CI: https://github.com/$GITHUB_REPOSITORY/actions/runs/49101162239. APK 13,062,024 bytes. Physical Bluetooth compatibility remains model/firmware-dependent."
+          test "$(gh release view android-v0.4.55 --json isPrerelease,isDraft --jq '.isPrerelease or .isDraft')" = false
+          test "$(gh release view macos-v0.4.49 --json isPrerelease,isDraft --jq '.isPrerelease or .isDraft')" = false
