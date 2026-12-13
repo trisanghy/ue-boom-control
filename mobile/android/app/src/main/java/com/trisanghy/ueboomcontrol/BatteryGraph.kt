@@ -10,7 +10,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal class BatteryGraph(context:Context,private val samples:List<BatterySample>,private val from:Long,private val to:Long,private val accent:Int,private val forecast:BatteryForecast,private val volumes:List<VolumeSample> = emptyList()):View(context){
+internal class BatteryGraph(context:Context,private val samples:List<BatterySample>,private val from:Long,private val to:Long,private val accent:Int,private val forecast:BatteryForecast):View(context){
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     private fun dp(n:Float)=n*resources.displayMetrics.density
     override fun onDraw(canvas:Canvas){
@@ -19,14 +19,13 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         if(right<=left || bottom<=top)return
         paint.style=Paint.Style.FILL;paint.pathEffect=null;paint.textSize=dp(10f)
         val ordered=samples.filter{it.at in from..to && it.percent in 0..100}.sortedBy{it.at}.distinctBy{it.at}
-        val volumeHistory=volumes.filter{it.at in from..to}.sortedBy{it.at}.distinctBy{it.at}
         val latest=ordered.lastOrNull()
         val projections=if(latest!=null)listOfNotNull(
             forecast.remainingHours?.takeIf{!forecast.charging && it.isFinite() && it>0 && latest.percent>0}?.let{it to 0},
             forecast.chargeHours?.takeIf{forecast.charging && it.isFinite() && it>0 && latest.percent<100}?.let{it to 100}
         ) else emptyList()
         val futureEnd=projections.maxOfOrNull{(latest?.at ?: to)+(it.first*3600000.0).toLong()} ?: to
-        val axis=BatteryAnalytics.graphAxis(from,to,listOfNotNull(ordered.firstOrNull()?.at,volumeHistory.firstOrNull()?.at).minOrNull(),((futureEnd-to)/3600000.0).coerceAtLeast(0.0))
+        val axis=BatteryAnalytics.graphAxis(from,to,ordered.firstOrNull()?.at,((futureEnd-to)/3600000.0).coerceAtLeast(0.0))
         fun x(t:Long)=left+(right-left)*axis.fraction(t).toFloat()
         fun yValue(p:Double)=bottom-(bottom-top)*(p/100.0).toFloat()
         fun y(p:Int)=yValue(p.toDouble())
@@ -51,22 +50,10 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         }else{
             paint.textAlign=Paint.Align.CENTER;canvas.drawText(format.format(Date(axis.start+(axis.end-axis.start)/2)),(left+right)/2,height-dp(17f),paint)
         }
-        if(ordered.isEmpty() && volumeHistory.none{it.level in 0..31}){
+        if(ordered.isEmpty()){
             paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.CENTER;canvas.drawText("Chưa có mẫu pin trong khoảng này",(left+right)/2,(top+bottom)/2,paint);return
         }
         canvas.save();canvas.clipRect(left-dp(2f),top-dp(3f),right+dp(2f),bottom+dp(3f))
-        // Orange measured volume bars share the exact time and 0–100% axis.
-        // Unknown values and long gaps are not filled; no volume forecast.
-        paint.color=0xffffa04d.toInt();paint.alpha=90;paint.style=Paint.Style.FILL
-        for(i in volumeHistory.indices){
-            val sample=volumeHistory[i];val percent=VolumeHistoryPolicy.percent(sample.level) ?: continue
-            val next=volumeHistory.getOrNull(i+1)
-            val end=if(next!=null && VolumeHistoryPolicy.link(sample,next))x(next.at) else x(sample.at)+dp(2f)
-            val start=x(sample.at);val barTop=if(percent==0)bottom-dp(1.5f) else y(percent)
-            canvas.drawRect(start,barTop,minOf(maxOf(end,start+dp(1.5f)),nowX+dp(2f)),bottom,paint)
-        }
-        paint.alpha=255
-        if(ordered.isEmpty()){canvas.restore();return}
         // One C1-continuous, monotone cubic path per measured interval.
         // Do not connect missing data with a solid line or smooth forecasts.
         val history=Path()
