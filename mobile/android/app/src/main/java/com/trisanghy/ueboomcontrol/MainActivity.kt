@@ -731,13 +731,64 @@ class MainActivity : Activity() {
         val verified=deviceKey("lab.name.")?.let{prefs.getString(it,null)}
         return alias?.takeIf{it.isNotBlank()} ?: verified?.takeIf{it.isNotBlank()} ?: runCatching{classic?.name ?: bleName.ifEmpty{"BOOM 3"}}.getOrDefault("BOOM 3")
     }
+    private fun refreshRenameSettings(){
+        val old=settingsDialog
+        if(old?.isShowing==true && themedDialogs.lastOrNull()===old){
+            val offset=settingsScroll?.scrollY ?: 0
+            old.dismiss();settings(offset)
+        }
+    }
+    private fun speakerNameEditor(heading:String,initial:String,hint:String,saveTitle:String,
+        validate:(String)->String?,reset:(()->Unit)?=null,save:(String)->Unit){
+        val dialog=AlertDialog.Builder(this).create()
+        val panel=column().apply{setPadding(dp(18),dp(16),dp(18),dp(14))}
+        panel.addBlock(label(heading,19f,Color.WHITE,true),0)
+        panel.addBlock(label(hint,12f,0xffb6c7ca.toInt()),6)
+        val field=EditText(this).apply{
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine(true);imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            textSize=16f;setTextColor(Color.WHITE);setHintTextColor(accent)
+            background=bg(0x18ffffff,12);setPadding(dp(12),dp(10),dp(12),dp(10))
+            minHeight=dp(48);setText(initial);hint="Nhập tên loa"
+            isSelectAllOnFocus=true
+        }
+        panel.addBlock(field,12)
+        val error=label("",12f,0xffff9f91.toInt()).apply{visibility=View.GONE}
+        panel.addBlock(error,4)
+        val submit:()->Unit={
+            val name=field.text.toString().trim()
+            val issue=validate(name)
+            if(issue!=null){error.text=issue;error.visibility=View.VISIBLE;field.requestFocus()}
+            else{
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken,0)
+                dialog.dismiss();save(name)
+            }
+        }
+        field.setOnEditorActionListener{_,action,event->
+            if(action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
+                (event?.keyCode==KeyEvent.KEYCODE_ENTER && event.action==KeyEvent.ACTION_DOWN)){submit();true}else false
+        }
+        if(reset!=null)panel.addBlock(button("Dùng tên gốc"){dialog.dismiss();reset()},8)
+        val actions=row()
+        actions.addWeight(button("Hủy"){dialog.dismiss()})
+        actions.addWeight(button(saveTitle,true){submit()},8)
+        panel.addBlock(actions,12)
+        val scroll=ScrollView(this).apply{isFillViewport=false;addView(panel)}
+        showCompactUpdateDialog(dialog,scroll)
+        dialog.window?.let{w->
+            w.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        }
+        field.requestFocus();field.selectAll()
+        field.post{if(dialog.isShowing && field.hasFocus())getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(field,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)}
+    }
     private fun renameSpeaker(){
         val key=deviceKey("alias.") ?: run{feedback("Chọn loa trước.");return}
-        val field=EditText(this).apply{setSingleLine(true);setText(displayName());selectAll();filters=arrayOf(android.text.InputFilter.LengthFilter(40))}
-        val dialog=AlertDialog.Builder(this).setTitle("Tên hiển thị của loa").setView(field)
-            .setPositiveButton("Lưu"){_,_->prefs.edit().putString(key,field.text.toString().trim()).apply();sync()}
-            .setNeutralButton("Tên gốc"){_,_->prefs.edit().remove(key).apply();sync()}.setNegativeButton("Hủy",null).create()
-        showThemedDialog(dialog)
+        speakerNameEditor("Tên hiển thị của loa",displayName(),"Chỉ đổi trong ứng dụng.","Lưu",
+            validate={name->if(name.isBlank() || name.length>40 || name.any{it.isISOControl()})"Nhập tên hợp lệ, tối đa 40 ký tự." else null},
+            reset={prefs.edit().remove(key).apply();sync();refreshRenameSettings()}){name->
+                prefs.edit().putString(key,name).apply();sync();refreshRenameSettings()
+            }
     }
     // Use the existing serialized RFCOMM worker, deadline and permission guard.
     // Identity operations return null so they never update the volume state.
@@ -954,12 +1005,16 @@ class MainActivity : Activity() {
     }
     private fun labRename(){
         val device=classic ?: run{feedback("Chọn loa trước.");return}
-        val field=EditText(this).apply{setSingleLine(true);setText(labCachedName(device.address) ?: displayName());selectAll()}
-        showThemedDialog(AlertDialog.Builder(this).setTitle("Đổi tên loa").setMessage("Chỉ BOOM 3 / MEGABOOM 3 đã xác minh. Tên sẽ thay đổi trên các thiết bị khác.").setView(field)
-            .setNegativeButton("Hủy",null).setPositiveButton("Đổi tên"){_,_->
-                val name=field.text.toString().trim()
-                if(runCatching{LabIdentity.renamePacket(name)}.isFailure){feedback("Tên không hợp lệ hoặc quá 40 byte UTF-8.");return@setPositiveButton}
-                if(classic!=device){feedback("Loa đã thay đổi.");return@setPositiveButton}
+        val code=labCachedCode(device.address)
+        if(code!=null && !LabIdentity.canRename(code)){feedback("Model này chưa hỗ trợ đổi tên thật.");return}
+        speakerNameEditor("Đổi tên loa",labCachedName(device.address) ?: displayName(),"Tên Bluetooth sẽ thay đổi trên các thiết bị khác.","Đổi tên",
+            validate={name->
+                when{
+                    classic!=device->"Loa đã thay đổi."
+                    runCatching{LabIdentity.renamePacket(name)}.isFailure->"Nhập tên hợp lệ, tối đa 40 byte UTF-8."
+                    else->null
+                }
+            }){name->
                 labWhenReady(device){
                     val known=prefs.getInt("lab.color."+device.address,-1).takeIf{LabIdentity.canRename(it)}
                     var confirmed:String?=null
@@ -968,12 +1023,13 @@ class MainActivity : Activity() {
                             prefs.edit().putString("lab.name."+device.address,confirmed).remove("alias."+device.address).apply()
                             sync();QuickControls.refresh(this)
                             labRememberPromptTime(device.address)
+                            refreshRenameSettings()
                             feedback("Đã đổi tên loa: "+confirmed,6000L)
-                            if(micState!=0)Toast.makeText(this,"Đã đổi tên loa: "+confirmed,Toast.LENGTH_SHORT).show()
-                        }
+                            Toast.makeText(this,"Đã đổi tên loa: "+confirmed,Toast.LENGTH_SHORT).show()
+                        }else if(classic==device && !destroyed)Toast.makeText(this,"Chưa xác nhận đổi tên loa. Thử lại khi loa kết nối.",Toast.LENGTH_SHORT).show()
                     }){s->confirmed=LabIdentity.rename(s.inputStream,s.outputStream,name,known);null}
                 }
-            }.create())
+            }
     }
     private fun labSetAutoAppearance(enabled:Boolean){
         val address=classic?.address ?: return
