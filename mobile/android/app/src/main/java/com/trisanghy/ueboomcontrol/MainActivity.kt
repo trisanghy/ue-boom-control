@@ -583,7 +583,6 @@ class MainActivity : Activity() {
     private var settingsScheduleRow:TextView?=null
     private var idleSince=0L
     private var lowBatteryWarned=false
-    private var fadeInProgress=false
     private var lastTrackTint:Int?=null
     private val maintenanceWorker=Executors.newSingleThreadExecutor()
     private var updateChecking=false
@@ -911,7 +910,7 @@ class MainActivity : Activity() {
     }
     private fun rememberedVolume():Int?=deviceKey("volume.")?.let{prefs.getInt(it,-1).takeIf{v->v in 1..31}}
     private fun rememberVolume(value:Int){
-        if(value in 1..31 && !fadeInProgress)deviceKey("volume.")?.let{key->if(prefs.getInt(key,-1)!=value)prefs.edit().putInt(key,value).apply()}
+        if(value in 1..31)deviceKey("volume.")?.let{key->if(prefs.getInt(key,-1)!=value)prefs.edit().putInt(key,value).apply()}
     }
     private fun loadSchedules():MutableList<BoomSchedule>{
         val result=mutableListOf<BoomSchedule>()
@@ -1694,7 +1693,7 @@ class MainActivity : Activity() {
         if(prefs.getInt("spectrumCatalogVersion",0)<2){
             prefs.edit().putInt("spectrumEffect",SpectrumView.migrateEffect(prefs.getInt("spectrumEffect",0))).putInt("spectrumCatalogVersion",2).apply()
         }
-        prefs.edit().remove("musicMotion").remove("manualPowerHost").remove("host").remove("speakerVolumeSwipe").apply()
+        prefs.edit().remove("musicMotion").remove("manualPowerHost").remove("host").remove("speakerVolumeSwipe").remove("fadeBeforeOff").apply()
         finishId=prefs.getString("speakerFinishID","tropical") ?: "tropical"
         prefs.edit().remove("lastDashboardExpanded").apply()
         window.statusBarColor=base;window.navigationBarColor=base
@@ -2399,7 +2398,7 @@ class MainActivity : Activity() {
         return gattBusy
     }
     private fun toggleSpeakerPower(){if(powerReady())requestPower(!wantsOff())}
-    private fun requestPower(on:Boolean,allowFade:Boolean=true){
+    private fun requestPower(on:Boolean){
         recoveryEpoch++
         if(ScheduleService.running){feedback("Đang thực hiện lịch nền.");return}
         bleTrace("Power request: "+(if(on)"WAKE" else "OFF"))
@@ -2413,16 +2412,16 @@ class MainActivity : Activity() {
         if(on){wake();return}
         idleSince=0
         if(micState!=0)stopMic()
-        if(allowFade && prefs.getBoolean("fadeBeforeOff",false) && (routedToSpeaker() || freshVolumeEvidence()) && (volume ?: 0)>0){
-            val selected=classic;activePower=false;fadeInProgress=true;sync()
-            direct("Đặt âm lượng",completion={
-                fadeInProgress=false;activePower=null
-                if(!destroyed && classic==selected)requestPower(false,false)
-            }){socket->setVolume(socket,0)}
-            return
-        }
         withPermission {
             val verified=linkedBle()
+            if(verified!=null || routedToSpeaker() || freshVolumeEvidence()){
+                val address=classic?.address
+                if(address!=null && PowerOffMedia.pause(this,address,mediaSnapshot.controller)){
+                    mediaExpectedPlaying=false;mediaOptimisticUntil=SystemClock.elapsedRealtime()+1600
+                    if(::playButton.isInitialized)icon(playButton,"play",Color.WHITE,if(immersive)26 else 22)
+                    main.postDelayed({if(!destroyed && foreground)refreshMedia(true)},180)
+                }
+            }
             if(verified!=null){
                 connectBle(verified,BleTask.OFF,identityConfirmed=true)
             }else if(routedToSpeaker() || freshVolumeEvidence()){
@@ -2849,7 +2848,6 @@ class MainActivity : Activity() {
         }
         val speaker=settingsSection(box,"Điều khiển loa")
         settingToggle(speaker,"Loa đọc pin khi còn 15%","voiceLowBattery",false)
-        settingToggle(speaker,"Giảm âm lượng trước khi tắt","fadeBeforeOff",false,"Dùng các bước âm lượng có đọc lại từ loa")
         settingAction(speaker,"Tự tắt khi ngừng nhạc","Chỉ khi ứng dụng đang mở"){
             showChoices("Tự tắt khi ngừng nhạc","Cần quyền đọc nhạc và trạng thái dừng xác định.",listOf(0,5,15,30,60).map{v->Choice(if(v==0)"Không tự tắt" else "$v phút",selected=prefs.getInt("idleMinutes",0)==v){prefs.edit().putInt("idleMinutes",v).apply();idleSince=0}})
         }
