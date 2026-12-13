@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "date": "2026-12-13",
   "status": "research_inventory_not_runtime_allowlist",
   "scope": "60-entry reference index reviewed selectively; no claim of exhaustive source or hardware coverage. 166 legacy enum entries include UNKNOWN sentinel. CPP full mapping incomplete.",
@@ -44,7 +44,21 @@
     "officialMiniroll": "https://support.logi.com/hc/vi/articles/25595548767255-PartyUp-for-MINIROLL",
     "officialWonderboom": "https://support.logi.com/hc/en-150/articles/19529940506647-Is-there-an-app-I-can-download-for-my-WONDERBOOM",
     "officialBlast": "https://support.logi.com/hc/en-us/articles/360023181934-Does-BLAST-and-MEGABLAST-work-with-other-Ultimate-Ears-speakers",
-    "blastApp": "https://play.google.com/store/apps/details?id=com.logitech.newjackcity"
+    "blastApp": "https://play.google.com/store/apps/details?id=com.logitech.newjackcity",
+    "originalBoom": "https://github.com/Felix-Pi/UE_BOOM_controller",
+    "boombar": "https://github.com/synchro--/boombar",
+    "hyperboomHostStereo": "https://github.com/Zigazou/hyperboom-duo-stereo",
+    "hyperboomHostEQ": "https://github.com/Zigazou/hyperboom-equalizer",
+    "everboomStereoCandidate": "https://github.com/LakeCypress/EVERBOOM-Stereo-Windows",
+    "macPowerTool": "https://github.com/theriverman/megaboom",
+    "linuxMegaboomCandidate": "https://github.com/rayogunjimi/BOOM-for-Linux",
+    "hackBoom2": "https://github.com/Samt43/HackBOOM2",
+    "siriBoom2": "https://github.com/braydnm/SiriGoesBoom",
+    "bluemanWake": "https://github.com/edgarogh/blueman-ueboom",
+    "puckWake": "https://github.com/JarJarCoder/UEBoom-Speaker-PoC",
+    "cppUuidCollision": "https://github.com/Infineon/mtb-example-btsdk-ble-hello-client-20736/blob/master/hello_sensor.h",
+    "officialBoom4Actual": "https://support.logi.com/hc/en-001/articles/17139015562519-Getting-Started-UE-BOOM-4",
+    "officialPlayStore": "https://play.google.com/store/apps/details?id=com.logitech.ueboom"
   },
   "model_profiles": [
     {
@@ -186,7 +200,12 @@
         "uuid": "5e9bf2a8-f93f-4481-a67e-3b2f4a07891a",
         "payload_structure": "AUID + FF; static APK evidence only",
         "authentication_enum": "42; semantics/provisioning unknown",
-        "auto_enable": false
+        "auto_enable": false,
+        "notes": "Same UUID appears in unrelated Infineon sample; no automatic identity, pairing, authentication or wake based on UUID/default constant alone.",
+        "source_ids": [
+          "legacy",
+          "cppUuidCollision"
+        ]
       },
       "research_next": [
         "Identify feature/function enums and selectors from authorized official APK",
@@ -385,20 +404,29 @@
         "auto_enable": false
       },
       {
-        "id": "unknown",
+        "id": "battery_power_state_historical",
         "uuid": "2a1a",
         "access": "observed",
-        "notes": "Standard Battery Power State assigned number; actual UE payload interpretation not validated.",
+        "notes": "Observed BOOM 2 UUID; historical Battery Power State designation, absent from current checked assigned-number listing; do not infer modern standard payload or UE charging semantics.",
         "evidence": "observed UUID only",
-        "auto_enable": false
+        "auto_enable": false,
+        "source_ids": [
+          "older",
+          "boom2",
+          "sigAssigned"
+        ]
       },
       {
         "id": "cpp_wake",
         "uuid": "5e9bf2a8-f93f-4481-a67e-3b2f4a07891a",
         "access": "static write",
-        "notes": "AUID + FF; default constant exists in app; authorization and support not validated",
+        "notes": "AUID + FF; default constant exists in app; authorization and support not validated UUID also appears in unrelated Infineon Hello Sensor example. UUID presence alone does not identify a CPP device.",
         "evidence": "static only",
-        "auto_enable": false
+        "auto_enable": false,
+        "source_ids": [
+          "legacy",
+          "cppUuidCollision"
+        ]
       },
       {
         "id": "appearance",
@@ -414,7 +442,7 @@
       }
     ],
     "advertisement": {
-      "scope": "manufacturer data company 0x0003; layout verified on documented BOOM3/MEGABOOM3 only",
+      "scope": "Separate reports: BOOM 3 pyueboom README documents manufacturer data company 0x0003; MEGABOOM 3 implementation report confirms 19-byte layout and discriminator. Do not impose the MEGABOOM3 discriminator on other layouts without validation.",
       "length": "19 bytes on documented MEGABOOM3",
       "fields": {
         "colour_be16": [
@@ -432,7 +460,10 @@
           12,
           17
         ],
-        "observed_discriminator_at18": 34
+        "observed_discriminator_at18": 34,
+        "last_host_note": "pyueboom reports last host at bytes 6–11 in standby or zero when on; not independently validated for all models",
+        "battery_charging_note": "Raw byte; pyueboom labels as battery %, other source says battery/charging. Do not infer charging mask from either description. Validate range and profile-specific parser.",
+        "volume_note": "Not a confirmed independent member volume in PartyUp"
       },
       "power_mask": "0xE0",
       "audio_bit": "0x40",
@@ -440,7 +471,17 @@
       "source_ids": [
         "ble",
         "implementation"
-      ]
+      ],
+      "company_id": {
+        "value": "0x0003",
+        "assigned_name": "IBM Corp.",
+        "scope": "observed legacy manufacturer layout only",
+        "source_ids": [
+          "ble",
+          "implementation",
+          "sigAssigned"
+        ]
+      }
     },
     "power_transport_policy": {
       "source_ids": [
@@ -456,7 +497,7 @@
       "android_ios": "Do not assume access to real adapter MAC; use OS-supported identity and explicit verified pairing",
       "verification": "transport acknowledgement plus fresh speaker state; absence of advertisement alone is not proof of power off"
     },
-    "service_status": "Unverified literal from previous inventory; NOT equivalent to FE61. Retained for historical compatibility only; never use as sole service filter or runtime capability.",
+    "service_status": "Observed primary GATT service 000061fe-0000-1000-8000-00805f9b34fb in CountableSet's BOOM 2 gatttool inventory (2022-02-22). V3 speculation of a transcription error is withdrawn. Distinct from FE61 advertised UUID; neither is a universal model identifier.",
     "service_candidates": [
       {
         "uuid": "0000fe61-0000-1000-8000-00805f9b34fb",
@@ -479,10 +520,10 @@
       },
       {
         "uuid": "000061fe-0000-1000-8000-00805f9b34fb",
-        "role": "historical candidate",
-        "evidence": "not independently verified; may be byte-order transcription error",
+        "role": "primary GATT service in published BOOM 2 inventory",
+        "evidence": "community GATT discovery transcript",
         "source_ids": [
-          "own"
+          "older"
         ],
         "auto_enable": false
       }
@@ -490,7 +531,8 @@
     "discovery_notes": [
       "FE61 is assigned to Logitech; FE9F is assigned to Google and alone is not evidence of UE identity.",
       "The 128-bit ROLL primary service is separate from advertisement markers. Scan and discover live services; never rely solely on device name or advertisement UUID.",
-      "Validate power characteristic properties and selected paired device identity."
+      "Validate power characteristic properties and selected paired device identity.",
+      "Manufacturer ID 0x0003 is assigned to IBM in SIG company identifiers, not Logitech. The UE-specific 19-byte structure has been independently reported despite this value; never classify speakers from company ID alone. Other tools mention 0x0047, not validated for our profile."
     ]
   },
   "legacy_catalog": {
@@ -1672,7 +1714,9 @@
       "source_ids": [
         "legacy"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "firmware",
@@ -1684,7 +1728,9 @@
         "own",
         "legacy"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "device_id",
@@ -1696,31 +1742,37 @@
         "own",
         "legacy"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "sound_setting",
       "query": "0163",
       "response": "0164",
       "set": "0165",
-      "evidence": "capture/static",
+      "evidence": "own capture and static enum identify sound setting; state readback not validated on own unit",
       "source_ids": [
         "own",
         "catalog"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "battery_announce",
       "query": null,
       "response": null,
       "set": "016B",
-      "evidence": "capture/ack",
+      "evidence": "capture/ack; audible confirmation not established by Windows report",
       "source_ids": [
         "own",
         "windows"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "test_sound",
@@ -1731,19 +1783,23 @@
       "source_ids": [
         "own"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "name",
       "query": "016D",
       "response": "016E",
       "set": "016F",
-      "evidence": "hardware_same_value",
+      "evidence": "community MEGABOOM3 fw 1.6.45 read and same-name reapply; arbitrary changed names not hardware verified in cited Windows check",
       "source_ids": [
         "implementation",
         "windows"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "hardware_id",
@@ -1754,32 +1810,38 @@
       "source_ids": [
         "catalog"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "charging_info",
       "query": "0175",
       "response": "0176",
       "set": null,
-      "evidence": "hardware_read/static_layout",
+      "evidence": "own Android BOOM3 fw 1.4.38 voltage/current report; separate static 12-byte layout and community battery readback",
       "source_ids": [
         "ownReadme",
         "legacy",
         "windows"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "eq_preset",
       "query": "0177",
       "response": "0178",
       "set": "0179",
-      "evidence": "hardware_same_value",
+      "evidence": "community MEGABOOM3 fw 1.6.45 same-value and restore readback",
       "source_ids": [
         "implementation",
         "windows"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "serial",
@@ -1791,7 +1853,9 @@
         "own",
         "catalog"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "alarm",
@@ -1802,7 +1866,9 @@
       "source_ids": [
         "legacy"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "hardware_revision",
@@ -1814,31 +1880,37 @@
         "own",
         "catalog"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "eq_bands",
       "query": "0188",
       "response": "0189",
       "set": "018A",
-      "evidence": "hardware_same_value",
+      "evidence": "community MEGABOOM3 fw 1.6.45 stored bytes reapplied; audible effect of arbitrary curves unverified",
       "source_ids": [
         "implementation",
         "windows"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "volume32",
       "query": "018E",
       "response": "018F",
       "set": "018D",
-      "evidence": "hardware_own_BOOM3",
+      "evidence": "own physical BOOM3 direct volume; separate community MEGABOOM3 readback/same-level write",
       "source_ids": [
         "own",
         "windows"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "volume16",
@@ -1849,7 +1921,9 @@
       "source_ids": [
         "legacy"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "tws_balance",
@@ -1861,7 +1935,9 @@
         "implementation",
         "windows"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "features",
@@ -1872,19 +1948,24 @@
       "source_ids": [
         "legacy"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "ble_standby",
       "query": "01B7",
       "response": "01B8",
       "set": "01B9",
-      "evidence": "community_legacy",
+      "evidence": "community BOOM2 fw 2.4.7 persistent setting, not universal",
       "source_ids": [
         "older",
-        "catalog"
+        "catalog",
+        "standby"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "power_off",
@@ -1897,7 +1978,9 @@
         "windows",
         "own"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "relative_volume",
@@ -1909,7 +1992,9 @@
         "own",
         "older"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "colour",
@@ -1921,7 +2006,9 @@
         "implementation",
         "android"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "notification_mask",
@@ -1933,7 +2020,9 @@
         "implementation",
         "legacy"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "partyup_broadcast",
@@ -1945,7 +2034,9 @@
         "implementation",
         "windows"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "partyup_membership",
@@ -1957,7 +2048,9 @@
         "implementation",
         "windows"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "partyup_add",
@@ -1969,7 +2062,9 @@
         "implementation",
         "windows"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "partyup_remove",
@@ -1981,31 +2076,37 @@
         "implementation",
         "windows"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "partyup_sync",
       "query": null,
       "response": null,
       "set": "041B",
-      "evidence": "hardware_ack",
+      "evidence": "community pair ACK and restored standalone levels; group-level change not independently quantified",
       "source_ids": [
         "implementation",
         "windows"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "receiver_query",
       "query": "0420",
       "response": "0421",
       "set": null,
-      "evidence": "completion_not_confirmed",
+      "evidence": "ACK but completion missing on tested MEGABOOM3; do not expose individual slider",
       "source_ids": [
         "implementation",
         "android"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "receiver_set",
@@ -2016,7 +2117,9 @@
       "source_ids": [
         "implementation"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "shutdown_event",
@@ -2027,7 +2130,9 @@
       "source_ids": [
         "android"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "audio_source_address",
@@ -2040,7 +2145,9 @@
         "rollEA",
         "catalog"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     },
     {
       "id": "device_bluetooth_address",
@@ -2053,7 +2160,121 @@
         "rollEA",
         "catalog"
       ],
-      "auto_enable": false
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
+    },
+    {
+      "id": "language",
+      "query": "0160",
+      "response": "0161",
+      "set": "0162",
+      "evidence": "own capture query/response and static enum; setter ACK observed but payload unknown",
+      "source_ids": [
+        "catalog",
+        "own"
+      ],
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
+    },
+    {
+      "id": "tws_save_pair",
+      "query": "0193",
+      "response": "0194",
+      "set": "0195",
+      "evidence": "own capture query/response and static enum; setter payload unknown",
+      "source_ids": [
+        "catalog",
+        "own"
+      ],
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
+    },
+    {
+      "id": "supported_language",
+      "query": "0196",
+      "response": "0197",
+      "set": null,
+      "evidence": "own capture query/response; field encoding unknown",
+      "source_ids": [
+        "catalog",
+        "own"
+      ],
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
+    },
+    {
+      "id": "magic_button_status",
+      "query": "0444",
+      "response": "0445",
+      "set": null,
+      "evidence": "own capture query/response; static enum identifies function, field encoding unknown",
+      "source_ids": [
+        "catalog",
+        "own"
+      ],
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
+    },
+    {
+      "id": "xup_promiscuous",
+      "query": "042A",
+      "response": "042B",
+      "set": "0426",
+      "evidence": "own capture and static enum; research only; never automatically enable",
+      "source_ids": [
+        "catalog",
+        "own"
+      ],
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
+    },
+    {
+      "id": "sleep_timer",
+      "query": "01A2",
+      "response": "01A3",
+      "set": "01A4",
+      "evidence": "static enum; payload and firmware support unknown",
+      "source_ids": [
+        "catalog",
+        "own"
+      ],
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
+    },
+    {
+      "id": "playback_metadata",
+      "query": "01A0",
+      "response": "01A1",
+      "set": null,
+      "evidence": "static enum; use platform media APIs unless wire payload validated",
+      "source_ids": [
+        "catalog",
+        "own"
+      ],
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
+    },
+    {
+      "id": "gesture_enable",
+      "query": "01C4",
+      "response": "01C5",
+      "set": "01C6",
+      "evidence": "static enum; payload unknown",
+      "source_ids": [
+        "catalog",
+        "own"
+      ],
+      "auto_enable": false,
+      "runtime_status": "research_only",
+      "verification_required": "model + hardware ID + firmware + platform + operation-specific validation"
     }
   ],
   "parameters": {
@@ -2108,7 +2329,7 @@
         ]
       ],
       "byte_order": "big endian",
-      "notes": "physical units and flags require firmware-specific verification Do not apply app-level rounded SOC to raw sensor archive; distinguish raw charge from display percentage and estimated runtime.",
+      "notes": "physical units and flags require firmware-specific verification Do not apply app-level rounded SOC to raw sensor archive; distinguish raw charge from display percentage and estimated runtime. Full 12-byte parser is a static APK finding; alternate one-byte constructor is documented. Do not assume all 0176 replies are full telemetry.",
       "display_mapping": {
         "scope": "static legacy app convention; not universal",
         "rules": [
@@ -2119,10 +2340,21 @@
           "0..11 ->10"
         ],
         "reject_outside": "0..100"
+      },
+      "alternate_layout": {
+        "minimum_bytes": 1,
+        "fields": [
+          [
+            "raw_charge",
+            0,
+            0
+          ]
+        ],
+        "selection": "Only after model/protocol-specific layout identification; not a fallback for malformed/truncated 12-byte response."
       }
     },
     "balance": "signed byte -128..127, only confirmed Stereo pair",
-    "group_config": "state 0 off /1 scan /2 broadcast /3 both; audio option 00 DoubleUp /50 host left /60 right /70 center",
+    "group_config": "state 0 off /1 scan /2 broadcast /3 both; audio option 00 DoubleUp /50 host left /60 right /70 center; reverse options 90/A0/B0 are static enum observations only; do not enable without profile verification.",
     "add_receiver": "MAC6 + mode (02 right observed)",
     "remove_receiver": "MAC6",
     "group_inventory": "count then 10 bytes/record: MAC6, BE16 state, BE16 colour; status 8 means playing this broadcast",
@@ -2187,6 +2419,53 @@
         "rollCommands"
       ],
       "response_ack_note": "ROLL implementation ACKs expected responses with explicit uncertainty; newer Legacy implementation does not ACK expected responses and ACKs recognized notifications. Do not generalize."
+    },
+    "group_inventory_layout": {
+      "record_bytes": 10,
+      "count_bytes": 1,
+      "fields": {
+        "address": [
+          0,
+          5
+        ],
+        "packed_state": [
+          6,
+          7
+        ],
+        "colour": [
+          8,
+          9
+        ]
+      },
+      "packed_state": {
+        "volume_offset_present": "bit15",
+        "battery": "bits14..8",
+        "name_revision": "bits7..4",
+        "status": "bits3..0"
+      },
+      "verified_member_status": 8,
+      "source_ids": [
+        "implementation"
+      ],
+      "notes": "Require exact validated lengths, bounded count, known member correlation; nearby records need not be active members."
+    },
+    "group_completion": {
+      "add": "0418 / MAC6 + status; 0 delivered, 1 failed, 3 double press required, 4 power on required",
+      "remove": "041A / MAC6 + status; 0 delivered",
+      "policy": "Queue ACK is not membership; correlate host and pending receiver; timeout 30 s in documented flow, not a universal firmware constant; no blind regroup.",
+      "source_ids": [
+        "implementation",
+        "legacy"
+      ]
+    },
+    "notification_ack": {
+      "expected_reply": "Do not automatically ACK expected responses on documented newer Legacy flow.",
+      "unsolicited": "ACK only recognized validated notifications if required by the profile.",
+      "exception": "ROLL older community implementation ACKs expected replies with uncertain requirement.",
+      "source_ids": [
+        "implementation",
+        "rollEA"
+      ]
     }
   },
   "policy": [
@@ -2225,9 +2504,10 @@
       "family": "legacy candidate",
       "source_ids": [
         "switch",
-        "older"
+        "older",
+        "originalBoom"
       ],
-      "status": "community power support claim; exact firmware/profile unknown"
+      "status": "Original BOOM generation 1 reported tested for power and battery in Felix-Pi README, no firmware or independent transaction log; other functions unknown."
     },
     {
       "model": "BOOM 2",
@@ -2264,7 +2544,8 @@
       "firmware": "1.6.45",
       "source_ids": [
         "windows",
-        "implementation"
+        "implementation",
+        "boombar"
       ],
       "status": "community hardware readback/same-value writes; stereo pair tests, receiver proxy not confirmed"
     },
@@ -2388,7 +2669,8 @@
         "standby"
       ],
       "source_ids": [
-        "officialBoom4"
+        "officialBoom4",
+        "officialBoom4Actual"
       ],
       "protocol_verified": false
     },
@@ -2478,5 +2760,131 @@
       "Verified official product features without treating them as known wire commands"
     ],
     "cpp_status": "No complete public CPP mapping found. No APK directly decompiled; no new hardware tests."
+  },
+  "source_audit_round4": [
+    {
+      "source_id": "originalBoom",
+      "classification": "reported_test",
+      "finding": "Original BOOM power/battery author test; no firmware or raw trace."
+    },
+    {
+      "source_id": "boombar",
+      "classification": "reported_test",
+      "finding": "MEGABOOM3 only hardware-verified by author; expected newer models not proven."
+    },
+    {
+      "source_id": "hyperboomHostStereo",
+      "classification": "host_processing_only",
+      "finding": "PipeWire virtual output, not native CPP or PartyUp wire commands."
+    },
+    {
+      "source_id": "hyperboomHostEQ",
+      "classification": "host_processing_only",
+      "finding": "EasyEffects host output preset, not firmware EQ."
+    },
+    {
+      "source_id": "everboomStereoCandidate",
+      "classification": "readme_only",
+      "finding": "README title/description only; code search returned no matching excerpts; no CPP evidence."
+    },
+    {
+      "source_id": "macPowerTool",
+      "classification": "source_review",
+      "finding": "macOS BLE utility; manufacturer ID claim insufficient for identity."
+    },
+    {
+      "source_id": "linuxMegaboomCandidate",
+      "classification": "readme_only",
+      "finding": "First-gen MEGABOOM stated test, feature goals not proof of implementation."
+    },
+    {
+      "source_id": "hackBoom2",
+      "classification": "readme_only",
+      "finding": "One-line description; no command evidence retrieved."
+    },
+    {
+      "source_id": "siriBoom2",
+      "classification": "readme_only",
+      "finding": "BOOM2 research intent; no new protocol evidence from README."
+    },
+    {
+      "source_id": "bluemanWake",
+      "classification": "negative_evidence",
+      "finding": "Author reports wake only once per power cycle; not a reliable reference implementation."
+    },
+    {
+      "source_id": "puckWake",
+      "classification": "readme_only",
+      "finding": "BLE proof of concept; no new exact command evidence from README."
+    },
+    {
+      "source_id": "ea",
+      "classification": "community_implementation",
+      "finding": "MEGABOOM ExternalAccessory; not arbitrary SPP permission."
+    },
+    {
+      "source_id": "older",
+      "classification": "direct_capture",
+      "finding": "BOOM2 primary GATT service 61FE; exact read observations."
+    },
+    {
+      "source_id": "cppUuidCollision",
+      "classification": "independent_negative_evidence",
+      "finding": "Same UUID in unrelated Infineon example; not a UE identity marker."
+    },
+    {
+      "source_id": "sigAssigned",
+      "classification": "standard_registry",
+      "finding": "FE61 Logitech, FE9F Google, company 0003 IBM; registry does not establish device identity."
+    },
+    {
+      "source_id": "officialModels",
+      "classification": "official_product_scope",
+      "finding": "Eight retail models in current support list; not wire compatibility."
+    },
+    {
+      "source_id": "officialPlayStore",
+      "classification": "official_feature_scope",
+      "finding": "Product feature marketing, not per-model protocol confirmation."
+    },
+    {
+      "source": "eni23/ueboom",
+      "classification": "readme_not_retrieved",
+      "finding": "README.md returned 404; repository itself not declared absent."
+    }
+  ],
+  "source_snapshots": {
+    "catalog": "f219e3d6a002293b5025c30eb1544f6e19bd39e3",
+    "legacy": "8176083b790d8dc7449c209fbda6c52a825ea8ff",
+    "implementation": "2a0edea81ec8feeded24fccbb09a0941c13ab923",
+    "windows": "ad3b1342fdfba6d554a7e5c579c21906eb24e18a",
+    "ble": "f89d9bee33a3a4270d79e610ac8d660f83e00b30",
+    "ownReadme": "180db41c3a08412c64b43e9a91d77b0410112818"
+  },
+  "review_round_4": {
+    "date": "2026-12-13",
+    "summary": "Audit corrections, negative evidence, source scope and exact static catalog comparison. No new direct APK decompilation, CPP codec or hardware tests. 60-entry index not exhaustively audited.",
+    "changes": [
+      "61FE corrected to observed BOOM2 primary service",
+      "CPP wake UUID collision recorded",
+      "Host-side HYPERBOOM EQ/stereo excluded from firmware protocol proof",
+      "Additional 8 Legacy operation groups labelled research-only",
+      "Explicit operation-specific verification gates and source blob snapshots"
+    ],
+    "validation": {
+      "catalog_exact_entries": 166,
+      "unique_numeric_opcodes": 165,
+      "operation_groups": 41,
+      "unique_characteristic_uuids": 22,
+      "checks": [
+        "exact name/code/hex comparison against retrieved original catalogue",
+        "operation opcode references exist",
+        "unique numeric opcodes and operation IDs",
+        "unique characteristic UUIDs",
+        "all referenced source IDs resolve internally",
+        "all explicit auto_enable flags false"
+      ],
+      "scope": "JS structural/data consistency checks only; not transport or hardware tests."
+    }
   }
 }
