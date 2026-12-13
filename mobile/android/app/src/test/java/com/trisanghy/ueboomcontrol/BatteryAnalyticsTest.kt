@@ -6,6 +6,39 @@ import org.junit.Test
 class BatteryAnalyticsTest{
     private val start=1797000000000L
     private fun points(values:List<Int>,mode:Int=1,volume:Int=12,step:Int=5)=values.mapIndexed{i,p->BatterySample(start+i*step*60000L,p,mode,volume)}
+    @Test fun chartPollingIsAdaptive(){
+        assertEquals(5000L,BatteryAnalytics.pollInterval(true))
+        assertEquals(60000L,BatteryAnalytics.pollInterval(false))
+    }
+    @Test fun pluggedAtFlatSocUsesPreviousChargeAndDischarge(){
+        val charge=points(listOf(70,75,80,85,90,95,100),step=10).map{it.copy(plugged=true)}
+        val drain=listOf(100,99,98,97,96,95).mapIndexed{i,p->
+            BatterySample(start+2*3600000L+i*10*60000L,p,1,12,plugged=false)
+        }
+        val now=start+4*3600000L
+        val current=listOf(BatterySample(now-5000L,95,1,12,plugged=true),BatterySample(now,95,1,12,plugged=true))
+        val forecast=BatteryAnalytics.forecast(charge+drain+current,1,12,now)
+        assertTrue(forecast.charging)
+        assertEquals(true,forecast.plugged)
+        assertNotNull(forecast.chargeHours)
+        assertNotNull(forecast.remainingHours)
+        assertEquals(1.0/6.0,forecast.chargeHours!!,1e-8)
+    }
+    @Test fun unpluggedFlagOverridesPreviousChargeTrend(){
+        val samples=points(listOf(90,92,94)).map{it.copy(plugged=true)}
+        val now=samples.last().at+5000L
+        val forecast=BatteryAnalytics.forecast(samples+BatterySample(now,94,1,12,plugged=false),1,12,now)
+        assertFalse(forecast.charging)
+        assertEquals(false,forecast.plugged)
+        assertNull(BatteryAnalytics.freshPlugState(samples,now+120000L))
+    }
+    @Test fun noFabricatedForecastOnFirstPluggedSample(){
+        val sample=BatterySample(start,80,1,12,plugged=true)
+        val forecast=BatteryAnalytics.forecast(listOf(sample),1,12,start)
+        assertTrue(forecast.charging)
+        assertNull(forecast.chargeHours)
+        assertNull(forecast.remainingHours)
+    }
     @Test fun estimatesOnlyObservedComparableUse(){
         val samples=points(listOf(80,80,79,79,78,78,77,77,76))
         val now=samples.last().at
