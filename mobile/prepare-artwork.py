@@ -1,5 +1,5 @@
 """Build mobile catalogs from the verified artwork before patterned button retouch."""
-import io, json, pathlib, re, subprocess, sys, hashlib
+import io, json, pathlib, re, subprocess, sys, hashlib, shutil
 from PIL import Image, ImageFilter, ImageOps, ImageEnhance
 root = pathlib.Path(__file__).resolve().parent.parent
 source = (root / "ue-boom-control/Sources/Main.swift").read_text()
@@ -28,7 +28,7 @@ assert hashlib.sha1("".join(i+" "+grade["fullSha256"][i]+"\n" for i in ids).enco
 ios = root/"mobile/ios/Sources/Assets.xcassets"
 android = root/"mobile/android/app/src/main/assets/speakers"
 android.mkdir(parents=True,exist_ok=True)
-(android / "original").mkdir(exist_ok=True)
+shutil.rmtree(android / "original", ignore_errors=True)  # Never bundle originals in Android APK.
 for item in catalog:
     ident = item["id"]
     data = subprocess.check_output(["git","show","FETCH_HEAD:ue-boom-control/assets/approved/v1/full/"+ident+".png"],cwd=root)
@@ -38,14 +38,15 @@ for item in catalog:
         item["originalSha256"] = hashlib.sha256(data).hexdigest()
         assert item["originalSha256"] == grade["fullSha256"][ident]
         item["originalBytes"] = len(data)
-        # Keep the exact original PNG in the app, independent of GitHub/network.
-        (android / "original" / (ident+".png")).write_bytes(data)
+        # iOS retains its current bundled artwork; Android downloads only selected original.
         rawset = ios / ("original-speaker-"+ident+".dataset")
         rawset.mkdir(parents=True, exist_ok=True)
         (rawset / "original.png").write_bytes(data)
         (rawset / "Contents.json").write_text(json.dumps({"data":[{"filename":"original.png","idiom":"universal"}],"info":{"author":"xcode","version":1}}))
+        ios_image = original.convert("RGBA")
+        ios_image.thumbnail((1080,1080), Image.Resampling.LANCZOS)
         image = original.convert("RGBA")
-        image.thumbnail((1080,1080), Image.Resampling.LANCZOS)
+        image.thumbnail((768,768), Image.Resampling.LANCZOS)
         assert image.getchannel("A").getextrema()[0] < 255
         image.save(android/(ident+".png"), optimize=True)
         # macOS pre-migration themedBackground: aspect-fill artwork, 114%
@@ -70,7 +71,10 @@ for item in catalog:
         key = "speaker-"+ident+suffix
         dest = ios/(key+".imageset")
         dest.mkdir(parents=True, exist_ok=True)
-        (dest/"image.png").write_bytes((android/(ident+suffix+".png")).read_bytes())
+        if suffix == "":
+            ios_image.save(dest/"image.png", optimize=True)
+        else:
+            (dest/"image.png").write_bytes((android/(ident+suffix+".png")).read_bytes())
         (dest/"Contents.json").write_text(json.dumps({"images":[{"filename":"image.png","idiom":"universal"}],"info":{"author":"xcode","version":1}}))
 (android/"catalog.json").write_text(json.dumps(catalog,ensure_ascii=False))
 (android/"artwork-revision.txt").write_text(revision)
@@ -79,4 +83,4 @@ for item in catalog:
     swift += '        .init(id: '+json.dumps(item["id"])+', name: '+json.dumps(item["name"])+', fabric: 0x'+item["fabric"]+', cap: 0x'+item["cap"]+'),\n'
 swift += '    ]\n    static func resolve(_ id: String) -> Self { all.first { $0.id == id } ?? all[0] }\n}\n'
 (root/"mobile/ios/Sources/SpeakerCatalog.swift").write_text(swift)
-print("Verified and bundled",len(catalog),"original PNGs and matching previews, revision",revision)
+print("Verified",len(catalog),"original PNGs; Android lightweight previews only, iOS originals bundled, revision",revision)
