@@ -6,7 +6,7 @@
 
 ## Tải và sử dụng
 
-- Android 8+: [APK đã phát hành 0.4.52](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.52); bản sửa 0.4.55 đang qua CI. Cài đè nếu chữ ký khớp. Cài đặt → Kiểm tra và tải bản cập nhật sẽ kiểm tra SHA-256 và chữ ký.
+- Android 8+: [APK đã phát hành 0.4.52](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.55); đã qua CI, APK 12,46 MiB. Cài đè nếu chữ ký khớp. Cài đặt → Kiểm tra và tải bản cập nhật sẽ kiểm tra SHA-256 và chữ ký.
 - iOS 16+: [IPA ARM64 0.3.12 chưa ký](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.12). Cần ký/provisioning trước khi cài. App hỗ trợ tải/chia sẻ IPA, không tự cài đè.
 - Ghép đôi trong Bluetooth hệ thống, phát nhạc, chọn loa trong app, xác minh BLE. Không gửi lệnh nguồn tới thiết bị chưa nhận diện. Host MAC không phải MAC loa.
 
@@ -59,9 +59,9 @@ CI đóng gói ứng dụng ARM64 thành IPA chưa ký và kiểm tra SHA-256.
 
 [CI mobile](https://github.com/trisanghy/ue-boom-control/actions/workflows/mobile.yml) chạy test, build, ký APK, kiểm tra checksum, tạo ảnh qua adb screencap / xcrun simctl. Không dùng mockup AI.
 
-- [Ảnh Android 0.4.52 (emulator)](https://github.com/trisanghy/ue-boom-control/actions/runs/49081150994/artifacts/16662387566)
-- [Ảnh iOS 0.3.12 (simulator)](https://github.com/trisanghy/ue-boom-control/actions/runs/49081150994/artifacts/16662004137)
-- CI mới công bố ảnh PNG có tiền tố android-/ios- và BUILD.txt trên trang release đúng phiên bản sau khi chụp thành công.
+- [Ảnh Android 0.4.55 (emulator)](https://github.com/trisanghy/ue-boom-control/actions/runs/49101162239/artifacts/16671241157)
+- [Ảnh iOS 0.3.12 (simulator)](https://github.com/trisanghy/ue-boom-control/actions/runs/49101162239/artifacts/16671267295)
+- CI đã công bố ảnh PNG có tiền tố android-/ios- và BUILD.txt trên trang release đúng phiên bản sau khi chụp thành công.
 - CI không có loa thật. Khi thử phần cứng: kiểm tra ghép đôi/đầu ra, BLE đúng loa, đọc pin, +/− và slider, giữ nút, mute/unmute, nguồn, đổi tên và đọc lại, sạc/rút sạc, lịch, mất kết nối và quyền bị từ chối. Không suy ra trạng thái nguồn chỉ từ ACK.
 
 [Giao thức VI](https://github.com/trisanghy/ue-boom-control/blob/main/ue-boom-control/docs/PROTOCOL.vi.md) · [Báo lỗi](https://github.com/trisanghy/ue-boom-control/issues)
