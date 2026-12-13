@@ -41,6 +41,7 @@ internal object LabDiagnostics {
             "hardwareIdRaw"->0x0170 to 0x0171
             "hardwareRevision"->0x0185 to 0x0186
             "chargingRaw"->0x0175 to 0x0176
+            "socRaw"->0x0183 to 0x0184
             else->error("Trường chẩn đoán không hỗ trợ")
         }
         val data=LabIdentity.request(input,out,pair.first,pair.second)
