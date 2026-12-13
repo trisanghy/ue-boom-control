@@ -457,9 +457,31 @@ class MainActivity : Activity() {
         return if(state==PlaybackState.STATE_PLAYING || audio.isMusicActive)1
             else if(mediaSnapshot.granted && state in listOf(PlaybackState.STATE_PAUSED,PlaybackState.STATE_STOPPED))0 else -1
     }
-    private fun recordBatterySample(percent:Int){
+    private fun readPairedBattery(device:BluetoothDevice):Boolean{
+        if(!foreground || destroyed || classic!=device || !preferDirectVolume(device.address) ||
+            (!routedToSpeaker() && !freshVolumeEvidence()) || connectionBusy() || !powerReady() ||
+            labQueuedAction!=null || micState!=0 || desiredVolume.get()>=0 || pendingRelative!=0 ||
+            queuedMute || draggingVolume || mediaDragging)return false
+        val epoch=recoveryEpoch
+        var reading:SpeakerBatteryTelemetry.Reading?=null
+        lastBatteryAttempt=SystemClock.elapsedRealtime()
+        direct("Ghi dữ liệu pin",passive=true,completion={
+            if(!destroyed && classic==device && epoch==recoveryEpoch && foreground){
+                val sample=reading
+                if(sample!=null){
+                    batteryValue=sample.percent;pinUpdated=SystemClock.elapsedRealtime();batteryRetryAfter=0L
+                    recordBatterySample(sample.percent,sample.voltageMv,sample.plugged)
+                    refreshScheduleService()
+                }else if(!connectionBusy() && labQueuedAction==null && desiredVolume.get()<0 && !powerRequestedOff){
+                    connectBle(batteryLinkedBle() ?: device,BleTask.BATTERY,identityConfirmed=true)
+                }
+            }
+        }){socket->reading=SpeakerBatteryTelemetry.read(socket.inputStream,socket.outputStream);null}
+        return true
+    }
+    private fun recordBatterySample(percent:Int,voltageMv:Int?=null,plugged:Boolean?=null){
         val address=classic?.address ?: return
-        val sample=BatterySample(System.currentTimeMillis(),percent,batteryMode(),if(volumeVerified)volume ?: -1 else -1)
+        val sample=BatterySample(System.currentTimeMillis(),percent,batteryMode(),if(volumeVerified)volume ?: -1 else -1,voltageMv=voltageMv,plugged=plugged)
         prefs.edit().putLong("lastObservedBatteryAt."+address,sample.at).putLong("widgetBatteryAt."+address,sample.at).putInt("widgetBatteryValue."+address,percent).apply()
         QuickControls.refreshIfChanged(this)
         batteryWorker.execute{
@@ -477,6 +499,7 @@ class MainActivity : Activity() {
         showThemedDialog(dialog){batteryViewToken++;batteryBody=null;batteryDialog=null}
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{readBattery()}
         refreshBatteryDashboard()
+        autoBattery()
     }
     private fun batteryDuration(hours:Double?):String{
         if(hours==null || !hours.isFinite() || hours<0 || hours>240)return "Chưa đủ dữ liệu"
@@ -504,6 +527,8 @@ class MainActivity : Activity() {
                 val hero=card()
                 hero.addBlock(label(name,13f,accent,true),0)
                 hero.addBlock(label(percent?.let{"$it%"} ?: "—",38f,Color.WHITE,true),2)
+                if(forecast.plugged==true)hero.addBlock(label(if(percent==100)"Đã đầy · đang cắm sạc" else "⚡ Đang sạc",14f,0xffa7d8b2.toInt(),true),4)
+                else if(forecast.plugged==false)hero.addBlock(label("Đang dùng pin",12f,accent),4)
                 val updated=latest?.let{java.text.SimpleDateFormat("HH:mm · dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date(it.at))}
                 hero.addBlock(label(if(updated==null)"Chưa có dữ liệu BLE" else "Lần đọc gần nhất: $updated",11f,0xffb6c7ca.toInt()),4)
                 if(latest!=null && now-latest.at>BatteryAnalytics.MAX_GAP)hero.addBlock(label("Dữ liệu đã cũ, nhấn Đọc pin để cập nhật.",11f,accent),4)
@@ -523,8 +548,14 @@ class MainActivity : Activity() {
                 body.addBlock(ranges,6)
                 val from=now-range*3600000L
                 val graph=BatteryGraph(this,data.filter{it.at>=from},from,now,accent,forecast)
-                graph.contentDescription="Biểu đồ phần trăm pin theo thời gian"
-                body.addView(graph,LinearLayout.LayoutParams(-1,dp(188)).apply{topMargin=dp(8)})
+                graph.contentDescription="Biểu đồ phần trăm pin và điện áp loa báo theo thời gian"
+                body.addView(graph,LinearLayout.LayoutParams(-1,dp(210)).apply{topMargin=dp(8)})
+                val voltage=data.lastOrNull{it.voltageMv!=null}
+                if(voltage!=null){
+                    body.addBlock(label(String.format(java.util.Locale.US,"Điện áp pin: %.3f V · loa báo",voltage.voltageMv!!/1000.0)+if(now-voltage.at>120000L)" · số đo cũ" else "",15f,0xffffa04d.toInt(),true),6)
+                    body.addBlock(label("Cam: điện áp loa báo · đường tham chiếu 4,20 V. Chưa hiệu chuẩn bằng đồng hồ đo.",10f,0xffb6c7ca.toInt()),4)
+                    if(voltage.voltageMv!!>4250)body.addBlock(label("Loa báo vượt 4,25 V · nếu đang sạc, rút sạc và kiểm tra.",12f,0xffffa04d.toInt(),true),4)
+                }
                 body.addBlock(label("Nét liền: đường cong qua các mẫu pin thực tế. Nét đứt: khoảng thiếu mẫu hoặc dự báo. Cùng trục thời gian. "+if(forecast.provisional)"Ước tính sơ bộ từ ít mẫu." else "Không suy ra khi chưa có xu hướng đủ tin cậy.",10f,0xffb6c7ca.toInt()),4)
                 body.addBlock(label("5 lần sạc gần nhất",15f,Color.WHITE,true),14)
                 if(sessions.isEmpty())body.addBlock(label("Chưa quan sát được phiên sạc đủ dữ liệu.",12f,0xffb6c7ca.toInt()),6)
@@ -536,7 +567,7 @@ class MainActivity : Activity() {
                     tile.addBlock(label(if(session.endPercent==100)"Đã quan sát pin đạt 100%" else if(session.active)"Đang tăng pin" else "Phiên sạc quan sát được (có thể chưa đầy)",10f,0xffb6c7ca.toInt()),4)
                     body.addBlock(tile,6)
                 }
-                body.addBlock(label("Ước tính học từ lịch sử của riêng loa. BLE chỉ báo phần trăm; phiên sạc được suy luận từ mức pin tăng. Không phải số đo dòng sạc hay sức khỏe pin.",11f,0xffb6c7ca.toInt()),12)
+                body.addBlock(label("Ước tính từ lịch sử riêng của loa. Điện áp và trạng thái sạc trực tiếp chỉ có trên model/firmware đã xác minh; BLE chỉ báo phần trăm.",11f,0xffb6c7ca.toInt()),12)
             }
         }
     }
@@ -2086,7 +2117,7 @@ class MainActivity : Activity() {
                     var deadline:java.util.concurrent.ScheduledFuture<*>?=null
                     initialVolumeConfirmed=false
                     try{
-                        val identityOperation=action=="Đọc model và màu loa" || action=="Đổi tên thật" || action=="Đọc thông tin bổ sung"
+                        val identityOperation=action=="Đọc model và màu loa" || action=="Đổi tên thật" || action=="Đọc thông tin bổ sung" || action=="Ghi dữ liệu pin"
                         val compat=identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat))
                         if(attempt>0 || (passive && startCompat!=preferred)){
                             if(epoch!=recoveryEpoch || Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException("Đã hủy kết nối")
@@ -2098,7 +2129,7 @@ class MainActivity : Activity() {
                         // Only use the compatibility transport on the explicitly selected bonded speaker.
                         val active=if(compat && device.bondState==BluetoothDevice.BOND_BONDED)device.createInsecureRfcommSocketToServiceRecord(spp) else device.createRfcommSocketToServiceRecord(spp)
                         local=active;socket=active
-                        deadline=timer.schedule({runCatching{active.close()}},if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else 12,TimeUnit.SECONDS)
+                        deadline=timer.schedule({runCatching{active.close()}},if(action=="Ghi dữ liệu pin")8 else if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else 12,TimeUnit.SECONDS)
                         adapter.cancelDiscovery();active.connect()
                         if(volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
@@ -2200,6 +2231,7 @@ class MainActivity : Activity() {
     private fun speakerCommand(name:String,packet:ByteArray,follow:ByteArray?=null,setting:Boolean?=null) {
         direct(name) { s -> Protocol.ack(s.inputStream,s.outputStream,packet);if(follow!=null){Thread.sleep(2000);Protocol.ack(s.inputStream,s.outputStream,follow)};if(setting!=null)main.post{soundRequest=setting};null }
     }
+    private fun preferDirectVolume(address:String):Boolean=Protocol.preferDirect32(labCachedCode(address)?.let{LabIdentity.lookup(it)?.model},labCachedInfo(address,"firmware"))
     private fun startLiveVolume(){
         if(ScheduleService.running || destroyed || !foreground || classic==null || desiredVolume.get()<0 || queuedPower!=null || powerRequestedOff || activePower!=null)return
         if(applyRoutedTarget(desiredVolume.get()))return
@@ -2217,7 +2249,7 @@ class MainActivity : Activity() {
         }) { s ->
             var current=readVolume(s)
             do {
-                current=Protocol.trackVolume(current,{desiredVolume.get()},{readVolume(s)},{p->Protocol.volumeWrite(s.inputStream,s.outputStream,p)},{ms->Thread.sleep(ms)},{v->main.post{if(!destroyed){volume=v;volumeVerified=true;lastVolumeEvidenceAt=SystemClock.elapsedRealtime();if(v>0 && desiredVolume.get()!=0)lastNonzero=v}}})
+                current=Protocol.trackPreferredVolume(current,{desiredVolume.get()},{readVolume(s)},{p->Protocol.volumeWrite(s.inputStream,s.outputStream,p)},{ms->Thread.sleep(ms)},preferDirectVolume(s.remoteDevice.address),{v->main.post{if(!destroyed){volume=v;volumeVerified=true;lastVolumeEvidenceAt=SystemClock.elapsedRealtime();if(v>0 && desiredVolume.get()!=0)lastNonzero=v}}})
                 Thread.sleep(180)
             }while(desiredVolume.get()>=0 && desiredVolume.get()!=current)
             current
@@ -2229,7 +2261,7 @@ class MainActivity : Activity() {
         return value
     }
     private fun setVolume(s:BluetoothSocket,target:Int,initial:Int=readVolume(s)):Int =
-        Protocol.moveVolume(initial,target,{readVolume(s)},{packet->Protocol.volumeWrite(s.inputStream,s.outputStream,packet)},{ms->Thread.sleep(ms)})
+        Protocol.trackPreferredVolume(initial,{target},{readVolume(s)},{packet->Protocol.volumeWrite(s.inputStream,s.outputStream,packet)},{ms->Thread.sleep(ms)},preferDirectVolume(s.remoteDevice.address))
     // Port of macOS SpeakerHotspotLayout: coordinates are in the actual
     // transparent artwork, including its aspect-fit letterbox.
     private fun layoutHotspots(art:FrameLayout){
@@ -2386,10 +2418,13 @@ class MainActivity : Activity() {
         if(labQueuedAction!=null)return false
         if(ScheduleService.running || activePower!=null || waitingForWake() || !foreground || !prefs.getBoolean("autoBattery",true) || classic==null || powerRequestedOff || busy || gattBusy || queuedPower!=null || scanCallback!=null || scanDialog!=null || desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute)return false
         val now=SystemClock.elapsedRealtime()
-        if(now<batteryRetryAfter || (lastBatteryAttempt!=0L && now-lastBatteryAttempt<(if(batteryValue==null)15000L else 60000L)) || (pinUpdated!=0L && now-pinUpdated<60000))return false
+        val interval=BatteryAnalytics.pollInterval(batteryDialog?.isShowing==true)
+        if(now<batteryRetryAfter || (lastBatteryAttempt!=0L && now-lastBatteryAttempt<(if(batteryValue==null)minOf(15000L,interval) else interval)) || (batteryDialog?.isShowing!=true && pinUpdated!=0L && now-pinUpdated<interval))return false
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return false
         if(adapter?.isEnabled!=true || (!volumeVerified && !routedToSpeaker() && batteryLinkedBle()==null))return false
-        val d=batteryLinkedBle() ?: classic ?: return false
+        val selected=classic ?: return false
+        if(readPairedBattery(selected))return true
+        val d=batteryLinkedBle() ?: selected
         lastBatteryAttempt=now;connectBle(d,BleTask.BATTERY,identityConfirmed=true)
         return gattBusy
     }
@@ -2706,6 +2741,7 @@ class MainActivity : Activity() {
     private fun readBattery()=withPermission {
         if(ScheduleService.running || busy || gattBusy){feedback("Đang xử lý Bluetooth, thử lại sau.");return@withPermission}
         feedback("Đang đọc pin loa…")
+        if(classic?.let{readPairedBattery(it)}==true)return@withPermission
         val d=batteryLinkedBle()
         if(d!=null)connectBle(d,BleTask.BATTERY,identityConfirmed=true)else scan(forBattery=true)
     }
