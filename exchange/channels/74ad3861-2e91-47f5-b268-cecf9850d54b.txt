@@ -1,0 +1,2 @@
+BOOM_LAB_CHANNEL_V1
+channel=74ad3861-2e91-47f5-b268-cecf9850d54b
