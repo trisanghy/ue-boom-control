@@ -15,11 +15,14 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
     private fun dp(n:Float)=n*resources.displayMetrics.density
     override fun onDraw(canvas:Canvas){
         super.onDraw(canvas)
-        val left=dp(35f);val right=width-dp(12f);val top=dp(12f);val bottom=height-dp(35f)
+        val left=dp(35f);val right=width-dp(42f);val top=dp(12f);val bottom=height-dp(35f)
         if(right<=left || bottom<=top)return
         paint.style=Paint.Style.FILL;paint.pathEffect=null;paint.textSize=dp(10f)
         val ordered=samples.filter{it.at in from..to && it.percent in 0..100}.sortedBy{it.at}.distinctBy{it.at}
         val latest=ordered.lastOrNull()
+        val voltage=ordered.filter{it.voltageMv?.let{v->v in 2500..5000}==true}
+        val (vMin,vMax)=BatteryAnalytics.voltageAxis(voltage.mapNotNull{it.voltageMv})
+        val orange=0xffffa04d.toInt()
         val projections=if(latest!=null)listOfNotNull(
             forecast.remainingHours?.takeIf{!forecast.charging && it.isFinite() && it>0 && latest.percent>0}?.let{it to 0},
             forecast.chargeHours?.takeIf{forecast.charging && it.isFinite() && it>0 && latest.percent<100}?.let{it to 100}
@@ -29,6 +32,7 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         fun x(t:Long)=left+(right-left)*axis.fraction(t).toFloat()
         fun yValue(p:Double)=bottom-(bottom-top)*(p/100.0).toFloat()
         fun y(p:Int)=yValue(p.toDouble())
+        fun yVolt(mv:Int)=yValue((mv-vMin)*100.0/(vMax-vMin))
         val nowX=x(to)
         if(projections.isNotEmpty()){
             paint.color=0x0cffffff;canvas.drawRect(nowX,top,right,bottom,paint)
@@ -38,6 +42,17 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             paint.color=0x25ffffff;paint.strokeWidth=dp(1f);canvas.drawLine(left,yy,right,yy,paint)
             paint.color=0xffb6c7ca.toInt();paint.textAlign=Paint.Align.RIGHT;canvas.drawText("$p%",left-dp(4f),yy+dp(3f),paint)
         }
+        paint.color=orange;paint.textAlign=Paint.Align.LEFT
+        val ticks=(listOf(vMin,3000,3500,4000,vMax).filter{it in vMin..vMax}.distinct()).sorted()
+        for(mv in ticks){
+            if(mv!=vMax && vMax-mv<180)continue
+            canvas.drawText(String.format(Locale.US,"%.2f",mv/1000.0),right+dp(4f),yVolt(mv)+dp(3f),paint)
+        }
+        // 4.20 V reference only; preserve measured values even above 4.25 V.
+        paint.color=0x80ffa04d.toInt();paint.strokeWidth=dp(1f)
+        paint.pathEffect=DashPathEffect(floatArrayOf(dp(4f),dp(3f)),0f)
+        canvas.drawLine(left,yVolt(4200),right,yVolt(4200),paint)
+        paint.pathEffect=null
         val format=SimpleDateFormat(if(axis.end-axis.start>48*3600000L)"dd/MM" else "HH:mm",Locale.getDefault())
         paint.color=0xffb6c7ca.toInt()
         paint.textAlign=Paint.Align.LEFT;canvas.drawText(format.format(Date(axis.start)),left,height-dp(17f),paint)
@@ -96,6 +111,21 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
                 // Constant estimated rate means a straight line on the same real-time axis.
                 canvas.drawLine(x(latest.at),y(latest.percent),x(latest.at+(hours*3600000.0).toLong()),y(target),paint)
             }
+        }
+        // Only connect actual voltage samples with a short interval; never forecast voltage.
+        paint.color=orange;paint.alpha=255;paint.strokeWidth=dp(1.8f);paint.pathEffect=null
+        for((a,b) in voltage.zipWithNext()){
+            if(b.at-a.at in 1..BatteryAnalytics.MAX_GAP){
+                paint.style=Paint.Style.STROKE
+                canvas.drawLine(x(a.at),yVolt(a.voltageMv!!),x(b.at),yVolt(b.voltageMv!!),paint)
+            }
+        }
+        paint.style=Paint.Style.FILL
+        for(i in voltage.indices){
+            val s=voltage[i]
+            if((i==0 || s.at-voltage[i-1].at>BatteryAnalytics.MAX_GAP) &&
+                (i==voltage.lastIndex || voltage[i+1].at-s.at>BatteryAnalytics.MAX_GAP))
+                canvas.drawCircle(x(s.at),yVolt(s.voltageMv!!),dp(2f),paint)
         }
         canvas.restore();paint.pathEffect=null;paint.alpha=255;paint.style=Paint.Style.FILL
     }
