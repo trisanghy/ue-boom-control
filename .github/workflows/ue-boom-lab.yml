@@ -81,29 +81,22 @@ jobs:
           test -x "$MANAGER"
           export ANDROID_HOME="$SDK"
           "$MANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
-          # Prefer the existing Gradle cache; fall back to network only when
-          # dependencies are unavailable offline. Never ignore test/compiler errors.
+          # Resolve Android Gradle dependencies online. Offline plugin resolution
+          # can fail without an "offline mode" message and skip the online fallback.
           log="$RUNNER_TEMP/boom-lab-gradle.log"
-          if gradle --offline --no-daemon :app:testDebugUnitTest :app:assembleDebug > "$log" 2>&1; then
-            cat "$log"
-          else
-            cat "$log"
-            if ! grep -Eqi 'offline mode|no cached version|not available for offline|Plugin .* was not found|Could not resolve plugin artifact' "$log"; then exit 1; fi
-            for attempt in 1 2 3; do
-              refresh=()
-              if [ "$attempt" != 1 ]; then refresh+=(--refresh-dependencies); fi
-              if gradle "${refresh[@]}" --no-daemon :app:testDebugUnitTest :app:assembleDebug > "$log" 2>&1; then
-                cat "$log"
-                break
-              fi
+          for attempt in 1 2 3; do
+            refresh=()
+            if [ "$attempt" != 1 ]; then refresh+=(--refresh-dependencies); fi
+            if gradle "${refresh[@]}" --no-daemon :app:testDebugUnitTest :app:assembleDebug > "$log" 2>&1; then
               cat "$log"
-              # Retry only repository/dependency resolution failures. A missing
-              # plugin marker can be a transient Google/Maven metadata response;
-              # refresh Gradle's cached metadata on the next bounded attempt.
-              if [ "$attempt" = 3 ] || ! grep -Eqi 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset|Could not find|Could not resolve|Plugin .* was not found|Could not get resource|Temporary failure in name resolution|UnknownHostException' "$log"; then exit 1; fi
-              sleep $((attempt*30))
-            done
-          fi
+              break
+            fi
+            cat "$log"
+            # Retry only repository/dependency resolution failures. Do not retry
+            # compiler or test failures.
+            if [ "$attempt" = 3 ] || ! grep -Eqi 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset|Could not find|Could not resolve|Plugin .* was not found|Could not get resource|Temporary failure in name resolution|UnknownHostException' "$log"; then exit 1; fi
+            sleep $((attempt*30))
+          done
           mkdir -p ../../dist/lab
           signer="$SDK/build-tools/35.0.0/apksigner"
           version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
