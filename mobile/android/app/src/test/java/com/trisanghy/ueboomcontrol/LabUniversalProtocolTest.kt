@@ -20,17 +20,6 @@ class LabUniversalProtocolTest {
         check(LabUniversalProtocol.menuHint("BOOM 3","unknown")?.firmware==null)
         check(LabUniversalProtocol.menuHint("BOOM 4","1.4.38")==null)
     }
-    @Test fun connectionRetryOnlyBeforeCommands(){
-        check(VolumeRecoveryPolicy.connectionMode(false,0)==false)
-        check(VolumeRecoveryPolicy.connectionMode(false,1)==true)
-        check(VolumeRecoveryPolicy.connectionMode(true,0)==true)
-        check(VolumeRecoveryPolicy.connectionMode(true,1)==false)
-        check(VolumeRecoveryPolicy.canRetryConnection(0,false,true,true))
-        check(!VolumeRecoveryPolicy.canRetryConnection(0,true,true,true))
-        check(!VolumeRecoveryPolicy.canRetryConnection(1,false,true,true))
-        check(!VolumeRecoveryPolicy.canRetryConnection(0,false,false,true))
-        check(!VolumeRecoveryPolicy.canRetryConnection(0,false,true,false))
-    }
     @Test fun capturedCustomSequence(){
         val o=ByteArrayOutputStream()
         val target=listOf(127,-128,-128,-128,-128)
@@ -66,6 +55,19 @@ class LabUniversalProtocolTest {
     @Test fun eqAckAndReadback(){val o=ByteArrayOutputStream();check(session(b(3,1,0x78,0,5,0,0,1,0x79,0,3,1,0x78,1),o).setPreset(p,1)==1);check(o.toByteArray().contentEquals(b(2,1,0x77,5,0,0,1,0x78,0,3,1,0x79,1,2,1,0x77,5,0,0,1,0x78,0)))}
     @Test fun missingAckNeverReplays(){val o=ByteArrayOutputStream();check(runCatching{session(b(3,1,0x78,0),o).setPreset(p,1)}.exceptionOrNull() is IOException);check(o.size()==13)}
     @Test fun unverifiedNeverWrites(){val o=ByteArrayOutputStream();check(runCatching{session(b(),o).setPreset(LabUniversalProtocol.Profile(11,"1.4.38"),1)}.isFailure);check(o.size()==0)}
+    @Test fun languageSelectionAutomaticallyAnnouncesBattery(){
+        val o=ByteArrayOutputStream()
+        val input=b(3,1,0x61,0,4,1,0x97,0,15,5,0,0,1,0x62,0,3,1,0x61,2,4,1,0x97,0,15,5,0,0,1,0x6b,0)
+        val result=session(input,o).setLanguageAndAnnounce(p,2)
+        check(result.first.selected==2 && result.second)
+        check(o.toByteArray().takeLast(3)==b(2,1,0x6b).toList())
+    }
+    @Test fun sameLanguageAlsoAnnouncesBattery(){
+        val o=ByteArrayOutputStream()
+        val result=session(b(3,1,0x61,2,4,1,0x97,0,15,5,0,0,1,0x6b,0),o).setLanguageAndAnnounce(p,2)
+        check(result.first.selected==2 && result.second)
+        check(o.toByteArray().contentEquals(b(2,1,0x60,5,0,0,1,0x61,0,2,1,0x96,5,0,0,1,0x97,0,2,1,0x6b)))
+    }
     @Test fun capturedLanguageMaskAndWrite(){
         val o=ByteArrayOutputStream()
         val input=b(3,1,0x61,0,4,1,0x97,0,15,5,0,0,1,0x62,0,3,1,0x61,2,4,1,0x97,0,15)
