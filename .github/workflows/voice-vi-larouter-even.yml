@@ -1,0 +1,72 @@
+name: BOOM Vietnamese voice V3 LaRouter HD · even and merge
+on:
+  push:
+    branches: [experiment/ue-boom-lab]
+    paths:
+      - 'mobile/ci/complete_vi_voice_larouter.py'
+      - '.github/workflows/voice-vi-larouter-even.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: boom-voice-vi-female-v3-complete
+  cancel-in-progress: false
+jobs:
+  voice:
+    if: github.ref == 'refs/heads/experiment/ue-boom-lab'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check budget and existing release
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAROUTER_API_KEY: ${{ secrets.LAROUTER_API_KEY_EVEN }}
+        run: |
+          set -euo pipefail
+          python -m py_compile mobile/ci/complete_vi_voice_larouter.py
+          python mobile/ci/complete_vi_voice_larouter.py --check
+          if gh release view voice-vi-female-v3 >/dev/null 2>&1; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            mkdir -p dist/odd
+            gh release download voice-vi-female-v3-odd --pattern 'boom-voice-vi-female-v3-odd.zip*' --dir dist/odd
+            python mobile/ci/complete_vi_voice_larouter.py --check dist/odd
+            if [ -z "$LAROUTER_API_KEY" ]; then
+              echo "::error::Missing LAROUTER_API_KEY_EVEN. No paid requests sent."
+              exit 1
+            fi
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Generate only even clips and merge
+        if: steps.gate.outputs.run == 'true'
+        env:
+          LAROUTER_API_KEY: ${{ secrets.LAROUTER_API_KEY_EVEN }}
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python mobile/ci/complete_vi_voice_larouter.py dist/odd dist/voice dist/generated
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          name: BOOM-Voice-V3-Complete
+          path: dist/voice/
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.gate.outputs.run == 'true'
+        with:
+          name: BOOM-Voice-V3-Even-Recovery
+          path: dist/generated/[0-9][0-9][0-9].wav
+          if-no-files-found: ignore
+      - name: Publish complete app pack
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create voice-vi-female-v3 dist/voice/* --target "$GITHUB_SHA" --title "BOOM Voice · LaRouter HD V3 complete" --notes "101 exact battery levels. Original 50 odd clips preserved; 51 new clips including full-charge 100% message. App-compatible WAV ZIP and SHA-256." --prerelease --latest=false
