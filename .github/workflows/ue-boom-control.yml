@@ -40,6 +40,21 @@ jobs:
       - name: Build, typecheck, sign and verify ARM64 DMG
         id: build
         run: bash scripts/build.sh
+      - name: Publish verified versioned stable macOS DMG
+        env:
+          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"
+          (cd dist; shasum -a 256 -c SHA256SUMS.txt)
+          tag="macos-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            tmp=$(mktemp -d)
+            gh release download "$tag" --pattern SHA256SUMS.txt --dir "$tmp"
+            cmp "$tmp/SHA256SUMS.txt" dist/SHA256SUMS.txt
+          else
+            gh release create "$tag" dist/UE-Boom-Control-arm64.dmg dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "BOOM Control macOS $version — Tropical icon" --notes "Main source $GITHUB_SHA; Apple Silicon ad-hoc signed DMG, not notarized. No physical Bluetooth test." --latest=false
+          fi
       - name: Capture every real SwiftUI panel in English and Vietnamese
         id: capture
         run: bash scripts/capture.sh

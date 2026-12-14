@@ -1,7 +1,7 @@
 name: Mobile — APK and IPA
 on:
   push:
-    branches: [experiment/mobile-ios-android]
+    branches: [main, experiment/mobile-ios-android]
     paths: ['mobile/**', '.github/workflows/mobile.yml']
   workflow_dispatch:
     inputs:
@@ -125,7 +125,7 @@ jobs:
           cd ../../dist/android
           sha256sum *.apk > SHA256SUMS.txt
       - name: Publish verified Android update
-        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
+        if: success() && (github.ref == 'refs/heads/experiment/mobile-ios-android' || github.ref == 'refs/heads/main')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
@@ -134,7 +134,7 @@ jobs:
           cd "$(git rev-parse --show-toplevel)"
           version=$(python3 -c 'import re; print(re.search(r"versionName\s*=\s*\"([^\"]+)\"",open("mobile/android/app/build.gradle.kts").read()).group(1))')
           test -n "$version"
-          tag="android-v$version"
+          if [ "$GITHUB_REF" = refs/heads/main ]; then tag="android-v$version"; flags=(--latest); else tag="mobile-preview-android-v$version"; flags=(--prerelease --latest=false); fi
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Version already published; verify its checksum before allowing a rerun"
             tmp=$(mktemp -d)
@@ -142,7 +142,7 @@ jobs:
             cmp "$tmp/SHA256SUMS.txt" dist/android/SHA256SUMS.txt
             exit 0
           fi
-          gh release create "$tag" "dist/android/BOOM-Control-$version.apk" dist/android/SHA256SUMS.txt dist/android/SIGNING.txt --target "$GITHUB_SHA" --title "BOOM Control Android $version" --notes "Verified Android CI build from $GITHUB_SHA" --prerelease
+          gh release create "$tag" "dist/android/BOOM-Control-$version.apk" dist/android/SHA256SUMS.txt dist/android/SIGNING.txt --target "$GITHUB_SHA" --title "BOOM Control Android $version" --notes "Signed Android CI build from $GITHUB_SHA. Original Tropical icon. No physical Bluetooth test." "${flags[@]}"
       # Publish the release first so older in-app updaters do not race an incomplete release.
       # Keep the downloadable CI archive flat, with only the exact files expected by older clients.
       - name: Stage legacy-compatible Android update
@@ -186,7 +186,7 @@ jobs:
           path: dist/screenshots/android/
           if-no-files-found: error
       - name: Publish real Android screenshots to versioned release
-        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
+        if: success() && (github.ref == 'refs/heads/experiment/mobile-ios-android' || github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
           VERSION: ${{ steps.android-package.outputs.version }}
@@ -198,7 +198,8 @@ jobs:
           for f in dist/screenshots/android/*.png dist/screenshots/android/BUILD.txt; do
             cp "$f" "$RUNNER_TEMP/android-gallery/android-$(basename "$f")"
           done
-          gh release upload "android-v$VERSION" "$RUNNER_TEMP/android-gallery/"* --clobber
+          if [ "$GITHUB_REF" = refs/heads/main ]; then tag="android-v$VERSION"; else tag="mobile-preview-android-v$VERSION"; fi
+          gh release upload "$tag" "$RUNNER_TEMP/android-gallery/"* --clobber
   ios:
     permissions:
       contents: write
@@ -273,14 +274,14 @@ jobs:
           if-no-files-found: ignore
       - name: Publish verified unsigned iOS update
         continue-on-error: true
-        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
+        if: success() && (github.ref == 'refs/heads/experiment/mobile-ios-android' || github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
           VERSION: ${{ steps.ios-package.outputs.version }}
         run: |
           set -eu
           cd "$(git rev-parse --show-toplevel)"
-          tag="ios-v$VERSION"
+          if [ "$GITHUB_REF" = refs/heads/main ]; then tag="ios-v$VERSION"; else tag="mobile-preview-ios-v$VERSION"; fi
           if gh release view "$tag" >/dev/null 2>&1; then
             tmp=$(mktemp -d)
             gh release download "$tag" --pattern SHA256SUMS.txt --dir "$tmp"
@@ -298,7 +299,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish real iOS screenshots to versioned release
-        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
+        if: success() && (github.ref == 'refs/heads/experiment/mobile-ios-android' || github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
           VERSION: ${{ steps.ios-package.outputs.version }}
@@ -310,4 +311,57 @@ jobs:
           for f in dist/screenshots/ios/*.png dist/screenshots/ios/BUILD.txt; do
             cp "$f" "$RUNNER_TEMP/ios-gallery/ios-$(basename "$f")"
           done
-          gh release upload "ios-v$VERSION" "$RUNNER_TEMP/ios-gallery/"* --clobber
+          if [ "$GITHUB_REF" = refs/heads/main ]; then tag="ios-v$VERSION"; else tag="mobile-preview-ios-v$VERSION"; fi
+          gh release upload "$tag" "$RUNNER_TEMP/ios-gallery/"* --clobber
+
+  stable-bundle:
+    needs: [android, ios]
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && needs.android.result != 'skipped' && needs.ios.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve exact package versions
+        id: versions
+        run: |
+          set -euo pipefail
+          android=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' mobile/android/app/build.gradle.kts)
+          ios=$(sed -n 's/.*MARKETING_VERSION: "\([^"]*\)".*/\1/p' mobile/ios/project.yml)
+          test -n "$android" && test -n "$ios"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+          echo "ios=$ios" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: BOOM-Control-Android-${{ steps.versions.outputs.android }}
+          path: stable-android
+      - uses: actions/download-artifact@v4
+        with:
+          name: BOOM-Control-iOS-${{ steps.versions.outputs.ios }}-unsigned
+          path: stable-ios
+      - name: Verify and publish exact CI-built mobile bundle
+        env:
+          ANDROID: ${{ steps.versions.outputs.android }}
+          IOS: ${{ steps.versions.outputs.ios }}
+        run: |
+          set -euo pipefail
+          (cd stable-android; sha256sum -c SHA256SUMS.txt)
+          (cd stable-ios; sha256sum -c SHA256SUMS.txt; unzip -t "BOOM-Control-$IOS-unsigned.ipa")
+          signer="${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/35.0.0/apksigner"
+          if [ ! -x "$signer" ]; then "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"; fi
+          "$signer" verify --print-certs "stable-android/BOOM-Control-$ANDROID.apk" | tee signing.txt
+          grep -qi '99a1c5761361183489f60ad953f987de3144a00187da1f3a64df967bd4e7a53f' signing.txt
+          mkdir -p stable-bundle
+          cp "stable-android/BOOM-Control-$ANDROID.apk" "stable-ios/BOOM-Control-$IOS-unsigned.ipa" stable-bundle/
+          cd stable-bundle
+          sha256sum *.apk *.ipa > SHA256SUMS.txt
+          tag="mobile-stable-v$ANDROID"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            mkdir -p existing
+            gh release download "$tag" --pattern SHA256SUMS.txt --dir existing
+            cmp SHA256SUMS.txt existing/SHA256SUMS.txt
+          else
+            gh release create "$tag" *.apk *.ipa SHA256SUMS.txt --target "$GITHUB_SHA" --title "BOOM Control Mobile $ANDROID — Tropical icon" --latest=false --notes "Signed Android stable APK and unsigned iOS preview from main $GITHUB_SHA. Package checksums validated. iOS requires external signing; no physical Bluetooth test. Screenshot results are separate."
+          fi
