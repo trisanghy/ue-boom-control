@@ -1,0 +1,45 @@
+name: Publish macOS UI gallery downloads
+on:
+  push:
+    branches: [experiment/macos-mobile-sync]
+    paths: ['.github/workflows/publish-macos-ui-gallery.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-ui-gallery-6
+          run-id: 49233632443
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: gallery
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-mobile-sync-0.4.54-6
+          run-id: 49233632443
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: package
+      - name: Verify existing CI artifacts and publish downloads
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(find gallery -maxdepth 1 -name '*.png' | wc -l)" -eq 36
+          grep -q 'b07ddb8785b16c86f3f62c1e33016c25fedf8c06' gallery/BUILD.txt
+          (cd gallery; shasum -a 256 -c SHA256SUMS.txt; zip -q ../macos-ui-gallery-0.4.54.zip ./*.png BUILD.txt SHA256SUMS.txt)
+          dmg=$(find package -type f -name '*.dmg' -print -quit)
+          test -n "$dmg"
+          (cd "$(dirname "$dmg")"; shasum -a 256 -c SHA256SUMS.txt)
+          cp "$dmg" UE-Boom-Control-macOS-0.4.54.dmg
+          shasum -a 256 macos-ui-gallery-0.4.54.zip UE-Boom-Control-macOS-0.4.54.dmg > SHA256SUMS.txt
+          tag=macos-preview-v0.4.54-gallery6
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target b07ddb8785b16c86f3f62c1e33016c25fedf8c06 --title 'macOS 0.4.54 — UI screenshots and preview DMG' --notes 'Existing verified CI run 49233632443; 36 real SwiftUI captures using fixture speaker data. Preview DMG, no physical Bluetooth testing.' --prerelease --latest=false
+          fi
+          gh release upload "$tag" macos-ui-gallery-0.4.54.zip UE-Boom-Control-macOS-0.4.54.dmg SHA256SUMS.txt --clobber
+          gh release view "$tag" --json assets,url
