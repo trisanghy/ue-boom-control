@@ -192,6 +192,22 @@ internal object LabUniversalProtocol {
             clearMagicLed(p)
             return full && keepGoing()
         }
+        // Bounded slow burst: the two physically observed commands only.
+        // Always turn off on this same socket, including normal cancellation.
+        fun rhythmSlowLed(p:Profile,keepGoing:()->Boolean,
+                          pause:(Long)->Unit={Thread.sleep(it)}):Boolean{
+            require(p.capturedBoom3)
+            if(!keepGoing())return false
+            setMagicLed(p,LedMode.SLOW)
+            var full=true
+            try{
+                repeat(24){
+                    if(!keepGoing())full=false
+                    if(full)pause(100L)
+                }
+            }finally{clearMagicLed(p)}
+            return full && keepGoing()
+        }
         // Isolate a possible socket-lifetime / previous-mode dependency.
         // OFF and SLOW are device-tested; SOLID/FAST ACK but no visible effect.
         // Explicit bounded diagnostic only; no unknown mode bytes or retries.

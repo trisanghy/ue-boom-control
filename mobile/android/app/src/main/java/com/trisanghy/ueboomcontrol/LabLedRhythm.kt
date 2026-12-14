@@ -10,6 +10,16 @@ internal object LabLedRhythm {
     const val pulseMs=1500L
     const val intervalMs=1500L
     const val sampleFreshMs=400L
+    enum class Style(val title:String){
+        AUTO("Linh động"), SLOW("Nháy chậm"), ONCE("Nháy 1 lần");
+        companion object{fun from(name:String?)=entries.firstOrNull{it.name==name} ?: AUTO}
+    }
+    enum class Pulse(val duration:Long){ONCE(1500L),SLOW(2400L)}
+    fun choose(style:Style,energy:Float)=when(style){
+        Style.SLOW->Pulse.SLOW
+        Style.ONCE->Pulse.ONCE
+        Style.AUTO->if(energy.isFinite() && energy>=0.65f)Pulse.SLOW else Pulse.ONCE
+    }
     /** Main-thread onset detector for timed or continuous foreground mode.
      * Drop beats while transport is occupied; do not queue stale samples. */
     class PulseGate {

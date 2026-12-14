@@ -630,9 +630,34 @@ class MainActivity : Activity() {
         batteryViewport=BatteryTimeViewport();batteryViewportAddress=classic?.address
         batteryBody=body;batteryDialog=dialog
         showThemedDialog(dialog){batteryViewToken++;batteryBody=null;batteryDialog=null}
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{readBattery()}
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            classic?.let{announceDashboardBattery(it,dialog,false)}
+        }
         refreshBatteryDashboard()
-        autoBattery()
+        if(prefs.getBoolean("voiceOnBatteryDashboard",true)){
+            classic?.let{announceDashboardBattery(it,dialog,true)}
+        }else autoBattery()
+    }
+    // One announcement per opening, not on periodic chart redraws.
+    private fun announceDashboardBattery(device:BluetoothDevice,dialog:AlertDialog,automatic:Boolean){
+        val deadline=SystemClock.elapsedRealtime()+10000L
+        val task=object:Runnable{
+            override fun run(){
+                if(destroyed || !foreground || classic!=device || batteryDialog!==dialog || !dialog.isShowing)return
+                if(automatic && !prefs.getBoolean("voiceOnBatteryDashboard",true))return
+                if(connectionBusy() || labQueuedAction!=null || waitingForOff() || scanDialog!=null || scanCallback!=null){
+                    if(SystemClock.elapsedRealtime()<deadline)main.postDelayed(this,150L)
+                    else feedback("Bluetooth đang bận; bấm Đọc pin để thử lại.")
+                    return
+                }
+                speakerCommand("Loa đọc pin",Protocol.announceBattery)
+                // Native voice reads the speaker's own SOC; refresh the chart separately.
+                if(!labVietnamese(device.address))main.postDelayed({
+                    if(!destroyed && foreground && classic==device && batteryDialog===dialog && dialog.isShowing)autoBattery()
+                },2500L)
+            }
+        }
+        main.post(task)
     }
     private var labBatch:LabBatchStatus?=null
     private var labBatchAddress:String?=null
@@ -1960,6 +1985,7 @@ class MainActivity : Activity() {
                     else->String.format(java.util.Locale.US,"Dòng xả gần nhất: %.0f mA (ước tính sơ bộ)",trial.average)
                 }
                 body.addBlock(label(trialText,13f,0xffffa04d.toInt(),true),4)
+                settingToggle(body,"Đọc pin khi mở quản lý pin","voiceOnBatteryDashboard",true)
                 if(lastRaw!=null && (forecast.charging || trial==null))body.addBlock(label("Dòng trung bình loa báo: "+lastRaw.currentRaw+" (giá trị thô"+if(forecast.charging)", đang cắm sạc)" else ")",10f,0xffb6c7ca.toInt()),3)
                 if(liveTrial==null && trial!=null){
                     val stamp=java.text.SimpleDateFormat("HH:mm · dd/MM",java.util.Locale.getDefault()).format(java.util.Date(trial.at))
@@ -3076,6 +3102,8 @@ class MainActivity : Activity() {
         },onFailure={reason->labVoiceReading=false;feedback("Không đọc được pin thật: "+reason)}){percent->
             labVoiceReading=false
             if(classic==device && labVietnamese(device.address) && foreground){
+                batteryValue=percent;pinUpdated=SystemClock.elapsedRealtime();recordBatterySample(percent);sync()
+                if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
                 labPlayVietnamese(device,percent)
             }
         }
@@ -3331,6 +3359,28 @@ class MainActivity : Activity() {
             }
         }
         modeButtons.add(allButton);panel.addBlock(allButton,6)
+        panel.addBlock(label("Kiểu nháy theo nhạc",14f,Color.WHITE,true),10)
+        var rhythmStyle=LabLedRhythm.Style.from(prefs.getString("lab.led.rhythmStyle","AUTO"))
+        val styleRow=row()
+        val styleButtons=mutableListOf<Pair<LabLedRhythm.Style,Button>>()
+        fun paintStyle(){
+            for((style,b) in styleButtons){
+                val selected=style==rhythmStyle
+                b.setTextColor(if(selected)0xff092321.toInt() else Color.WHITE)
+                b.background=bg(if(selected)accent else controlColor,12)
+                b.isSelected=selected
+            }
+        }
+        for(style in LabLedRhythm.Style.entries){
+            val b=button(style.title,false){
+                rhythmStyle=style
+                prefs.edit().putString("lab.led.rhythmStyle",style.name).apply()
+                paintStyle()
+            }
+            styleButtons.add(style to b);styleRow.addWeight(b,if(styleButtons.size==1)0 else 4)
+        }
+        paintStyle();panel.addBlock(styleRow,5)
+        panel.addBlock(label("Linh động: bass mạnh nháy chậm một đoạn; nhịp nhẹ dùng chuỗi nháy một lần. Đổi kiểu ngay khi đang chạy.",11f,0xffb6c7ca.toInt()),4)
         // Explicit foreground experiment: actual FFT is the audio evidence.
         // Each pulse uses a short verified RFCOMM session; no long-held socket.
         fun startRhythm(timed:Boolean){
@@ -3381,13 +3431,18 @@ class MainActivity : Activity() {
                         finish("Đã dừng · số nhịp hoàn chỉnh có ACK: "+pulses);return
                     }
                     val sample=run.sample
+                    val selectedPulse=LabLedRhythm.choose(rhythmStyle,sample?.energy ?: 0f)
                     val ready=!inFlight && !connectionBusy() && !waitingForOff() && labQueuedAction==null && scanDialog==null && scanCallback==null &&
-                        (!timed || at-started<=LabLedRhythm.durationMs-LabLedRhythm.pulseMs)
+                        (!timed || at-started<=LabLedRhythm.durationMs-selectedPulse.duration)
                     if(gate.accept(sample,at,ready)){
                         inFlight=true
                         labUniversalRun(device,{s,p->
                             require(p.capturedBoom3){"Chỉ hỗ trợ BOOM 3 firmware 1.4.38"}
-                            s.feedbackMagicLed(p,{run.active})
+                            val active={run.active && (!timed || SystemClock.elapsedRealtime()-started<LabLedRhythm.durationMs)}
+                            when(selectedPulse){
+                                LabLedRhythm.Pulse.ONCE->s.feedbackMagicLed(p,active)
+                                LabLedRhythm.Pulse.SLOW->s.rhythmSlowLed(p,active)
+                            }
                         },onFailure={reason->
                             inFlight=false
                             finish("Lỗi LED: "+reason+" · dùng Tắt đèn nếu cần.")
@@ -3401,7 +3456,7 @@ class MainActivity : Activity() {
                         val fresh=sample!=null && at>=sample.at && at-sample.at<=LabLedRhythm.sampleFreshMs
                         val level=if(fresh)(sample!!.energy*100f).toInt() else 0
                         ledResult.text=(if(!fresh)"Chờ dữ liệu FFT" else if(level<5)"Đã nhận FFT · chờ nhạc" else "Bass "+level+"%")+
-                            " · "+pulses+" nhịp ACK"+(if(inFlight)" · đang nháy" else "")
+                            " · "+pulses+" nhịp ACK · "+rhythmStyle.title+(if(inFlight)" · đang nháy" else "")
                     }
                     if(!finished)main.postDelayed(this,80)
                 }

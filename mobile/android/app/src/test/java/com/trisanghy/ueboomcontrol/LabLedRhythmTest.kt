@@ -4,6 +4,15 @@ import org.junit.Test
 import java.io.IOException
 
 class LabLedRhythmTest {
+    @Test fun flexibleRhythmUsesOnlyVerifiedPatterns(){
+        val style=LabLedRhythm.Style.AUTO
+        check(LabLedRhythm.choose(style,0.45f)==LabLedRhythm.Pulse.ONCE)
+        check(LabLedRhythm.choose(style,0.8f)==LabLedRhythm.Pulse.SLOW)
+        check(LabLedRhythm.choose(style,Float.NaN)==LabLedRhythm.Pulse.ONCE)
+        check(LabLedRhythm.choose(LabLedRhythm.Style.ONCE,0.95f)==LabLedRhythm.Pulse.ONCE)
+        check(LabLedRhythm.choose(LabLedRhythm.Style.SLOW,0.35f)==LabLedRhythm.Pulse.SLOW)
+        check(LabLedRhythm.Style.from("unknown")==style)
+    }
     @Test fun continuousGateIgnoresMissingStaleAndRepeatedFrames(){
         val gate=LabLedRhythm.PulseGate()
         check(!gate.accept(null,0,true))
