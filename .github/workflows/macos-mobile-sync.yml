@@ -29,7 +29,7 @@ jobs:
           python3 scripts/test-policies.py
           xcrun swiftc Sources/MobileLegacyPlan.swift tests/mobile-legacy/main.swift -o "$RUNNER_TEMP/mobile-legacy-tests"
           "$RUNNER_TEMP/mobile-legacy-tests"
-          xcrun swiftc -frontend -parse Sources/Main.swift Sources/MobileLegacyPlan.swift
+          xcrun swiftc -frontend -parse Sources/Main.swift Sources/MobileLegacyPlan.swift Sources/BoomVoicePack.swift
       - name: Build and verify DMG
         run: |
           set -euo pipefail
@@ -47,7 +47,7 @@ jobs:
       - name: Upload preview DMG, SHA256 and screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: macos-mobile-sync-0.4.55-${{ github.run_number }}
+          name: macos-mobile-sync-0.4.57-${{ github.run_number }}
           path: |
             ue-boom-control/dist/*.dmg
             ue-boom-control/dist/SHA256SUMS.txt

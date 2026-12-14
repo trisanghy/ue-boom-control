@@ -694,7 +694,49 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var soundRequest: Bool?
     @Published var mobileInfo: [String: String] = [:]
     @Published var mobileVoicePickerOpen = false
+    private let voicePack = BoomVoicePack()
+    @Published var voiceProgress: Int?
+    @Published var voiceError = false
+    var vietnameseVoice: Bool { !classicSelected.isEmpty && UserDefaults.standard.string(forKey:"boom.voice.vi.owner") == classicSelected }
+    func checkVoiceUpdate() {
+        if !captureMode && vietnameseVoice { voicePack.update(force:false, progress:{ _ in }, finished:{ _ in }) }
+    }
+    func selectVietnameseVoice(_ media: SystemMediaController) {
+        let target = classicSelected
+        voiceError = false
+        voicePack.update(force:true, progress:{ [weak self] in self?.voiceProgress = $0 }, finished:{ [weak self] ok in
+            guard let self = self, self.classicSelected == target else { return }
+            self.voiceError = !ok && !self.voicePack.ready
+            if ok || self.voicePack.ready {
+                UserDefaults.standard.set(target, forKey:"boom.voice.vi.owner")
+                self.objectWillChange.send()
+                self.mobileVoicePickerOpen = false
+                self.announceBattery(media: media)
+            }
+        })
+    }
+    private func voiceRoute() -> Bool {
+        guard let speaker = activeClassic, let actual = OutputControl.snapshot(), actual.bluetooth else { return false }
+        return AudioMatchPolicy.matches(speaker, outputs:[BluetoothAudioOutput(name:actual.name,uid:actual.uid)], paired:pairedForVolume)
+    }
+    private func speakVietnamese(_ percent:Int, media:SystemMediaController?) {
+        guard voiceRoute(), voicePack.ready, !voicePack.busy else { return }
+        let target=classicSelected
+        let original=media?.nowPlaying
+        let play = { [weak self, weak media] in
+            guard let self=self else { return }
+            self.voicePack.speak(percent, route:{ [weak self] in self?.classicSelected == target && self?.voiceRoute() == true }, finished:{
+                if original?.playing == true, let media=media, media.nowPlaying?.identity == original?.identity, media.nowPlaying?.playing != true {
+                    _ = media.send(20)
+                }
+            })
+        }
+        if original?.playing == true, let media=media {
+            if !media.pauseForSpeakerPowerOff(completion:{ DispatchQueue.main.asyncAfter(deadline:.now()+0.35,execute:play) }) { return }
+        } else { play() }
+    }
     var currentMobileVoiceName: String {
+        if vietnameseVoice { return "Tiếng Việt" }
         guard let raw = mobileInfo["VoiceLanguage"], let index = Int(raw), MobileLegacyPlan.languages.indices.contains(index) else { return L("Chưa xác nhận","Unconfirmed") }
         return MobileLegacyPlan.languages[index]
     }
@@ -950,7 +992,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         soundRequest = nil
         runMobileLegacy([.write(0x0165, [enabled ? 1 : 0]), .read(0x0163, 0x0164, expected: [enabled ? 1 : 0])], label: L("Âm báo loa", "Speaker sounds"))
     }
-    private func runMobileLegacy(_ steps: [MobileLegacyPlan.Step], label: String) {
+    private func runMobileLegacy(_ steps: [MobileLegacyPlan.Step], label: String, silent:Bool = false, complete: ((Bool,[UInt16:[UInt8]]) -> Void)? = nil) {
         guard ready, !working, !scanning, confirmedConnected, let device = classicDevices[classicSelected] else { endUserActionGate(); say(L("Kết nối loa đã chọn và đợi Bluetooth rảnh.", "Connect selected speaker and wait for Bluetooth.")); return }
         let target = classicSelected, plan = MobileLegacyPlan(steps)
         guard !plan.firstPacket.isEmpty else { return }
@@ -977,9 +1019,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             if let raw = replies[0x0197], raw.count == 2 { self.mobileInfo["VoiceMask"] = String(Int(raw[0])*256+Int(raw[1])) }
             if let raw = replies[0x01b8]?.first { self.mobileInfo["Standby"] = raw == 1 ? L("Bật", "On") : L("Tắt", "Off") }
             if let raw = replies[0x0415] { self.mobileInfo["PartyUp"] = "\(raw[0]) / 0x\(String(raw[1], radix:16))" }
-            self.mobileInfo["Status"] = message
-            self.say("\(label): \(message)")
+            if !silent { self.mobileInfo["Status"] = message; self.say("\(label): \(message)") }
             self.refreshClassic(quiet: true)
+            complete?(ok,replies)
         })
         classicSession = session; session.start()
     }
@@ -1034,7 +1076,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         steps.append(.write(0x0162,[value]))
         mobileInfo.removeValue(forKey: "VoiceLanguage")
         steps += [.read(0x0160,0x0161,expected:[value]),.write(0x016b,[])]
-        runMobileLegacy(steps,label:L("Đổi ngôn ngữ và đọc pin", "Change language and speak battery"))
+        runMobileLegacy(steps,label:L("Đổi ngôn ngữ và đọc pin", "Change language and speak battery"),silent:true) { [weak self] ok,_ in
+            if ok { UserDefaults.standard.removeObject(forKey:"boom.voice.vi.owner"); self?.voicePack.remove(); self?.objectWillChange.send() }
+        }
     }
     func applyMobileCustomEQ(_ bands: [Int]) {
         guard bands.count == 5, bands.allSatisfy({ (-128...127).contains($0) }),
@@ -1054,10 +1098,23 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         runMobileLegacy(profile + [.read(0x0414,0x0415)], label:"PartyUp")
     }
     func testSpeakerSound() { guard beginUserAction(L("Thử âm khởi động loa", "Test startup sound")) else { return }; classicWrite(SoundCommandPlan.test, label: L("Thử âm khởi động loa", "Test startup sound")) {} }
-    func announceBattery() { guard beginUserAction(L("Đọc pin bằng loa", "Speak battery level")) else { return }; classicWrite([0x02, 0x01, 0x6B], label: L("Đọc pin bằng loa", "Speak battery level")) {} }
-    private func classicWrite(_ packet: [UInt8], followUp: [UInt8]? = nil, label: String, sent: @escaping () -> Void) {
+    func announceBattery(media: SystemMediaController? = nil) {
+        guard ready, !working, !scanning, confirmedConnected, !voicePack.busy else { return }
+        if vietnameseVoice {
+            guard voiceRoute(), let profile=exactMobileProfile("BOOM 3","1.4.38") else { return }
+            runMobileLegacy(profile + [.read(0x0175,0x0176)],label:"Battery voice",silent:true) { [weak self] ok,replies in
+                guard let self=self, ok, let raw=replies[0x0176],raw.count>=5,raw[4]<=100 else { return }
+                self.battery=Int(raw[4]); self.batteryUpdatedAt=Date()
+                self.speakVietnamese(Int(raw[4]),media:media)
+            }
+        } else {
+            guard beginUserAction("Battery voice") else { return }
+            classicWrite([0x02,0x01,0x6B],label:"Battery voice",silent:true) {}
+        }
+    }
+    private func classicWrite(_ packet: [UInt8], followUp: [UInt8]? = nil, label: String, silent:Bool = false, sent: @escaping () -> Void) {
         guard !working, ready, let d = classicDevices[classicSelected] else { say(L("Chọn loa UE đã ghép đôi trước.", "Select a paired UE speaker first.")); return }
-        stopScan(); classicPowerOff = packet == [0x02, 0x01, 0xB6]; classicBusy = true; say(L("\(label): đang chuẩn bị Classic/RFCOMM…", "\(label): preparing Classic/RFCOMM…"))
+        stopScan(); classicPowerOff = packet == [0x02, 0x01, 0xB6]; classicBusy = true; if !silent { say(L("\(label): đang chuẩn bị Classic/RFCOMM…", "\(label): preparing Classic/RFCOMM…")) }
         let target = classicSelected
         let session = ClassicCommandSession(device: d, packet: packet, followUp: followUp, report: { [weak self] line in
             self?.log("\(label): \(line)")
@@ -1067,7 +1124,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             self.endUserActionGate()
             guard self.classicSelected == target else { return }
             if success { sent() }
-            self.say("\(label): \(message)")
+            if !silent { self.say("\(label): \(message)") }
             self.refreshClassic()
         })
         classicSession = session; session.start()
@@ -3658,12 +3715,12 @@ struct ContentView: View {
 
     private var batteryRow: some View {
         HStack(spacing: 5) {
-            Button { model.readLinkedBattery() } label: {
+            Button { model.announceBattery(media: media) } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "battery.75percent").foregroundStyle(model.battery == nil ? muted : green)
                     Text(model.battery.map { "\($0)%" } ?? "—").monospacedDigit().frame(minWidth: 34, alignment: .leading)
                 }.contentShape(Rectangle())
-            }.buttonStyle(PressFeedback()).disabled(!canAct || model.linkedID == nil)
+            }.buttonStyle(PressFeedback()).disabled(!canAct)
                 .help(model.batteryUpdatedAt.map { L("Lần đọc gần nhất: \($0.formatted(date: .omitted, time: .shortened)). Bấm để cập nhật.", "Last read: \($0.formatted(date: .omitted, time: .shortened)). Click to refresh.") } ?? L("Bấm để cập nhật pin BLE", "Click to refresh BLE battery"))
         }.font(.system(size: 11))
     }
@@ -3790,7 +3847,7 @@ struct ContentView: View {
             HStack(spacing: 6) {
                 Label(L("Loa đọc mức pin", "Speak battery level"), systemImage: "speaker.wave.2")
                 Spacer(minLength: 4)
-                Button(L("Đọc", "Read")) { model.announceBattery() }.buttonStyle(PressFeedback()).foregroundStyle(violet).disabled(!canAct)
+                Button(L("Đọc", "Read")) { model.announceBattery(media: media) }.buttonStyle(PressFeedback()).foregroundStyle(violet).disabled(!canAct)
             }.font(.system(size: 12)).frame(height: 19)
             Spacer(minLength: 0)
         }.card()
@@ -4117,6 +4174,15 @@ struct ContentView: View {
     private var speakerVoicePickerContent: some View {
     VStack(alignment: .leading, spacing: 10) {
         Text(L("Ngôn ngữ loa","Speaker language")).font(.headline)
+        if let p = model.voiceProgress {
+            Text(L("Đang tải gói ngôn ngữ","Downloading voice pack") + " · \(p)%")
+            ProgressView(value:Double(p),total:100)
+        } else {
+            Button { model.selectVietnameseVoice(media) } label: {
+                HStack { Text("Tiếng Việt"); Spacer(); if model.vietnameseVoice { Image(systemName:"checkmark") } }
+            }.buttonStyle(.plain)
+        }
+        if model.voiceError { Text(L("Chưa tải được gói ngôn ngữ","Voice pack download failed")).font(.caption) }
         if model.working { ProgressView().controlSize(.small) }
         else if model.mobileVoiceChoices.isEmpty {
             Text(L("Chưa đọc được ngôn ngữ loa","Speaker language unavailable")).font(.caption)
@@ -4129,7 +4195,7 @@ struct ContentView: View {
                 } label: {
                     HStack {
                         Text(MobileLegacyPlan.languages[index]); Spacer()
-                        if model.mobileInfo["VoiceLanguage"] == String(index) { Image(systemName: "checkmark") }
+                        if !model.vietnameseVoice && model.mobileInfo["VoiceLanguage"] == String(index) { Image(systemName: "checkmark") }
                     }
                 }.buttonStyle(.plain)
             }
@@ -4428,6 +4494,7 @@ struct ContentView: View {
             if !model.advanced { model.pollBatteryIfDue() }
         }
         .onReceive(clock) { _ in
+            model.checkVoiceUpdate()
             guard !captureMode else { return }
             media.refresh(); media.refreshNowPlaying()
         }
