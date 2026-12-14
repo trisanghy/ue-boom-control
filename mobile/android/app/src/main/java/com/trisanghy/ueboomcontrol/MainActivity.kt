@@ -4544,9 +4544,10 @@ class MainActivity : Activity() {
     }
     private fun soundMenu(device:BluetoothDevice,detail:String?=null){
         if(destroyed || !foreground || classic!=device)return
+        val captured=labUniversalMenuProfile(device)?.capturedBoom3==true
         showChoices("Âm báo loa",detail ?: when(soundRequest){true->"Loa xác nhận: Bật";false->"Loa xác nhận: Tắt";null->"Chưa đọc được trạng thái"},listOf(
-            Choice("Bật âm báo",selected=soundRequest==true,enabled=soundRequest!=null){readOrSetSound(device,true)},
-            Choice("Tắt âm báo",selected=soundRequest==false,enabled=soundRequest!=null){readOrSetSound(device,false)},
+            Choice("Bật âm báo",selected=soundRequest==true,enabled=soundRequest!=null || captured){readOrSetSound(device,true)},
+            Choice("Tắt âm báo",selected=soundRequest==false,enabled=soundRequest!=null || captured){readOrSetSound(device,false)},
             Choice("Thử âm báo"){speakerCommand("Thử âm báo loa",Protocol.testSound)},
             Choice("Đọc lại trạng thái"){readOrSetSound(device,null)},
             Choice("Khôi phục kết nối RFCOMM"){rfcommRecoveryMenu()}
@@ -4557,6 +4558,7 @@ class MainActivity : Activity() {
         if(connectionBusy() || scanDialog!=null || scanCallback!=null || powerRequestedOff){soundMenu(device,"Bluetooth đang bận hoặc loa chưa bật. Hãy thử lại.");return}
         var actual:Boolean?=null
         var failure:String?=null
+        val captured=labUniversalMenuProfile(device)?.capturedBoom3==true
         soundRequest=null
         direct("Đọc thông tin bổ sung",recoverConnect=true,onTransportFailure={reason->if(failure==null)failure=reason},completion={
             if(!destroyed && foreground && classic==device){
@@ -4565,8 +4567,15 @@ class MainActivity : Activity() {
             }
         }){s->
             try{
-                val before=SpeakerSoundState.read(s.inputStream,s.outputStream)
-                actual=if(target==null || target==before)before else SpeakerSoundState.set(s.inputStream,s.outputStream,target)
+                // BOOM3 capture sends 0165 directly on an explicit toggle, then ACK.
+                // Retain readback as confirmation; do not require a separate successful
+                // baseline query for this absolute, user-selected boolean.
+                actual=if(target!=null && captured){
+                    SpeakerSoundState.set(s.inputStream,s.outputStream,target)
+                }else{
+                    val before=SpeakerSoundState.read(s.inputStream,s.outputStream)
+                    if(target==null || target==before)before else SpeakerSoundState.set(s.inputStream,s.outputStream,target)
+                }
             }catch(e:Exception){failure=e.message ?: "Không đọc được âm báo";throw e}
             null
         }

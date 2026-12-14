@@ -48,20 +48,22 @@ internal object LabUniversalProtocol {
         private fun exchange(code:Int,expected:Int?,body:ByteArray=byteArrayOf()):ByteArray {
             val name=String.format(java.util.Locale.US,"%04X",code)
             try{
-            out.write(packet(code,body));out.flush()
-            repeat(32){
-                val f=receive();val cmd=(u(f[0]) shl 8) or u(f[1])
+            fun send(){out.write(packet(code,body));out.flush()}
+            fun accept(f:ByteArray):ByteArray?{
+                val cmd=(u(f[0]) shl 8) or u(f[1])
                 if(cmd==0 && f.size==5 && ((u(f[2]) shl 8) or u(f[3]))==code){
                     val status=u(f[4]);if(status!=0)throw Rejected(status)
                     if(expected==null)return byteArrayOf()
                 }else if(expected!=null && cmd==expected){
                     val payload=f.copyOfRange(2,f.size)
-                    // Physical BOOM3 1.4.38 capture: the official client ACKs
-                    // expected query responses, including 01BF, 0004, 0178, 0189.
                     out.write(packet(0,byteArrayOf((cmd ushr 8).toByte(),cmd.toByte(),0)));out.flush()
                     return payload
                 }
+                return null
             }
+            if(expected!=null)return LegacyQueryRetry.query(input,::send,::accept)
+            send()
+            repeat(32){accept(receive())?.let{return it}}
             throw IOException("Không có phản hồi đúng mã; không gửi lại")
             }catch(e:Rejected){throw e}
             catch(e:IOException){throw IOException("Lệnh "+name+": "+(e.message ?: "mất phản hồi"),e)}

@@ -8,10 +8,8 @@ import java.io.IOException
 internal object SpeakerSoundState {
     private fun u(b:Byte)=b.toInt() and 255
     private fun exchange(input:InputStream,out:OutputStream,opcode:Int,payload:ByteArray=byteArrayOf(),expected:Int?=null):ByteArray {
-        out.write(byteArrayOf((payload.size+2).toByte(),(opcode shr 8).toByte(),opcode.toByte())+payload);out.flush()
-        repeat(32){
-            val n=input.read();if(n !in 2..255)throw IOException("Phản hồi âm báo không hợp lệ")
-            val f=ByteArray(n){input.read().also{if(it<0)throw IOException("Mất kết nối loa")}.toByte()}
+        fun send(){out.write(byteArrayOf((payload.size+2).toByte(),(opcode shr 8).toByte(),opcode.toByte())+payload);out.flush()}
+        fun accept(f:ByteArray):ByteArray?{
             val cmd=(u(f[0]) shl 8) or u(f[1])
             if(cmd==0 && f.size==5 && ((u(f[2]) shl 8) or u(f[3]))==opcode){
                 if(u(f[4])!=0)throw IOException("Loa từ chối âm báo: "+u(f[4]))
@@ -24,6 +22,14 @@ internal object SpeakerSoundState {
                 }
                 return data
             }
+            return null
+        }
+        if(expected!=null)return LegacyQueryRetry.query(input,::send,::accept)
+        send()
+        repeat(32){
+            val n=input.read();if(n !in 2..255)throw IOException("Phản hồi âm báo không hợp lệ")
+            val f=ByteArray(n){input.read().also{if(it<0)throw IOException("Mất kết nối loa")}.toByte()}
+            accept(f)?.let{return it}
         }
         throw IOException("Không nhận được phản hồi âm báo")
     }
