@@ -157,6 +157,8 @@ jobs:
           path: mobile/android/app/build/test-results/
           if-no-files-found: ignore
   ios:
+    permissions:
+      contents: write
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -187,3 +189,21 @@ jobs:
           name: BOOM-Control-LAB-iOS-unsigned
           path: mobile/ios/package/BOOM-Control-LAB-unsigned.ipa
           if-no-files-found: error
+
+      - name: Publish verified unsigned LAB IPA
+        env:
+          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          dir=mobile/ios/package
+          unzip -t "$dir/BOOM-Control-LAB-unsigned.ipa"
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$dir/Payload/UEBoom.app/Info.plist")
+          tag="lab-ios-v$version"
+          (cd "$dir"; shasum -a 256 BOOM-Control-LAB-unsigned.ipa > SHA256SUMS.txt)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            tmp=$(mktemp -d)
+            gh release download "$tag" --pattern SHA256SUMS.txt --dir "$tmp"
+            cmp "$tmp/SHA256SUMS.txt" "$dir/SHA256SUMS.txt"
+          else
+            gh release create "$tag" "$dir/BOOM-Control-LAB-unsigned.ipa" "$dir/SHA256SUMS.txt" --target "$GITHUB_SHA" --title "BOOM Control iOS LAB $version" --notes "NTS LAB Tropical icon. Unsigned IPA; signing required." --prerelease --latest=false
+          fi
