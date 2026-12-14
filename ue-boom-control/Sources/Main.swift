@@ -264,15 +264,27 @@ final class ClassicCommandSession: NSObject {
         guard var plan = verifiedPlan else { return }
         let event = plan.ingest(bytes)
         verifiedPlan = plan
+        if var ack = plan.responseACK {
+            guard let c = channel else { finish(false, "RFCOMM channel lost"); return }
+            let result = ack.withUnsafeMutableBytes { c.writeSync($0.baseAddress!, length: UInt16($0.count)) }
+            guard result == 0 else { finish(false, "Response ACK failed"); return }
+        }
         switch event {
         case .waiting: break
         case .complete: finish(true, L("Loa đã trả về dữ liệu hợp lệ.", "Speaker readback verified."))
         case .rejected(let reason): finish(false, reason)
-        case .next(var next):
-            guard let c = channel else { finish(false, L("Mất kênh RFCOMM", "RFCOMM channel lost")); return }
-            let result = next.withUnsafeMutableBytes { c.writeSync($0.baseAddress!, length: UInt16($0.count)) }
-            guard result == 0 else { finish(false, L("Lỗi ghi RFCOMM; không tự gửi lại.", "RFCOMM write failed; no replay.")); return }
-            waitForVerifiedReply()
+        case .next(let next):
+            let send = { [weak self] in
+                guard let self = self, self.state.phase == .waiting, let c = self.channel else { return }
+                var packet = next
+                let result = packet.withUnsafeMutableBytes { c.writeSync($0.baseAddress!, length: UInt16($0.count)) }
+                guard result == 0 else { self.finish(false, L("Lỗi ghi RFCOMM; không tự gửi lại.", "RFCOMM write failed; no replay.")); return }
+                self.waitForVerifiedReply()
+            }
+            if plan.responseACK != nil {
+                deadline?.cancel()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03, execute: send)
+            } else { send() }
         }
     }
     private func sendFollowUp() {
@@ -950,6 +962,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             if let raw = replies[0x0192]?.first { self.mobileInfo["Volume"] = "\(raw)/15" }
             if ok, let raw = replies[0x0178]?.first { self.mobileInfo["EQ"] = ["Out Loud","Vocal","Intimate","Bass Boost","Custom"][Int(raw)] }
             if let raw = replies[0x0189] { self.mobileInfo["Bands"] = raw.prefix(5).map { String(Int8(bitPattern: $0)) }.joined(separator: " · ") }
+            if let raw = replies[0x0161]?.first { self.mobileInfo["VoiceLanguage"] = String(raw) }
+            if let raw = replies[0x0197], raw.count == 2 { self.mobileInfo["VoiceMask"] = String(Int(raw[0])*256+Int(raw[1])) }
             if let raw = replies[0x01b8]?.first { self.mobileInfo["Standby"] = raw == 1 ? L("Bật", "On") : L("Tắt", "Off") }
             if let raw = replies[0x0415] { self.mobileInfo["PartyUp"] = "\(raw[0]) / 0x\(String(raw[1], radix:16))" }
             self.mobileInfo["Status"] = message
@@ -989,6 +1003,35 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard value <= 3, let profile = exactMobileProfile("BOOM 3","1.4.38") ?? exactMobileProfile("MEGABOOM 3","1.6.45") else { return }
         mobileInfo.removeValue(forKey: "EQ")
         runMobileLegacy(profile + [.read(0x0177,0x0178),.write(0x0179,[value]),.read(0x0177,0x0178,expected:[value])], label:L("EQ thử nghiệm", "Experimental EQ"))
+    }
+    var mobileVoiceWritable: Bool { exactMobileProfile("BOOM 3","1.4.38") != nil }
+    var mobileVoiceChoices: [Int] {
+        guard let text = mobileInfo["VoiceMask"], let mask = UInt16(text) else { return [] }
+        return MobileLegacyPlan.supportedLanguages([UInt8(mask >> 8),UInt8(mask & 255)])
+    }
+    func readMobileVoice() {
+        guard let profile = exactMobileProfile("BOOM 3","1.4.38") else { return }
+        runMobileLegacy(profile + [.read(0x0160,0x0161),.read(0x0196,0x0197)], label:L("Ngôn ngữ loa", "Speaker language"))
+    }
+    func setMobileVoice(_ target: Int) {
+        guard let profile = exactMobileProfile("BOOM 3","1.4.38"),
+              mobileVoiceChoices.contains(target), let text = mobileInfo["VoiceMask"], let mask = UInt16(text) else { return }
+        let value = UInt8(target)
+        let supported: [UInt8] = [UInt8(mask >> 8),UInt8(mask & 255)]
+        var steps = profile + [.read(0x0196,0x0197,expected:supported),.read(0x0160,0x0161)]
+        // Always verify the selected language before playing battery voice. Do not replay.
+        if mobileInfo["VoiceLanguage"] != String(target) { steps.append(.write(0x0162,[value])) }
+        steps += [.read(0x0160,0x0161,expected:[value]),.write(0x016b,[])]
+        runMobileLegacy(steps,label:L("Đổi ngôn ngữ và đọc pin", "Change language and speak battery"))
+    }
+    func applyMobileCustomEQ(_ bands: [Int]) {
+        guard bands.count == 5, bands.allSatisfy({ (-128...127).contains($0) }),
+              let profile = exactMobileProfile("BOOM 3","1.4.38") ?? exactMobileProfile("MEGABOOM 3","1.6.45") else { return }
+        let bytes = bands.map { UInt8(bitPattern: Int8($0)) }
+        mobileInfo.removeValue(forKey: "EQ")
+        runMobileLegacy(profile + [.read(0x0177,0x0178),.read(0x0188,0x0189),
+            .write(0x018a,bytes),.write(0x0179,[4]),.read(0x0177,0x0178,expected:[4]),
+            .read(0x0188,0x0189,expected:bytes)],label:L("Áp dụng EQ Custom", "Apply custom EQ"))
     }
     func readMobileStandby() {
         guard let profile = exactMobileProfile("BOOM 2","2.4.7") else { return }
@@ -4023,6 +4066,19 @@ struct ContentView: View {
                     }
                 }
             }
+            if model.mobileEQWritable { MacCustomEQPanel(model: model).id(model.classicSelected) }
+            if model.mobileVoiceWritable {
+                HStack {
+                    Button(L("Đọc ngôn ngữ loa","Read speaker language")) { model.readMobileVoice() }
+                    Menu(L("Ngôn ngữ loa","Speaker language")) {
+                        ForEach(model.mobileVoiceChoices, id: \.self) { index in
+                            Button(MobileLegacyPlan.languages[index] + (model.mobileInfo["VoiceLanguage"] == String(index) ? " ✓" : "")) {
+                                model.setMobileVoice(index)
+                            }
+                        }
+                    }.disabled(model.mobileVoiceChoices.isEmpty)
+                }
+            }
             if model.mobileInfo["Model"] == "BOOM 2" && model.mobileInfo["Firmware"] == "2.4.7" { Button("Bluetooth Standby") { model.readMobileStandby() } }
             if model.mobileInfo["Model"] == "MEGABOOM 3" && model.mobileInfo["Firmware"] == "1.6.45" { Button(L("Đọc PartyUp", "Read PartyUp")) { model.readMobileGroup() } }
             if let status = model.mobileInfo["Status"] { Text(status).font(.caption2).foregroundStyle(muted).textSelection(.enabled) }
@@ -4330,5 +4386,48 @@ struct UEBoomControlApp: App {
 @main struct UEBoomControlEntry {
     @MainActor static func main() {
         if captureMode { ContentView.captureFromCommandLine() } else { UEBoomControlApp.main() }
+    }
+}
+
+
+private struct MacCustomEQPanel: View {
+    @ObservedObject var model: Controller
+    @State private var slot = 1
+    @State private var name = "CUSTOM 1"
+    @State private var bands = [0,0,0,0,0]
+    private func key(_ kind: String) -> String { "mobile.eq." + model.classicSelected + "." + String(slot) + "." + kind }
+    private func load() {
+        name = UserDefaults.standard.string(forKey:key("name")) ?? "CUSTOM " + String(slot)
+        let values = UserDefaults.standard.array(forKey:key("bands")) as? [Int] ?? []
+        bands = values.count == 5 && values.allSatisfy { (-128...127).contains($0) } ? values : [0,0,0,0,0]
+    }
+    private func saveName() {
+        let clean = name.trimmingCharacters(in:.whitespacesAndNewlines)
+        name = clean.isEmpty ? "CUSTOM " + String(slot) : String(clean.prefix(40))
+        UserDefaults.standard.set(name,forKey:key("name"))
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:6) {
+            Picker("Custom EQ",selection:$slot) {
+                ForEach(1...4,id:\.self) { Text("Custom " + String($0)).tag($0) }
+            }.pickerStyle(.segmented)
+            HStack {
+                TextField(L("Tên EQ","EQ name"),text:$name)
+                Button(L("Lưu tên","Save name")) { saveName() }
+            }
+            ForEach(0..<5,id:\.self) { i in
+                HStack {
+                    Text(["Bass","Low Mid","Mid","High Mid","Treble"][i]).frame(width:66,alignment:.leading)
+                    Slider(value:Binding(get:{Double(bands[i])},set:{bands[i]=Int($0.rounded())}),in:-128...127,step:1)
+                    Text(String(format:"%+.1f",Double(bands[i])*15/(bands[i]<0 ? 128 : 127))).monospacedDigit().frame(width:44)
+                }
+            }
+            HStack {
+                Button(L("Lưu Custom","Save custom")) { saveName(); UserDefaults.standard.set(bands,forKey:key("bands")) }
+                Button(L("Áp dụng","Apply")) {
+                    saveName(); UserDefaults.standard.set(bands,forKey:key("bands")); model.applyMobileCustomEQ(bands)
+                }
+            }
+        }.onAppear { load() }.onChange(of:slot) { _ in load() }
     }
 }

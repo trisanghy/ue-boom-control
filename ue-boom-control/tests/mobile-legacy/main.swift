@@ -10,3 +10,13 @@ let mac:[UInt8] = [0xc0,0x28,0x8d,0,0x11,0x22]
 let adv:[UInt8] = [3,0,1,0x10,100,0,0x40,2,0,0,0,0,0,0] + mac + [0x28]
 assert(MobileLegacyPlan.beacon(adv,classic:mac,fe61:false)); assert(!MobileLegacyPlan.beacon(adv,classic:Array(mac.reversed()),fe61:true)); assert(!MobileLegacyPlan.beacon(Array(adv.dropLast()),classic:mac,fe61:true))
 assert(MobileLegacyPlan.model(0x113) == "BOOM 3"); assert(MobileLegacyPlan.model(0x116) == "MEGABOOM 3"); assert(MobileLegacyPlan.valid(0x0189,[1,2,3,4,5,6])); assert(!MobileLegacyPlan.valid(0x0189,[1,2,3,4])); print("20 checks passed")
+
+assert(MobileLegacyPlan.supportedLanguages([0,15]) == [0,1,2,3])
+assert(MobileLegacyPlan.supportedLanguages([0,5]) == [0,2])
+var lang = MobileLegacyPlan([.read(0x0160,0x0161,expected:[2]),.write(0x016b,[])])
+assert(lang.ingest([3,1,0x61,2]) == .next([2,1,0x6b]))
+assert(lang.responseACK == [5,0,0,1,0x61,0])
+assert(lang.ingest([5,0,0,1,0x6b,0]) == .complete)
+var bands = MobileLegacyPlan([.read(0x0188,0x0189,expected:[1,2,3,4,5])])
+assert(bands.ingest([8,1,0x89,1,2,3,4,5,6]) == .complete)
+print("Language, response ACK and EQ readback tests passed")

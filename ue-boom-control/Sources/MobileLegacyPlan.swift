@@ -18,6 +18,13 @@ struct MobileLegacyPlan {
     private var index = 0
     private var buffer: [UInt8] = []
     private(set) var values: [UInt16: [UInt8]] = [:]
+    private(set) var responseACK: [UInt8]?
+    static let languages = ["English", "Français", "Español", "Deutsch"]
+    static func supportedLanguages(_ data: [UInt8]) -> [Int] {
+        guard data.count == 2 else { return [] }
+        let mask = Int(data[0])*256+Int(data[1])
+        return languages.indices.filter { mask & (1 << $0) != 0 }
+    }
     init(_ steps: [Step]) { self.steps = steps }
     var firstPacket: [UInt8] { steps.first?.packet ?? [] }
     static func model(_ color: Int) -> String? {
@@ -60,6 +67,8 @@ struct MobileLegacyPlan {
         case 0x01bf: return color(data).flatMap(model) != nil
         case 0x0004, 0x0186: return firmware(data) != nil
         case 0x017d, 0x016e: return text(data) != nil
+        case 0x0161: return data.count == 1 && data[0] < 4
+        case 0x0197: return data.count == 2 && !supportedLanguages(data).isEmpty
         case 0x0164, 0x01b8: return data.count == 1 && data[0] <= 1
         case 0x018f: return data.count == 1 && data[0] <= 31
         case 0x0192: return data.count == 1 && data[0] <= 15
@@ -70,6 +79,7 @@ struct MobileLegacyPlan {
         }
     }
     mutating func ingest(_ bytes: [UInt8]) -> Event {
+        responseACK = nil
         guard index < steps.count, buffer.count + bytes.count <= 4096 else { return .rejected("Invalid RFCOMM buffer") }
         buffer += bytes
         while let count = buffer.first {
@@ -88,8 +98,9 @@ struct MobileLegacyPlan {
                 if step.reply != nil { continue }
             } else if opcode == step.reply {
                 let payload = Array(frame.dropFirst(3))
-                guard Self.valid(opcode, payload), step.expected.map({ $0 == payload }) ?? true else { return .rejected("Invalid or mismatched readback \(String(opcode, radix:16))") }
+                guard Self.valid(opcode, payload), step.expected.map({ opcode == 0x0189 ? $0 == Array(payload.prefix(5)) : $0 == payload }) ?? true else { return .rejected("Invalid or mismatched readback \(String(opcode, radix:16))") }
                 values[opcode] = payload
+                responseACK = [5,0,0,UInt8(opcode >> 8),UInt8(opcode & 255),0]
             } else { continue }
             index += 1; buffer.removeAll()
             return index == steps.count ? .complete : .next(steps[index].packet)
