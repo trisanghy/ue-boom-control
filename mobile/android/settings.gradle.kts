@@ -6,8 +6,24 @@ pluginManagement {
             }
         }
     }
-    repositories { google(); mavenCentral(); gradlePluginPortal() }
+    repositories {
+        google()
+        if (System.getenv("BOOM_CENTRAL_ALTERNATE") == "1") {
+            maven { url = uri("https://repo1.maven.org/maven2/") }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
 }
-dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        if (System.getenv("BOOM_CENTRAL_ALTERNATE") == "1") {
+            maven { url = uri("https://repo1.maven.org/maven2/") }
+        }
+        mavenCentral()
+    }
+}
 rootProject.name = "BoomControl"
 include(":app")

@@ -23,6 +23,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+          cache-read-only: false
       - name: Prepare local artwork
         run: |
           python3 -m venv /tmp/boom-lab-art
@@ -81,22 +82,25 @@ jobs:
           test -x "$MANAGER"
           export ANDROID_HOME="$SDK"
           "$MANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
-          # Resolve Android Gradle dependencies online. Offline plugin resolution
-          # can fail without an "offline mode" message and skip the online fallback.
+          # Prefer a complete cached build, and never invalidate usable cached
+          # dependencies merely because a remote repository is temporarily unavailable.
           log="$RUNNER_TEMP/boom-lab-gradle.log"
-          for attempt in 1 2 3; do
-            refresh=()
-            if [ "$attempt" != 1 ]; then refresh+=(--refresh-dependencies); fi
-            if gradle "${refresh[@]}" --no-daemon :app:testDebugUnitTest :app:assembleDebug > "$log" 2>&1; then
+          resolution_error='status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset|Could not find|Could not resolve|Plugin .* was not found|Could not get resource|Temporary failure in name resolution|UnknownHostException|No cached version|offline mode'
+          built=false
+          for attempt in 0 1 2 3; do
+            flags=()
+            if [ "$attempt" = 0 ]; then flags+=(--offline); fi
+            if [ "$attempt" -ge 2 ]; then export BOOM_CENTRAL_ALTERNATE=1; fi
+            if gradle "${flags[@]}" --no-daemon :app:testDebugUnitTest :app:assembleDebug > "$log" 2>&1; then
               cat "$log"
+              built=true
               break
             fi
             cat "$log"
-            # Retry only repository/dependency resolution failures. Do not retry
-            # compiler or test failures.
-            if [ "$attempt" = 3 ] || ! grep -Eqi 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset|Could not find|Could not resolve|Plugin .* was not found|Could not get resource|Temporary failure in name resolution|UnknownHostException' "$log"; then exit 1; fi
-            sleep $((attempt*30))
+            if [ "$attempt" = 3 ] || ! grep -Eqi "$resolution_error" "$log"; then exit 1; fi
+            if [ "$attempt" -gt 0 ]; then sleep $((attempt*20)); fi
           done
+          test "$built" = true
           mkdir -p ../../dist/lab
           signer="$SDK/build-tools/35.0.0/apksigner"
           version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
