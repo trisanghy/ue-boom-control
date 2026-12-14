@@ -411,6 +411,7 @@ class MainActivity : Activity() {
         recoveryAddress=classic?.address;recoveryRoute=routedToSpeaker()
     }
     private fun autoVolumeRecovery(){
+        if(observationPriority())return
         if(labHciCapture)return
         if(labEqDialog?.isShowing==true)return
         if(magicSession!=null)return
@@ -526,7 +527,7 @@ class MainActivity : Activity() {
         val work=Runnable{
             wakeProbeTask=null
             if(destroyed || classic!=selected || token!=powerEpoch)return@Runnable
-            val blocked=busy || gattBusy || activePower!=null || queuedPower!=null || scanDialog!=null || scanCallback!=null || ScheduleService.running || LabLedService.inFlight || labHciCapture
+            val blocked=observationPriority() || busy || gattBusy || activePower!=null || queuedPower!=null || scanDialog!=null || scanCallback!=null || ScheduleService.running || LabLedService.inFlight || labHciCapture
             when(PowerPolicy.wakeProbe(wakeRequestedAt,SystemClock.elapsedRealtime(),PowerPolicy.wakeComplete(routedToSpeaker(),freshVolumeEvidence()),foreground,wakeProbeAttempts,blocked)){
                 PowerPolicy.WakeProbe.STOP->return@Runnable
                 PowerPolicy.WakeProbe.WAIT->{scheduleWakeRead(token,700L);return@Runnable}
@@ -585,7 +586,36 @@ class MainActivity : Activity() {
     private var connectionSample:ConnectionSample?=null
     private var connectionScan:ScanCallback?=null
     private var connectionScanner:BluetoothLeScanner?=null
+    private data class PendingConnectionObservation(val owner:String,val started:Long)
+    private var pendingConnectionObservation:PendingConnectionObservation?=null
+    private fun observationPriority()=pendingConnectionObservation!=null || connectionScan!=null
+    private fun observationBlocked()=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume || ScheduleService.running || LabLedService.inFlight || scanCallback!=null || scanDialog!=null || labHciCapture || magicSession!=null || labQueuedAction!=null || labControlStress!=null
+    private fun queueConnectionObservation(){
+        if(destroyed || !foreground || connectionScan!=null || pendingConnectionObservation!=null)return
+        val target=classic?.address ?: return
+        val pending=PendingConnectionObservation(target,SystemClock.elapsedRealtime())
+        pendingConnectionObservation=pending
+        stopMagic()
+        feedback("Đã nhận kiểm tra · đang chờ Bluetooth rảnh.",20000L)
+        pollConnectionObservation(pending)
+    }
+    private fun pollConnectionObservation(pending:PendingConnectionObservation){
+        if(pendingConnectionObservation!==pending)return
+        if(destroyed || !foreground || classic?.address!=pending.owner){stopConnectionObservation();return}
+        if(!observationBlocked()){
+            pendingConnectionObservation=null
+            observeConnection(true)
+            return
+        }
+        if(SystemClock.elapsedRealtime()-pending.started>=20000L){
+            pendingConnectionObservation=null
+            feedback("Chưa thể kiểm tra: thao tác Bluetooth chưa kết thúc. Không gửi lệnh nguồn.")
+            return
+        }
+        main.postDelayed({pollConnectionObservation(pending)},250L)
+    }
     private fun stopConnectionObservation(){
+        pendingConnectionObservation=null
         val cb=connectionScan;connectionScan=null
         if(cb!=null)runCatching{connectionScanner?.stopScan(cb)}
         connectionScanner=null
@@ -599,10 +629,10 @@ class MainActivity : Activity() {
     private fun observeConnection(manual:Boolean,attempt:Int=0){
         if(destroyed || !foreground)return
         val selected=classic ?: return
-        if(connectionScan!=null)return
-        if(connectionBusy() && (busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume || ScheduleService.running || LabLedService.inFlight) || scanCallback!=null || scanDialog!=null || labHciCapture){
+        if(connectionScan!=null || pendingConnectionObservation!=null)return
+        if(observationBlocked()){
             if(!manual && attempt<4)main.postDelayed({if(classic==selected && wakeRequestedAt>0 && !powerRequestedOff)observeConnection(false,attempt+1)},1000L)
-            else if(manual)feedback("Bluetooth đang bận. Thử kiểm tra lại.")
+            else if(manual)queueConnectionObservation()
             return
         }
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED))return
@@ -611,6 +641,8 @@ class MainActivity : Activity() {
         val model=labCachedCode(selected.address)?.let{LabIdentity.lookup(it)?.model}
         val bound=linkedBle()?.address
         val flagsSeen=linkedSetOf<Int>()
+        val rawLayouts=linkedSetOf<String>()
+        connectionSample=null
         var seen=0
         var verifiedCount=0
         val wakeToken=manualWakeGeneration
@@ -626,6 +658,11 @@ class MainActivity : Activity() {
                 val exact=LabAutoSelection.same(result.device.address,selected.address) || LabAutoSelection.same(result.device.address,bound)
                 if(!exact && proof==null && flags==null)return@post
                 seen++
+                // Diagnostic only: matching known radio, no raw identifiers or full payloads.
+                if(exact && data!=null && rawLayouts.size<12){
+                    val byte4=data.getOrNull(4)?.let{String.format(java.util.Locale.US,"%02X",it.toInt() and 255)} ?: "?"
+                    rawLayouts.add("len="+data.size+", b4="+byte4+", FE61="+fe61)
+                }
                 if(flags!=null)flagsSeen.add(flags)
                 if(proof!=null){verifiedCount++;connectionSample=ConnectionSample(selected.address,SystemClock.elapsedRealtime(),proof,null)}
                 else if(flags!=null)connectionSample=ConnectionSample(selected.address,SystemClock.elapsedRealtime(),null,flags)
@@ -646,6 +683,7 @@ class MainActivity : Activity() {
             if(destroyed || !foreground || classic!=selected)return@postDelayed
             val raw=flagsSeen.joinToString(","){String.format(java.util.Locale.US,"0x%02X",it)}
             val state=observedConnection()
+            val diagnostics="Model: "+(model ?: "chưa xác định")+" · "+seen+" gói BLE · cờ: "+raw.ifBlank{"chưa có"}+" · 0x0003: "+rawLayouts.joinToString(" / ").ifBlank{"chưa thấy"}
             bleTrace("Connection observation: model="+(model ?: "unknown")+" packets="+seen+" verified="+verifiedCount+" flags="+raw+" local="+routedToSpeaker()+" state="+state)
             if(manual){
                 val message=when(state){
@@ -657,7 +695,7 @@ class MainActivity : Activity() {
                     LabConnectionObservation.State.UNKNOWN->if(raw.isNotEmpty())"BOOM 3: byte trạng thái "+raw+" · chưa xác minh ý nghĩa." else "Chưa xác định được trạng thái loa."
                 }
                 feedback(message,8000L)
-                showChoices("Kiểm tra kết nối loa",message+" · "+seen+" gói BLE.",listOf(Choice("Mở Bluetooth hệ thống"){openSystemBluetooth()}))
+                showChoices("Kiểm tra kết nối loa",message+"\n"+diagnostics,listOf(Choice("Mở Bluetooth hệ thống"){openSystemBluetooth()}))
             }
             sync()
             if(!manual && verifiedCount>=2 && state==LabConnectionObservation.State.OTHER_LIKELY && wakeToken==manualWakeGeneration && !powerRequestedOff && activePower==null && queuedPower==null && !busy && !gattBusy){
@@ -1517,6 +1555,7 @@ class MainActivity : Activity() {
         main.post(verify)
     }
     private fun labRemotePoll(){
+        if(observationPriority())return
         if(labControlStress!=null)return
         val device=classic ?: return
         val address=device.address
@@ -1928,6 +1967,7 @@ class MainActivity : Activity() {
     private fun labLogLabel(address:String)=if(labLogAddress==address)labLogStatus else ""
     private fun labLogFile(address:String)=LabBatteryLog.file(filesDir,address)
     private fun labLogPoll(manual:Boolean=false){
+        if(observationPriority())return
         if(labHciCapture)return
         if(labControlStress!=null)return
         val device=classic ?: return
@@ -2455,6 +2495,7 @@ class MainActivity : Activity() {
         showThemedDialog(dialog,compact=true)
     }
     private fun labMaybeIdentify():Boolean{
+        if(observationPriority())return false
         if(labHciCapture)return false
         val device=classic ?: return false
         if(labIdentityComplete(device.address)){
@@ -2790,6 +2831,7 @@ class MainActivity : Activity() {
         magicPoll()
     }
     private fun magicPoll(){
+        if(observationPriority())return
         if(labHciCapture)return
         if(labControlStress!=null)return
         val device=classic ?: return
@@ -5590,6 +5632,7 @@ class MainActivity : Activity() {
         pollSoundSetting()
     }
     private fun pollSoundSetting():Boolean{
+        if(observationPriority())return false
         if(destroyed || !foreground || soundReading || connectionBusy() || !powerReady() || powerRequestedOff || labHciCapture || labControlStress!=null || magicSession!=null || labProbeRun!=null || labProgressRemoteActive ||
             labQueuedAction!=null || desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute || micState!=0 || draggingVolume || mediaDragging)return false
         val visible=themedDialogs.lastOrNull()
@@ -5818,6 +5861,7 @@ class MainActivity : Activity() {
         if(desiredVolume.get()>=0)startLiveVolume()
     }
     private fun autoBattery():Boolean{
+        if(observationPriority())return false
         if(labVoiceWaiting || labVoiceReading || labVoiceStop!=null)return false
         if(labHciCapture)return false
         if(labEqDialog?.isShowing==true)return false
@@ -6188,7 +6232,7 @@ class MainActivity : Activity() {
             Choice("Bật loa",enabled=selected && powerReady()){if(classic!=null && powerReady())requestPower(true)},
             Choice("Tắt loa",enabled=selected && userPowerReady()){if(classic!=null && userPowerReady())requestPower(false)},
             Choice("Mở Bluetooth hệ thống"){openSystemBluetooth()},
-            Choice("Kiểm tra kết nối loa (LAB)",enabled=selected){withPermission{observeConnection(true)}}
+            Choice("Kiểm tra kết nối loa (LAB)",enabled=selected){withPermission{queueConnectionObservation()}}
         ))
     }
     private fun wake() = withPermission {
