@@ -737,8 +737,7 @@ struct Home: View {
             section("Ngôn ngữ ứng dụng")
             card {
                 Picker(tr("Ngôn ngữ"), selection: $appLanguage) {
-                    Text("Tiếng Việt").tag("vi")
-                    Text("English").tag("en")
+                    ForEach(AppLanguage.choices,id: \.self) { code in Text(ExtraUILanguage.name(code)).tag(code) }
                 }.pickerStyle(.menu)
             }
             section("Kết nối")
@@ -852,7 +851,7 @@ struct Home: View {
             }
         }
         .foregroundStyle(.white).preferredColorScheme(.dark).tint(tint)
-        .environment(\.locale, Locale(identifier: appLanguage == "vi" ? "vi_VN" : "en_US"))
+        .environment(\.locale, Locale(identifier: AppLanguage.normalize(appLanguage)))
         .statusBarHidden(expanded && hideBars)
         .persistentSystemOverlays(expanded && hideBars ? .hidden : .automatic)
         .allowsHitTesting(!modeSwitching || sheet != nil)

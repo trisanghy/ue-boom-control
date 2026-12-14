@@ -5,8 +5,8 @@ import java.util.Locale
 /** Presentation only: never use localized strings for protocol decisions or stored identifiers. */
 internal object UiLanguage {
     const val key="uiLanguage.v1"
-    val choices=listOf("vi" to "Tiếng Việt","en" to "English")
-    fun normalize(code:String?)=if(code=="vi")"vi" else "en"
+    val choices=ExtraUiLanguage.choices
+    fun normalize(code:String?)=choices.firstOrNull{it.first==code}?.first ?: "en"
     private val exact=mapOf(
         "Tắt đèn" to "Off",
         "Sáng liên tục" to "Solid",
@@ -644,7 +644,11 @@ internal object UiLanguage {
         "Đọc thông tin bổ sung" to "Read additional information",
         "Ghi dữ liệu pin" to "Record battery data"
     )
-    fun text(value:String,code:String?):String{
+    fun text(value:String,code:String?):String {
+        val selected=normalize(code)
+        return if(selected=="vi")value else ExtraUiLanguage.text(english(value,"en"),selected)
+    }
+    private fun english(value:String,code:String?):String{
         if(normalize(code)=="vi" || value.isEmpty())return value
         exact[value]?.let{return it}
         if(value.startsWith("✓  "))return "✓  "+text(value.drop(3),code)

@@ -2,9 +2,13 @@ import Foundation
 
 enum AppLanguage {
     static let key = "uiLanguage.v1"
-    static let choices = ["vi", "en"]
-    static func normalize(_ code: String?) -> String { code == "vi" ? "vi" : "en" }
+    static let choices = ExtraUILanguage.choices.map { $0.0 }
+    static func normalize(_ code: String?) -> String { ExtraUILanguage.normalize(code) }
     static func text(_ value: String, _ language: String? = nil) -> String {
+        let selected = normalize(language ?? UserDefaults.standard.string(forKey:key))
+        return selected == "vi" ? value : ExtraUILanguage.text(english(value,"en"),selected)
+    }
+    private static func english(_ value: String, _ language: String? = nil) -> String {
         guard normalize(language ?? UserDefaults.standard.string(forKey: key)) != "vi" else { return value }
         if let translation = exact[value] { return translation }
         if value.contains("\n") { return value.components(separatedBy: "\n").map { text($0, language) }.joined(separator: "\n") }
