@@ -411,7 +411,7 @@ class MainActivity : Activity() {
         recoveryAddress=classic?.address;recoveryRoute=routedToSpeaker()
     }
     private fun autoVolumeRecovery(){
-        if(labHciCapture)return
+        if(handoffPriority() || labHciCapture)return
         if(labEqDialog?.isShowing==true)return
         if(magicSession!=null)return
         if(labQueuedAction!=null)return
@@ -582,10 +582,43 @@ class MainActivity : Activity() {
     // ACK and local A2DP loss are not proof of physical standby on another host.
     private data class HandoffCycle(val address:String,val host:String,val started:Long,val hadAudio:Boolean,var ackAt:Long=0L,var disconnectedAt:Long=0L)
     private var handoffCycle:HandoffCycle?=null
+    private data class PendingHandoff(val address:String,val started:Long)
+    private var pendingHandoff:PendingHandoff?=null
+    private fun handoffPriority()=pendingHandoff!=null || handoffCycle!=null
     private fun cancelHandoff(message:String?=null){
-        if(handoffCycle==null)return
-        handoffCycle=null
+        if(!handoffPriority())return
+        pendingHandoff=null;handoffCycle=null
         message?.let{feedback(it,6500L)}
+    }
+    private fun queueHandoff(selected:BluetoothDevice){
+        val pending=PendingHandoff(selected.address,SystemClock.elapsedRealtime())
+        pendingHandoff=pending
+        stopMagic()
+        // Passive reads are disposable; never close an active power-command socket.
+        if(passiveVolumeSocket && activePower==null && queuedPower==null && !labHciCapture){
+            recoveryEpoch++;runCatching{socket?.close()}
+        }
+        if(gattBusy && bleTask==BleTask.BATTERY && activePower==null && !labHciCapture){
+            closeGatt();pendingBattery=false
+        }
+        feedback("Đã nhận lệnh · đang chờ Bluetooth rảnh…",6500L)
+        sync()
+        pollPendingHandoff(pending)
+    }
+    private fun pollPendingHandoff(pending:PendingHandoff){
+        if(pendingHandoff!==pending)return
+        if(destroyed || !foreground || classic?.address!=pending.address || labHciCapture){
+            cancelHandoff();return
+        }
+        if(SystemClock.elapsedRealtime()-pending.started>=50_000L){
+            cancelHandoff("Bluetooth chưa rảnh sau khi chờ. Không gửi lệnh nguồn.");sync();return
+        }
+        if(powerReady() && !connectionBusy() && magicSession==null && labQueuedAction==null){
+            pendingHandoff=null
+            connectToThisPhone()
+            sync();return
+        }
+        main.postDelayed({pollPendingHandoff(pending)},250L)
     }
     private fun markHandoffOffAck(){
         handoffCycle?.takeIf{it.address==classic?.address && it.ackAt==0L}?.let{it.ackAt=SystemClock.elapsedRealtime()}
@@ -637,14 +670,13 @@ class MainActivity : Activity() {
     }
     private fun connectToThisPhone() = withPermission {
         if(destroyed || !foreground)return@withPermission
-        if(handoffCycle!=null){cancelHandoff("Đã hủy tự bật lại.");sync();return@withPermission}
+        if(handoffPriority()){cancelHandoff("Đã hủy yêu cầu kết nối.");sync();return@withPermission}
         if(classic==null && !autoSelectClassic(true)){chooseClassic();return@withPermission}
         val selected=classic ?: return@withPermission
         if(selected.bondState!=BluetoothDevice.BOND_BONDED){feedback("Loa chưa ghép đôi.");return@withPermission}
-        if(!powerReady() || connectionBusy() || labHciCapture){
-            val message="Bluetooth đang bận. Thử lại sau."
-            feedback(message);Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
-            return@withPermission
+        if(labHciCapture){feedback("Đang ghi Bluetooth; dừng ghi trước khi kết nối.");return@withPermission}
+        if(!powerReady() || connectionBusy() || magicSession!=null || labQueuedAction!=null){
+            queueHandoff(selected);return@withPermission
         }
         val host=selected.address.takeIf{preferDirectVolume(it)}?.let{prefs.getString("lab.wakeHost."+it,null)}
         val targeted=host!=null && Protocol.wakePayload(host).take(6).any{it!=0.toByte()}
@@ -1475,7 +1507,7 @@ class MainActivity : Activity() {
         main.post(verify)
     }
     private fun labRemotePoll(){
-        if(labControlStress!=null)return
+        if(handoffPriority() || labControlStress!=null)return
         val device=classic ?: return
         val address=device.address
         if(!labRuntimeAllowed(address) || labRemoteBusy || labUploadBusy || labProgressRemoteActive || !labRemoteEnabled(address))return
@@ -1886,7 +1918,7 @@ class MainActivity : Activity() {
     private fun labLogLabel(address:String)=if(labLogAddress==address)labLogStatus else ""
     private fun labLogFile(address:String)=LabBatteryLog.file(filesDir,address)
     private fun labLogPoll(manual:Boolean=false){
-        if(labHciCapture)return
+        if(handoffPriority() || labHciCapture)return
         if(labControlStress!=null)return
         val device=classic ?: return
         val address=device.address
@@ -2413,7 +2445,7 @@ class MainActivity : Activity() {
         showThemedDialog(dialog,compact=true)
     }
     private fun labMaybeIdentify():Boolean{
-        if(labHciCapture)return false
+        if(handoffPriority() || labHciCapture)return false
         val device=classic ?: return false
         if(labIdentityComplete(device.address)){
             if(batteryLinkedBle()!=null && !connectionBusy() && labQueuedAction==null && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence()) && !prefs.getBoolean("lab.infoChecked."+device.address,false) && labInfoAttempts.add(device.address)){
@@ -2748,7 +2780,7 @@ class MainActivity : Activity() {
         magicPoll()
     }
     private fun magicPoll(){
-        if(labHciCapture)return
+        if(handoffPriority() || labHciCapture)return
         if(labControlStress!=null)return
         val device=classic ?: return
         val action=magicEffectiveAction()
@@ -5080,10 +5112,10 @@ class MainActivity : Activity() {
         ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume
         expirePowerEvidence()
         setTextIfChanged(title,displayName())
-        setTextIfChanged(status,when { handoffCycle!=null -> if(handoffCycle?.ackAt==0L)"● Đang tắt loa để kết nối lại" else "● Đang chờ trước khi bật lại";activePower==true || queuedPower==true -> "● Đang bật loa";activePower==false || queuedPower==false -> "● Đang tắt loa";waitingForOff() -> "● Đang chờ loa ngắt kết nối";powerRequestedOff -> if(offSettled && offRouteSeen && !routedToSpeaker())"○ Loa đã ngắt kết nối" else "○ Đã gửi tắt · chưa xác nhận";wakeRequestedAt>0 -> if(routedToSpeaker())"● Đã nối âm thanh · đang nối điều khiển" else if(freshVolumeEvidence())"● Đã nối điều khiển · đang nối âm thanh" else "● Đã gửi bật · chờ kết nối";wakeReconnectNeeded -> if(routedToSpeaker())"● Đã nối âm thanh · chạm để nối điều khiển" else if(freshVolumeEvidence())"● Đã nối điều khiển · chạm để nối âm thanh" else "○ Chạm để kết nối lại loa";freshVolumeEvidence() -> if(routedToSpeaker())"● Loa đã kết nối" else "● Đã nối điều khiển";routedToSpeaker() -> "● Đã nối âm thanh";busy || gattBusy -> "● Đang đồng bộ";classic!=null -> "○ Chưa rõ nguồn";else -> "○ Chưa chọn loa" })
+        setTextIfChanged(status,when { pendingHandoff!=null -> "● Đã nhận lệnh · đang chờ Bluetooth";handoffCycle!=null -> if(handoffCycle?.ackAt==0L)"● Đang tắt loa để kết nối lại" else "● Đang chờ trước khi bật lại";activePower==true || queuedPower==true -> "● Đang bật loa";activePower==false || queuedPower==false -> "● Đang tắt loa";waitingForOff() -> "● Đang chờ loa ngắt kết nối";powerRequestedOff -> if(offSettled && offRouteSeen && !routedToSpeaker())"○ Loa đã ngắt kết nối" else "○ Đã gửi tắt · chưa xác nhận";wakeRequestedAt>0 -> if(routedToSpeaker())"● Đã nối âm thanh · đang nối điều khiển" else if(freshVolumeEvidence())"● Đã nối điều khiển · đang nối âm thanh" else "● Đã gửi bật · chờ kết nối";wakeReconnectNeeded -> if(routedToSpeaker())"● Đã nối âm thanh · chạm để nối điều khiển" else if(freshVolumeEvidence())"● Đã nối điều khiển · chạm để nối âm thanh" else "○ Chạm để kết nối lại loa";freshVolumeEvidence() -> if(routedToSpeaker())"● Loa đã kết nối" else "● Đã nối điều khiển";routedToSpeaker() -> "● Đã nối âm thanh";busy || gattBusy -> "● Đang đồng bộ";classic!=null -> "○ Chưa rõ nguồn";else -> "○ Chưa chọn loa" })
         status.setOnClickListener(if(wakeReconnectNeeded) View.OnClickListener{wakeReconnectMenu()} else null)
         status.isClickable=wakeReconnectNeeded
-        status.visibility=if(handoffCycle!=null || wakeReconnectNeeded || wakeRequestedAt>0 || routedToSpeaker()!=freshVolumeEvidence())View.VISIBLE else View.GONE
+        status.visibility=if(handoffPriority() || wakeReconnectNeeded || wakeRequestedAt>0 || routedToSpeaker()!=freshVolumeEvidence())View.VISIBLE else View.GONE
         pin.setTextColor(if(batteryValue!=null)accent else 0xffa6afc3.toInt());batteryIcon(pin,if(batteryValue!=null)accent else 0xffa6afc3.toInt())
         val dimmed=!wantsOff() || activePower==false
         updateBackdrop(dimmed)
@@ -5127,8 +5159,8 @@ class MainActivity : Activity() {
             // A disconnected speaker is exactly when this action is needed.
             // Keep it visible and tappable; the click handler gates actual Bluetooth work.
             icon(reconnectButton,"handoff",if(connectedHere)accent else Color.WHITE,23)
-            (reconnectButton as? VectorButton)?.setLoading(handoffCycle!=null,Color.WHITE)
-            val reconnectStyle="reconnect/$connectedHere/${handoffCycle!=null}/$accent"
+            (reconnectButton as? VectorButton)?.setLoading(handoffPriority(),Color.WHITE)
+            val reconnectStyle="reconnect/$connectedHere/${handoffPriority()}/$accent"
             if(reconnectButton.tag!=reconnectStyle){
                 reconnectButton.tag=reconnectStyle
                 reconnectButton.background=bg(if(connectedHere)translucent(accent,0.16f) else 0x30ffffff,24)
@@ -5566,6 +5598,7 @@ class MainActivity : Activity() {
         pollSoundSetting()
     }
     private fun pollSoundSetting():Boolean{
+        if(handoffPriority())return false
         if(destroyed || !foreground || soundReading || connectionBusy() || !powerReady() || powerRequestedOff || labHciCapture || labControlStress!=null || magicSession!=null || labProbeRun!=null || labProgressRemoteActive ||
             labQueuedAction!=null || desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute || micState!=0 || draggingVolume || mediaDragging)return false
         val visible=themedDialogs.lastOrNull()
@@ -5794,6 +5827,7 @@ class MainActivity : Activity() {
         if(desiredVolume.get()>=0)startLiveVolume()
     }
     private fun autoBattery():Boolean{
+        if(handoffPriority())return false
         if(labVoiceWaiting || labVoiceReading || labVoiceStop!=null)return false
         if(labHciCapture)return false
         if(labEqDialog?.isShowing==true)return false
