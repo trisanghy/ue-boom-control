@@ -641,7 +641,11 @@ class MainActivity : Activity() {
         if(classic==null && !autoSelectClassic(true)){chooseClassic();return@withPermission}
         val selected=classic ?: return@withPermission
         if(selected.bondState!=BluetoothDevice.BOND_BONDED){feedback("Loa chưa ghép đôi.");return@withPermission}
-        if(!powerReady() || connectionBusy() || labHciCapture){feedback("Bluetooth đang bận. Thử lại sau.");return@withPermission}
+        if(!powerReady() || connectionBusy() || labHciCapture){
+            val message="Bluetooth đang bận. Thử lại sau."
+            feedback(message);Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
+            return@withPermission
+        }
         val host=selected.address.takeIf{preferDirectVolume(it)}?.let{prefs.getString("lab.wakeHost."+it,null)}
         val targeted=host!=null && Protocol.wakePayload(host).take(6).any{it!=0.toByte()}
         val audioConnected=routedToSpeaker()
@@ -5120,9 +5124,16 @@ class MainActivity : Activity() {
         powerButton.isEnabled=userPowerReady()
         if(::reconnectButton.isInitialized){
             val connectedHere=routedToSpeaker() && classic?.address?.equals(activeMediaAddress(),true)==true && freshVolumeEvidence()
-            icon(reconnectButton,"handoff",if(connectedHere)accent else 0xffa6afc3.toInt(),23)
-            (reconnectButton as? VectorButton)?.setLoading(handoffCycle!=null,accent)
-            reconnectButton.isEnabled=handoffCycle!=null || (powerReady() && !connectionBusy() && !labHciCapture)
+            // A disconnected speaker is exactly when this action is needed.
+            // Keep it visible and tappable; the click handler gates actual Bluetooth work.
+            icon(reconnectButton,"handoff",if(connectedHere)accent else Color.WHITE,23)
+            (reconnectButton as? VectorButton)?.setLoading(handoffCycle!=null,Color.WHITE)
+            val reconnectStyle="reconnect/$connectedHere/${handoffCycle!=null}/$accent"
+            if(reconnectButton.tag!=reconnectStyle){
+                reconnectButton.tag=reconnectStyle
+                reconnectButton.background=bg(if(connectedHere)translucent(accent,0.16f) else 0x30ffffff,24)
+            }
+            reconnectButton.isEnabled=true
         }
         scheduleWakeUi()
         speakerArt.isEnabled=true
