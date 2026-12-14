@@ -11,6 +11,16 @@ class MobileUpdatePolicyTest {
         assertFalse(MobileUpdatePolicy.newer("0.4.57-lab.1","0.4.56"))
         assertFalse(MobileUpdatePolicy.newer("0.4.57","invalid"))
     }
+    @Test fun stableAndMobileAreDistinct(){
+        val stable=MobileUpdatePolicy.Channel.STABLE
+        val mobile=MobileUpdatePolicy.Channel.MOBILE
+        assertEquals(stable,MobileUpdatePolicy.channel("android-v0.4.86",false))
+        assertEquals(mobile,MobileUpdatePolicy.channel("android-v0.4.88",true))
+        assertEquals(mobile,MobileUpdatePolicy.channel("mobile-preview-android-v0.4.88",true))
+        assertEquals(mobile,MobileUpdatePolicy.channel("mobile-preview-android-v0.4.88",false))
+        assertNull(MobileUpdatePolicy.channel("lab-android-v0.4.99",false))
+        assertFalse(MobileUpdatePolicy.newer("0.4.86","0.4.88"))
+    }
     @Test fun legacyAndPreviewBridge(){
         assertEquals("0.4.88",MobileUpdatePolicy.versionFromTag("android-v0.4.88"))
         assertEquals("0.4.88",MobileUpdatePolicy.versionFromTag("mobile-preview-android-v0.4.88"))
