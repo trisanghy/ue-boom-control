@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 210752539e7aa2a9479873204f139e435232222d
+          ref: 8fe6c5c546f26a605b395e7ce6ace3c0cf27bcdf
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -141,7 +141,7 @@ jobs:
           set -euo pipefail
           cd "$(git rev-parse --show-toplevel)"
           source=$(git rev-parse HEAD)
-          test "$source" = "210752539e7aa2a9479873204f139e435232222d"
+          test "$source" = "8fe6c5c546f26a605b395e7ce6ace3c0cf27bcdf"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$source" || { echo "::error::Main advanced; refuse stale release."; exit 1; }
           (cd dist/android; sha256sum -c SHA256SUMS.txt)
           tag=android-v0.4.91
