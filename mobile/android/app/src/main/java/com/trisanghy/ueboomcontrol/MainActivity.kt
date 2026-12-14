@@ -578,10 +578,66 @@ class MainActivity : Activity() {
         main.postDelayed({if(!destroyed && powerEpoch==token)sync()},45100L)
         sync()
     }
-    // Explicit user action only. Reuse the verified bonded speaker and learned local
-    // host; never send OFF or try a guessed host to obtain an audio connection.
+    // Explicit power-cycle experiment on the selected bonded speaker only.
+    // ACK and local A2DP loss are not proof of physical standby on another host.
+    private data class HandoffCycle(val address:String,val host:String,val started:Long,val hadAudio:Boolean,var ackAt:Long=0L,var disconnectedAt:Long=0L)
+    private var handoffCycle:HandoffCycle?=null
+    private fun cancelHandoff(message:String?=null){
+        if(handoffCycle==null)return
+        handoffCycle=null
+        message?.let{feedback(it,6500L)}
+    }
+    private fun markHandoffOffAck(){
+        handoffCycle?.takeIf{it.address==classic?.address && it.ackAt==0L}?.let{it.ackAt=SystemClock.elapsedRealtime()}
+    }
+    private fun startHandoffCycle(selected:BluetoothDevice,host:String){
+        if(handoffCycle!=null || !powerReady() || connectionBusy())return
+        if(linkedBle()==null){
+            feedback("Chưa xác minh BLE để bật lại. Hãy kết nối loa một lần trước.")
+            return
+        }
+        val cycle=HandoffCycle(selected.address,host,SystemClock.elapsedRealtime(),routedToSpeaker())
+        handoffCycle=cycle
+        feedback("Đang tắt loa để kết nối lại…",6500L)
+        requestPower(false,fromHandoff=true)
+        pollHandoff(cycle)
+    }
+    private fun pollHandoff(cycle:HandoffCycle){
+        if(handoffCycle!==cycle)return
+        val selected=classic
+        if(destroyed || !foreground || selected?.address!=cycle.address || labHciCapture){
+            cancelHandoff();return
+        }
+        val now=SystemClock.elapsedRealtime()
+        val connected=routedToSpeaker()
+        if(connected)cycle.disconnectedAt=0L
+        else if(cycle.disconnectedAt==0L)cycle.disconnectedAt=now
+        val idle=!busy && !gattBusy && activePower==null && queuedPower==null && !ScheduleService.running && !LabLedService.inFlight && !liveVolume && scanDialog==null && scanCallback==null
+        when(HandoffCyclePolicy.next(now,cycle.started,cycle.ackAt,cycle.hadAudio,connected,cycle.disconnectedAt,idle)){
+            HandoffCyclePolicy.Step.ABORT->{
+                cancelHandoff("Chưa xác nhận được lệnh tắt; không tự bật lại. Có thể dùng nút nguồn.")
+                sync();return
+            }
+            HandoffCyclePolicy.Step.WAKE->{
+                val host=prefs.getString("lab.wakeHost."+cycle.address,null)
+                if(host!=cycle.host || !preferDirectVolume(cycle.address) || linkedBle()==null || !runCatching{Protocol.power(cycle.host,true)}.isSuccess){
+                    cancelHandoff("Host hoặc BLE đã thay đổi; không tự bật lại.");sync();return
+                }
+                cancelHandoff()
+                // For a remote host we have OFF ACK + delay, not physical standby evidence.
+                bleTrace(if(cycle.hadAudio)"Handoff: OFF ACK and local A2DP loss; targeted wake" else "Handoff: OFF ACK and timed wait; standby unverified; targeted wake")
+                feedback("Đang bật lại theo host máy này…",6500L)
+                offSettled=true
+                requestPower(true,fromHandoff=true)
+                return
+            }
+            HandoffCyclePolicy.Step.WAIT->Unit
+        }
+        main.postDelayed({pollHandoff(cycle)},250L)
+    }
     private fun connectToThisPhone() = withPermission {
         if(destroyed || !foreground)return@withPermission
+        if(handoffCycle!=null){cancelHandoff("Đã hủy tự bật lại.");sync();return@withPermission}
         if(classic==null && !autoSelectClassic(true)){chooseClassic();return@withPermission}
         val selected=classic ?: return@withPermission
         if(selected.bondState!=BluetoothDevice.BOND_BONDED){feedback("Loa chưa ghép đôi.");return@withPermission}
@@ -594,12 +650,10 @@ class MainActivity : Activity() {
             HostReconnectPolicy.Action.READY->feedback("Android đã chọn loa làm đầu ra nhạc.")
             HostReconnectPolicy.Action.RECOVER_CONTROL->recoverWakeConnection()
             HostReconnectPolicy.Action.TARGETED_WAKE->{
-                feedback("Đang thử kết nối theo host đã lưu…")
-                // requestPower uses verified discovery if no saved BLE binding exists.
-                // This is a known wake command, not a verified disconnect or host switch.
-                requestPower(true)
+                if(host!=null)startHandoffCycle(selected,host)
             }
             HostReconnectPolicy.Action.SYSTEM_AUDIO->{
+                if(targeted && host!=null && audioConnected){startHandoffCycle(selected,host);return@withPermission}
                 feedback(if(audioConnected)"Chọn loa làm đầu ra nhạc trong Bluetooth." else "Kết nối loa trong Bluetooth để xác minh host máy này.")
                 runCatching{startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}.onFailure{feedback("Không mở được Bluetooth.")}
             }
@@ -4805,7 +4859,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onResume(){super.onResume();foreground=true;ensureA2dpProfile();autoSelectClassic();classic?.address?.let{if(LabLedService.desired(this,it) && !LabLedService.enabled(it) && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)LabLedService.start(this,it)};checkVoiceUpdate();main.removeCallbacks(labBackgroundPoll);prefs.unregisterOnSharedPreferenceChangeListener(labModeListener);prefs.registerOnSharedPreferenceChangeListener(labModeListener);labStartBackgroundIfEnabled();labRefreshScreenPolicy();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};if(wakeRequestedAt>0)scheduleWakeRead(powerEpoch);requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){labVoiceWaitToken++;labVoiceWaiting=false;labVoiceStop?.invoke();labVoiceReading=false;labLedManualTest?.set(false);labStopLedRhythm();magicTapFinish("Ứng dụng rời màn hình");labControlStressStop();val address=classic?.address;val keep=address!=null && labRemoteEnabled(address) && LabBackgroundService.requestedFor(address);foreground=false;cancelWakeProbe();labRefreshScreenPolicy();if(!keep){if(labProgressRemoteActive)labStopProgress();labProbeStop();recoveryEpoch++}else if(labProbeRun!=null && labRemoteSuiteAddress!=address)labProbeStop();labProgressDialog?.dismiss();labBatchDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);main.removeCallbacks(labBackgroundPoll);if(keep)main.post(labBackgroundPoll);super.onPause()}
+    override fun onPause(){cancelHandoff();labVoiceWaitToken++;labVoiceWaiting=false;labVoiceStop?.invoke();labVoiceReading=false;labLedManualTest?.set(false);labStopLedRhythm();magicTapFinish("Ứng dụng rời màn hình");labControlStressStop();val address=classic?.address;val keep=address!=null && labRemoteEnabled(address) && LabBackgroundService.requestedFor(address);foreground=false;cancelWakeProbe();labRefreshScreenPolicy();if(!keep){if(labProgressRemoteActive)labStopProgress();labProbeStop();recoveryEpoch++}else if(labProbeRun!=null && labRemoteSuiteAddress!=address)labProbeStop();labProgressDialog?.dismiss();labBatchDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);main.removeCallbacks(labBackgroundPoll);if(keep)main.post(labBackgroundPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
         window.statusBarColor=base
@@ -5022,10 +5076,10 @@ class MainActivity : Activity() {
         ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume
         expirePowerEvidence()
         setTextIfChanged(title,displayName())
-        setTextIfChanged(status,when { activePower==true || queuedPower==true -> "● Đang bật loa";activePower==false || queuedPower==false -> "● Đang tắt loa";waitingForOff() -> "● Đang chờ loa ngắt kết nối";powerRequestedOff -> if(offSettled && offRouteSeen && !routedToSpeaker())"○ Loa đã ngắt kết nối" else "○ Đã gửi tắt · chưa xác nhận";wakeRequestedAt>0 -> if(routedToSpeaker())"● Đã nối âm thanh · đang nối điều khiển" else if(freshVolumeEvidence())"● Đã nối điều khiển · đang nối âm thanh" else "● Đã gửi bật · chờ kết nối";wakeReconnectNeeded -> if(routedToSpeaker())"● Đã nối âm thanh · chạm để nối điều khiển" else if(freshVolumeEvidence())"● Đã nối điều khiển · chạm để nối âm thanh" else "○ Chạm để kết nối lại loa";freshVolumeEvidence() -> if(routedToSpeaker())"● Loa đã kết nối" else "● Đã nối điều khiển";routedToSpeaker() -> "● Đã nối âm thanh";busy || gattBusy -> "● Đang đồng bộ";classic!=null -> "○ Chưa rõ nguồn";else -> "○ Chưa chọn loa" })
+        setTextIfChanged(status,when { handoffCycle!=null -> if(handoffCycle?.ackAt==0L)"● Đang tắt loa để kết nối lại" else "● Đang chờ trước khi bật lại";activePower==true || queuedPower==true -> "● Đang bật loa";activePower==false || queuedPower==false -> "● Đang tắt loa";waitingForOff() -> "● Đang chờ loa ngắt kết nối";powerRequestedOff -> if(offSettled && offRouteSeen && !routedToSpeaker())"○ Loa đã ngắt kết nối" else "○ Đã gửi tắt · chưa xác nhận";wakeRequestedAt>0 -> if(routedToSpeaker())"● Đã nối âm thanh · đang nối điều khiển" else if(freshVolumeEvidence())"● Đã nối điều khiển · đang nối âm thanh" else "● Đã gửi bật · chờ kết nối";wakeReconnectNeeded -> if(routedToSpeaker())"● Đã nối âm thanh · chạm để nối điều khiển" else if(freshVolumeEvidence())"● Đã nối điều khiển · chạm để nối âm thanh" else "○ Chạm để kết nối lại loa";freshVolumeEvidence() -> if(routedToSpeaker())"● Loa đã kết nối" else "● Đã nối điều khiển";routedToSpeaker() -> "● Đã nối âm thanh";busy || gattBusy -> "● Đang đồng bộ";classic!=null -> "○ Chưa rõ nguồn";else -> "○ Chưa chọn loa" })
         status.setOnClickListener(if(wakeReconnectNeeded) View.OnClickListener{wakeReconnectMenu()} else null)
         status.isClickable=wakeReconnectNeeded
-        status.visibility=if(wakeReconnectNeeded || wakeRequestedAt>0 || routedToSpeaker()!=freshVolumeEvidence())View.VISIBLE else View.GONE
+        status.visibility=if(handoffCycle!=null || wakeReconnectNeeded || wakeRequestedAt>0 || routedToSpeaker()!=freshVolumeEvidence())View.VISIBLE else View.GONE
         pin.setTextColor(if(batteryValue!=null)accent else 0xffa6afc3.toInt());batteryIcon(pin,if(batteryValue!=null)accent else 0xffa6afc3.toInt())
         val dimmed=!wantsOff() || activePower==false
         updateBackdrop(dimmed)
@@ -5067,7 +5121,8 @@ class MainActivity : Activity() {
         if(::reconnectButton.isInitialized){
             val connectedHere=routedToSpeaker() && classic?.address?.equals(activeMediaAddress(),true)==true && freshVolumeEvidence()
             icon(reconnectButton,"handoff",if(connectedHere)accent else 0xffa6afc3.toInt(),23)
-            reconnectButton.isEnabled=powerReady() && !connectionBusy() && !labHciCapture
+            (reconnectButton as? VectorButton)?.setLoading(handoffCycle!=null,accent)
+            reconnectButton.isEnabled=handoffCycle!=null || (powerReady() && !connectionBusy() && !labHciCapture)
         }
         scheduleWakeUi()
         speakerArt.isEnabled=true
@@ -5749,8 +5804,12 @@ class MainActivity : Activity() {
         return gattBusy
     }
     private fun toggleSpeakerPower(){if(canInterruptWakeForOff()){requestPower(false);return};if(powerReady()){if(wakeReconnectNeeded && !wantsOff())wakeReconnectMenu() else requestPower(!wantsOff())}}
-    private fun requestPower(on:Boolean){
-        if(LabLedService.inFlight){main.postDelayed({if(!destroyed && foreground)requestPower(on)},120L);return}
+    private fun requestPower(on:Boolean,fromHandoff:Boolean=false){
+        if(!fromHandoff)cancelHandoff()
+        if(LabLedService.inFlight){
+            if(fromHandoff){cancelHandoff("Bluetooth đang bận; đã dừng chuyển kết nối.");return}
+            main.postDelayed({if(!destroyed && foreground)requestPower(on)},120L);return
+        }
         stopMagic()
         recoveryEpoch++
         if(ScheduleService.running){feedback("Đang thực hiện lịch nền.");return}
@@ -5807,7 +5866,7 @@ class MainActivity : Activity() {
         }){s->
             started.set(true)
             Protocol.ack(s.inputStream,s.outputStream,byteArrayOf(2,1,0xb6.toByte()))
-            main.post{if(!destroyed && classic==target && powerEpoch==epoch)recordPowerSent(false)};null
+            main.post{if(!destroyed && classic==target && powerEpoch==epoch){markHandoffOffAck();recordPowerSent(false)}};null
         }
     }
     private enum class BleTask { VERIFY, BATTERY, WAKE, OFF, IDENTITY }
@@ -6052,7 +6111,10 @@ class MainActivity : Activity() {
         override fun onCharacteristicRead(g:BluetoothGatt,c:BluetoothGattCharacteristic,value:ByteArray,s:Int){receiveBattery(g,c,value.clone(),s)}
         override fun onCharacteristicWrite(g:BluetoothGatt,c:BluetoothGattCharacteristic,s:Int){main.post{
             if(gatt!==g || c.uuid!=powerId)return@post
-            if(s==BluetoothGatt.GATT_SUCCESS)recordPowerSent(bleTask==BleTask.WAKE)
+            if(s==BluetoothGatt.GATT_SUCCESS){
+                if(bleTask==BleTask.OFF && c.writeType==BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)markHandoffOffAck()
+                recordPowerSent(bleTask==BleTask.WAKE)
+            }
             finishBle(if(s==BluetoothGatt.GATT_SUCCESS)"Loa đã ACK lệnh BLE; nguồn chưa xác nhận." else "Gửi lệnh nguồn thất bại ($s).")
         }}
     }
