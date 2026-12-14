@@ -912,7 +912,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var wakeMatches = Set<UUID>()
     @Published var classic: [ClassicSpeaker] = []
     @Published var otherAudio: [ClassicSpeaker] = []
-    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); soundRequest = nil; mobileInfo.removeAll(); mobileVoicePickerOpen = false; mobileInfoAttempt = ""; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
+    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); chargeSamples = []; chargePollAt = .distantPast; soundRequest = nil; mobileInfo.removeAll(); mobileVoicePickerOpen = false; mobileInfoAttempt = ""; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
     @Published var classicBusy = false
     private var classicSession: ClassicCommandSession?
     private var volumeSession: DirectVolumeSession?
@@ -975,6 +975,34 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var battery: Int?
     @Published private(set) var batteryUpdatedAt: Date?
     private var batteryPoll = BatteryPollPolicy()
+    @Published private(set) var chargeSamples: [MacChargeSample] = []
+    private var chargePollAt = Date.distantPast
+    var chargeSupported: Bool { exactMobileProfile("BOOM 3","1.4.38") != nil }
+    var freshChargeSample: MacChargeSample? {
+        chargeSamples.last.flatMap { (0...120).contains(Date().timeIntervalSince($0.at)) ? $0 : nil }
+    }
+    var chargePower: MacChargeSample.Result? { MacChargeSample.estimate(chargeSamples, now:Date()) }
+    private func rememberChargeSample(_ raw: [UInt8]) {
+        guard let sample = MacChargeSample.decode(raw,at:Date()) else { return }
+        chargeSamples = Array((chargeSamples.filter { $0.at < sample.at && sample.at.timeIntervalSince($0.at) <= 7*86400 } + [sample]).suffix(10080))
+        if !captureMode, let data = try? JSONEncoder().encode(chargeSamples) {
+            UserDefaults.standard.set(data,forKey:"boom.charge.history."+classicSelected)
+        }
+        battery=sample.percent; batteryUpdatedAt=sample.at
+    }
+    func pollChargeInfo(force: Bool = false) {
+        guard !captureMode, ready, !working, !scanning, !wakeSent, !actionCooling, confirmedConnected,
+              !ledInFlight, let profile=exactMobileProfile("BOOM 3","1.4.38"),
+              force || Date().timeIntervalSince(chargePollAt)>=60 else { return }
+        if chargeSamples.isEmpty, let data=UserDefaults.standard.data(forKey:"boom.charge.history."+classicSelected),
+           let saved=try? JSONDecoder().decode([MacChargeSample].self,from:data) {
+            chargeSamples=Array(saved.filter{ (0...7*86400).contains(Date().timeIntervalSince($0.at)) }.suffix(10080))
+        }
+        chargePollAt=Date()
+        runMobileLegacy(profile + [.read(0x0175,0x0176)],label:"Battery charging",silent:true) { [weak self] ok,replies in
+            if ok, let raw=replies[0x0176] { self?.rememberChargeSample(raw) }
+        }
+    }
     private var ownsBLEConnection = false
     @Published private var drainingBLE: UUID?
     private var drainToken = UUID()
@@ -1250,6 +1278,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             runMobileLegacy(profile + [.read(0x0175,0x0176)],label:"Battery voice",silent:true) { [weak self] ok,replies in
                 guard let self=self, ok, let raw=replies[0x0176],MobileLegacyPlan.valid(0x0176,raw) else { return }
                 self.battery=Int(raw[4]); self.batteryUpdatedAt=Date()
+                self.rememberChargeSample(raw)
                 self.speakVietnamese(Int(raw[4]),media:media)
             }
         } else {
@@ -3603,6 +3632,7 @@ struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
     @AppStorage(startHiddenKey) private var startHidden = false
     @AppStorage("speakerImageSize.v1") private var speakerImageSize = 100
+    @State private var chargePanelOpen = false
     private var speakerImagePercent: Int {
         SpeakerImageSizing.normalized((captureMode ? captureArg("--speaker-size").flatMap { Int($0) } : nil) ?? speakerImageSize)
     }
@@ -3868,7 +3898,42 @@ struct ContentView: View {
             }.buttonStyle(PressFeedback()).disabled(!canAct)
                 .contextMenu { Button(L("Cập nhật pin BLE", "Refresh BLE battery")) { model.readLinkedBattery() }.disabled(!canAct || model.linkedID == nil) }
                 .help(model.batteryUpdatedAt.map { L("Lần đọc gần nhất: \($0.formatted(date: .omitted, time: .shortened)). Bấm để cập nhật.", "Last read: \($0.formatted(date: .omitted, time: .shortened)). Click to refresh.") } ?? L("Bấm để cập nhật pin BLE", "Click to refresh BLE battery"))
+            Button { chargePanelOpen.toggle() } label: {
+                Image(systemName:"chart.bar.xaxis")
+            }.buttonStyle(PressFeedback())
+                .help(L("Quản lý pin","Battery management"))
+                .popover(isPresented:$chargePanelOpen) { chargePanel }
         }.font(.system(size: 11))
+    }
+    private var chargePanel: some View {
+        VStack(alignment:.leading,spacing:10) {
+            Text(L("Quản lý pin","Battery management")).font(.headline)
+            if !model.chargeSupported {
+                Text(L("Cần BOOM 3 firmware 1.4.38 đã xác minh","Requires verified BOOM 3 firmware 1.4.38")).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(model.battery.map{"\($0)%"} ?? "—").font(.system(size:30,weight:.semibold)).monospacedDigit()
+            if let sample=model.freshChargeSample {
+                Text(String(format:"%.3f V",Double(sample.millivolts)/1000)).monospacedDigit()
+                Text(sample.plugged==true ? L("Đang sạc","Charging") : sample.plugged==false ? L("Đang dùng pin","On battery") : L("Chưa xác nhận trạng thái sạc","Charging state unknown")).foregroundStyle(.secondary)
+                if sample.plugged==true {
+                    VStack(alignment:.leading,spacing:6) {
+                        Text(L("Đến 100%","To 100%")).font(.caption).foregroundStyle(.secondary)
+                        Text(sample.percent==100 ? L("Đã đầy","Full") : model.chargePower.map{ value in
+                            let minutes=Int((value.hours*60).rounded())
+                            return L("\(minutes/60) giờ \(minutes%60) phút","\(minutes/60) h \(minutes%60) min")
+                        } ?? "—").font(.headline)
+                        if sample.percent<100 {
+                            Text(L("Theo tốc độ sạc hiện tại","Based on current charging trend")).font(.caption).foregroundStyle(.secondary)
+                            Text(model.chargePower.map{String(format:L("Dòng sạc: ≈ %.0f mA","Charge current: ≈ %.0f mA"),$0.milliamps)} ?? L("Dòng sạc: —","Charge current: —")).monospacedDigit()
+                            Text(model.chargePower?.watts.map{String(format:L("Công suất: ≈ %.2f W","Power: ≈ %.2f W"),$0)} ?? L("Công suất: —","Power: —")).monospacedDigit()
+                        }
+                    }.frame(maxWidth:.infinity,alignment:.leading).padding(12).background(RoundedRectangle(cornerRadius:10).fill(Color.secondary.opacity(0.12)))
+                }
+            } else {
+                Text(L("Chưa có dữ liệu sạc mới","No fresh charging data")).font(.caption).foregroundStyle(.secondary)
+            }
+            Button(L("Đọc pin","Read battery")) { model.pollChargeInfo(force:true) }.disabled(model.working || !model.confirmedConnected || !model.chargeSupported)
+        }.padding(16).frame(width:260).onAppear{model.pollChargeInfo(force:true)}
     }
 
     private var powerButton: some View {
@@ -4645,6 +4710,7 @@ struct ContentView: View {
             // settings controls. Defer only passive reads while editing settings.
             // Connection detection, schedules and queued user writes stay active.
             speakerVolume.refresh(allowPassiveRead: !model.advanced)
+            if chargePanelOpen { model.pollChargeInfo() }
             if !model.advanced { model.pollBatteryIfDue() }
         }
         .onReceive(clock) { _ in

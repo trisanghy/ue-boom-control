@@ -42,3 +42,18 @@ assert(oneShotLED.nextDelay == 1.2)
 assert(MobileLegacyPlan.ledHold(slow:true) == 3)
 assert(MobileLegacyPlan.ledQuietAfterOff == 0.2)
 assert(oneShotLED.ingest([5,0,0,4,0x41,0]) == .complete)
+
+let chargeStart = Date(timeIntervalSince1970: 100000)
+let chargePoints = (0...6).map { i in
+    MacChargeSample(at:chargeStart.addingTimeInterval(Double(i*300)),percent:70+i*2,millivolts:4000,plugged:true)
+}
+let chargeResult = MacChargeSample.estimate(chargePoints,now:chargePoints.last!.at)!
+assert(abs(chargeResult.milliamps-768)<0.001)
+assert(abs(chargeResult.watts!-3.072)<0.001)
+assert(abs(chargeResult.hours-0.75)<0.001)
+assert(MacChargeSample.estimate(chargePoints,now:chargePoints.last!.at.addingTimeInterval(121)) == nil)
+assert(MacChargeSample.estimate([chargePoints.last!],now:chargePoints.last!.at) == nil)
+assert(MacChargeSample.decode([0,0,15,176,77,7,0,0,0,0,0,0],at:chargeStart)?.plugged == true)
+assert(MacChargeSample.decode([0,0,15,176,77,8,0,0,0,0,0,0],at:chargeStart)?.plugged == false)
+assert(MacChargeSample.decode([0,0,15,176,77,1,0,0,0,0,0,0],at:chargeStart)?.plugged == nil)
+print("Charge current and watts tests passed")

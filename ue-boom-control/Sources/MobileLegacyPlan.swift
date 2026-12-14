@@ -115,3 +115,51 @@ struct MobileLegacyPlan {
         return .waiting
     }
 }
+
+ 
+// Same BOOM 3 / 1.4.38 observed ChargingInfo states as Android.
+// Compute net battery charging from SOC over time, never raw load or USB input.
+struct MacChargeSample: Codable {
+    let at: Date
+    let percent: Int
+    let millivolts: Int
+    let plugged: Bool?
+    static func decode(_ raw: [UInt8], at: Date) -> MacChargeSample? {
+        guard raw.count == 12, raw[4] <= 100 else { return nil }
+        let mv = Int(raw[2]) * 256 + Int(raw[3])
+        guard (2500...5000).contains(mv) else { return nil }
+        let plugged: Bool?
+        switch raw[5] {
+        case 7,15: plugged = true
+        case 0,8: plugged = false
+        default: plugged = nil
+        }
+        return MacChargeSample(at:at, percent:Int(raw[4]), millivolts:mv, plugged:plugged)
+    }
+    struct Result {
+        let milliamps: Double
+        let watts: Double?
+        let hours: Double
+    }
+    static func estimate(_ history: [MacChargeSample], now: Date, capacity: Double = 3200) -> Result? {
+        guard capacity.isFinite, (100...50000).contains(capacity),
+              let last = history.last, last.plugged == true, (0..<100).contains(last.percent),
+              (0...120).contains(now.timeIntervalSince(last.at)) else { return nil }
+        let recent = history.filter { (0...3600).contains(now.timeIntervalSince($0.at)) }
+        var first = last
+        for sample in recent.dropLast().reversed() {
+            guard sample.plugged == true, sample.percent <= first.percent,
+                  first.at.timeIntervalSince(sample.at) > 0,
+                  first.at.timeIntervalSince(sample.at) <= 900 else { break }
+            first = sample
+        }
+        let elapsed = last.at.timeIntervalSince(first.at)
+        let gain = last.percent-first.percent
+        guard elapsed >= 300, gain >= 2 else { return nil }
+        let rate = Double(gain)*3600/elapsed
+        guard (0.1...100).contains(rate) else { return nil }
+        let ma = capacity*rate/100
+        let watts = (2500...4250).contains(last.millivolts) ? ma*Double(last.millivolts)/1_000_000 : nil
+        return Result(milliamps:ma, watts:watts, hours:Double(100-last.percent)/rate)
+    }
+}
