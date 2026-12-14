@@ -3,8 +3,11 @@ import org.junit.Test
 class UiLanguageTest {
     @Test fun defaultAndOrdering(){
         check(UiLanguage.normalize(null)=="en");check(UiLanguage.normalize("invalid")=="en")
-        check(UiLanguage.choices.map{it.first}==listOf("vi","en"))
+        check(UiLanguage.choices.map{it.first}==listOf("en","vi","fr","es","de","ja","zh-Hans"))
         check(UiLanguage.text("Cài đặt",null)=="Settings")
+        check(UiLanguage.text("Cài đặt","fr")=="Paramètres")
+        check(UiLanguage.text("Cài đặt","ja")=="設定")
+        check(UiLanguage.text("Cài đặt","zh-Hans")=="设置")
         check(UiLanguage.text("Cài đặt","vi")=="Cài đặt")
         check(UiLanguage.text("✓  Bật","en")=="✓  On")
         check(UiLanguage.text("ĐIỀU KHIỂN LOA","en")=="SPEAKER CONTROLS")
