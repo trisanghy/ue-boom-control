@@ -594,7 +594,7 @@ class MainActivity : Activity() {
         connectionReports.addLast(report)
     }
     private fun copyConnectionReport(){
-        val report=(listOf("BOOM Control LAB 0.4.35-lab.121 | Connection observation",observationComparison())+connectionReports.toList()).joinToString("\n\n")
+        val report=(listOf("BOOM Control LAB 0.4.35-lab.122 | Connection observation",observationComparison())+connectionReports.toList()).joinToString("\n\n")
         val clipboard=getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("BOOM LAB connection log",report))
         Toast.makeText(this,ui("Đã sao chép log đầy đủ."),Toast.LENGTH_SHORT).show()
@@ -702,6 +702,10 @@ class MainActivity : Activity() {
         val sc=runCatching{adapter.bluetoothLeScanner}.getOrNull() ?: run{observationError("Không có Bluetooth LE scanner.",manual);return}
         val model=labCachedCode(selected.address)?.let{LabIdentity.lookup(it)?.model}
         val bound=linkedBle()?.address
+        val batteryBound=batteryLinkedBle()?.address
+        val scanMs=if(manual)15000L else 5000L
+        val extended=manual && runCatching{adapter.isLeExtendedAdvertisingSupported}.getOrDefault(false)
+        val fe61Id=android.os.ParcelUuid.fromString("0000fe61-0000-1000-8000-00805f9b34fb")
         val flagsSeen=linkedSetOf<Int>()
         val rawLayouts=linkedSetOf<String>()
         val profile=LabConnectionObservation.Profile()
@@ -711,6 +715,11 @@ class MainActivity : Activity() {
         val unknownLayouts=linkedMapOf<String,Int>()
         var totalPackets=0
         var unmatchedFe61=0
+        var manufacturer0003Count=0
+        var serviceDataFe61Count=0
+        var withoutRecord=0
+        var exactRadioCount=0
+        var firstMatchedAt:Long?=null
         var omittedPackets=0
         val a2dpStart=runCatching{a2dpProfile?.getConnectionState(selected)}.getOrNull()
         val localAtStart=routedToSpeaker()
@@ -722,30 +731,36 @@ class MainActivity : Activity() {
         var seen=0
         var verifiedCount=0
         val wakeToken=manualWakeGeneration
-        if(manual)feedback("Đang đọc quảng bá BLE trong 5 giây…",5500L)
+        if(manual)feedback("Đang quét BLE trong 15 giây…",15500L)
         val cb=object:ScanCallback(){
             override fun onScanResult(type:Int,result:ScanResult){main.post{
                 if(connectionScan!==this || destroyed || !foreground || classic!=selected)return@post
                 totalPackets++
-                val rec=result.scanRecord ?: return@post
-                val fe61=rec.serviceUuids.orEmpty().any{it.uuid.toString().equals("0000fe61-0000-1000-8000-00805f9b34fb",true)}
+                val rec=result.scanRecord ?: run{withoutRecord++;return@post}
+                val advertisedFe61=rec.serviceUuids.orEmpty().contains(fe61Id)
+                val serviceDataFe61=rec.getServiceData(fe61Id)
+                val fe61=advertisedFe61 || serviceDataFe61!=null
                 val data=rec.getManufacturerSpecificData(0x0003)
+                if(data!=null)manufacturer0003Count++
+                if(serviceDataFe61!=null)serviceDataFe61Count++
                 val proof=LabPassiveBeacon.decode(data,fe61,selected.address,model)
                 val flags=LabConnectionObservation.boom3Flags(data,fe61,selected.address,model)
-                val exact=LabAutoSelection.same(result.device.address,selected.address) || LabAutoSelection.same(result.device.address,bound)
+                val exact=LabAutoSelection.same(result.device.address,selected.address) || LabAutoSelection.same(result.device.address,bound) || LabAutoSelection.same(result.device.address,batteryBound)
+                if(exact)exactRadioCount++
                 if(!exact && proof==null && flags==null){
-                    if(fe61){
-                        unmatchedFe61++
-                        val layout="FE61=true, manufacturer0003_len="+(data?.size ?: 0)
+                    if(fe61)unmatchedFe61++
+                    if(fe61 || data!=null){
+                        val layout="FE61="+fe61+", FE61_data_len="+(serviceDataFe61?.size ?: 0)+", manufacturer0003_len="+(data?.size ?: 0)
                         if(unknownLayouts.containsKey(layout) || unknownLayouts.size<16)unknownLayouts[layout]=(unknownLayouts[layout] ?: 0)+1
                     }
                     return@post
                 }
                 seen++
+                if(firstMatchedAt==null)firstMatchedAt=SystemClock.elapsedRealtime()-started
                 if(manual){
                     if(packets.size<160){
                         val hex=data?.joinToString(" "){String.format(java.util.Locale.US,"%02X",it.toInt() and 255)} ?: "—"
-                        packets.add("t="+(SystemClock.elapsedRealtime()-started)+"ms RSSI="+result.rssi+" connectable="+result.isConnectable+" FE61="+fe61+" exact="+exact+" len="+(data?.size ?: 0)+" manufacturer0003="+hex)
+                        packets.add("t="+(SystemClock.elapsedRealtime()-started)+"ms RSSI="+result.rssi+" connectable="+result.isConnectable+" FE61="+fe61+" exact="+exact+" len="+(data?.size ?: 0)+" legacy="+result.isLegacy+" sid="+result.advertisingSid+" manufacturer0003="+hex+" FE61_data="+(serviceDataFe61?.joinToString(" "){String.format(java.util.Locale.US,"%02X",it.toInt() and 255)} ?: "—"))
                     }else omittedPackets++
                 }
                 if(routedToSpeaker()!=localAtStart)routeChangedDuringScan=true
@@ -767,7 +782,10 @@ class MainActivity : Activity() {
             }}
         }
         connectionScan=cb;connectionScanner=sc
-        try{sc.startScan(null,ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).setReportDelay(0).build(),cb)}
+        try{
+            val settings=ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES).setReportDelay(0).setLegacy(!extended).build()
+            sc.startScan(null,settings,cb)
+        }
         catch(e:Exception){stopConnectionObservation();observationError("Không quét được BLE: "+e.javaClass.simpleName,manual);return}
         main.postDelayed({
             if(connectionScan!==cb)return@postDelayed
@@ -792,7 +810,8 @@ class MainActivity : Activity() {
                 if(usable && localAtStart)observationLocal=profile
                 addConnectionReport("Time="+wallTime+" duration_ms="+(SystemClock.elapsedRealtime()-started)+" firmware="+(labCachedInfo(selected.address,"firmware") ?: "unknown")+
                     "\n"+diagnostics+"\nstate="+state+" local_start="+localAtStart+" local_end="+routedToSpeaker()+" A2DP_start="+a2dpStart+" A2DP_end="+a2dpEnd+" changed="+routeChangedDuringScan+
-                    "\nmatched_32="+profile.count+" verified="+verifiedCount+" unknown_FE61_layouts="+unknownLayouts+" omitted="+omittedPackets+
+                    "\nscan_legacy_only="+(!extended)+" neverForLocation=true exact_radio="+exactRadioCount+" manufacturer0003_all="+manufacturer0003Count+" FE61_service_data_all="+serviceDataFe61Count+" no_record="+withoutRecord+" first_match_ms="+firstMatchedAt+" bound_known="+(bound!=null)+" battery_bound_known="+(batteryBound!=null)+
+                    "\nmatched_32="+profile.count+" verified="+verifiedCount+" unknown_layout_counts="+unknownLayouts+" omitted="+omittedPackets+
                     "\n"+packets.joinToString("\n"))
                 fun results(){
                     if(destroyed || !foreground || classic!=selected)return
@@ -816,7 +835,7 @@ class MainActivity : Activity() {
                 feedback("Loa có thể đang kết nối máy khác. Chọn loa trong Bluetooth.")
                 openSystemBluetooth()
             }
-        },5000L)
+        },scanMs)
     }
     private var bluetoothSettingsReturn=false
     private var firstBluetoothSetup=false
