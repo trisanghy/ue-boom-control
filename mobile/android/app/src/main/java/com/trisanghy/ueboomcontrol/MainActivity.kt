@@ -3368,56 +3368,55 @@ class MainActivity : Activity() {
     private fun labStopLedRhythm(){
         labLedRhythm?.active=false
     }
-    private fun musicLedSettings(device:BluetoothDevice){
-        val panel=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
-        val state=label("",14f,Color.WHITE,true)
-        panel.addBlock(state,0)
-        val styles=row()
-        val options=mutableListOf<Pair<LabLedRhythm.Style,Button>>()
-        fun paintStyles(){
-            val selected=LabLedRhythm.Style.from(prefs.getString("lab.led.rhythmStyle","AUTO"))
-            for((style,button) in options){
-                button.background=bg(if(style==selected)accent else controlColor,12)
-                button.setTextColor(if(style==selected)0xff092321.toInt() else Color.WHITE)
-                button.isSelected=style==selected
-            }
+    private var pendingMusicLedAddress:String?=null
+    private fun startMusicLed(device:BluetoothDevice):Boolean{
+        if(classic!=device || LabLedService.inFlight || micState!=0)return false
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            pendingMusicLedAddress=device.address
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),46)
+            return false
         }
-        for(style in LabLedRhythm.Style.entries){
-            val item=button(style.title,false){
-                prefs.edit().putString("lab.led.rhythmStyle",style.name).apply();paintStyles()
-            }
-            options.add(style to item);styles.addWeight(item,if(options.size==1)0 else 4)
+        stopMagic()
+        return LabLedService.start(this,device.address)
+    }
+    private fun musicLedSwitch(section:LinearLayout){
+        val line=row().apply{setPadding(dp(12),dp(7),dp(10),dp(7));minimumHeight=dp(52);background=bg(0x0dffffff,14)}
+        line.addWeight(label("Đèn theo nhạc",14f,Color.WHITE,true))
+        var painting=false
+        val sw=Switch(this).apply{
+            contentDescription=ui("Đèn theo nhạc")
+            thumbTintList=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(accent,0xffb8c1c4.toInt()))
+            trackTintList=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(translucent(accent,0.55f),0x44ffffff))
         }
-        panel.addBlock(styles,8);paintStyles()
-        val toggle=button("Bật nháy theo nhạc",false){
-            if(LabLedService.enabled(device.address) || LabLedService.desired(this,device.address)){
-                LabLedService.stop(this,device.address)
-            }else{
-                if(classic!=device || LabLedService.inFlight || micState!=0)return@button
-                if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
-                    return@button
+        fun paint(){
+            val device=classic
+            val wanted=device?.address?.let{LabLedService.enabled(it) || LabLedService.desired(this,it)}==true
+            painting=true
+            sw.isChecked=wanted
+            sw.isEnabled=device!=null && (wanted || !LabLedService.inFlight)
+            painting=false
+        }
+        sw.setOnCheckedChangeListener{v,checked->
+            if(!painting){
+                tapHaptic(v)
+                val device=classic
+                if(device!=null){
+                    if(checked)startMusicLed(device)
+                    else{pendingMusicLedAddress=null;LabLedService.stop(this,device.address)}
                 }
-                stopMagic();LabLedService.start(this,device.address)
+                paint()
             }
         }
-        panel.addBlock(toggle,10)
-        panel.addBlock(label("Đèn chạy nền khi thu nhỏ ứng dụng. Khi tắt, chờ hết nhịp hiện tại. Hỗ trợ BOOM 3 firmware 1.4.38.",12f,0xffb6c7ca.toInt()),8)
-        val dialog=AlertDialog.Builder(this).setTitle(ui("Đèn theo nhạc")).setView(panel).setNegativeButton(ui("Đóng"),null).create()
+        line.addView(sw)
+        line.setOnClickListener{if(sw.isEnabled)sw.isChecked=!sw.isChecked}
         val repaint=object:Runnable{
-            override fun run(){
-                if(destroyed || !dialog.isShowing)return
-                val enabled=LabLedService.enabled(device.address)
-                val wanted=LabLedService.desired(this@MainActivity,device.address)
-                val draining=!enabled && LabLedService.inFlight
-                toggle.text=ui(if(enabled || wanted)"Tắt nháy theo nhạc" else if(draining)"Chờ hết nhịp…" else "Bật nháy theo nhạc")
-                toggle.isEnabled=!draining && classic==device
-                state.text=ui(if(enabled || draining)LabLedService.status else if(wanted)"Đang chờ chạy nền" else "Đang tắt")
-                main.postDelayed(this,250L)
-            }
+            override fun run(){if(!destroyed && line.isAttachedToWindow){paint();main.postDelayed(this,250L)}}
         }
-        showThemedDialog(dialog){main.removeCallbacks(repaint)}
-        main.post(repaint)
+        line.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener{
+            override fun onViewAttachedToWindow(v:View){paint();main.removeCallbacks(repaint);main.post(repaint)}
+            override fun onViewDetachedFromWindow(v:View){main.removeCallbacks(repaint)}
+        })
+        paint();section.addBlock(line,5)
     }
     private fun labLedMenu(device:BluetoothDevice){
         if(labLedRhythm?.active==false && !connectionBusy())labLedRhythm=null
@@ -4947,6 +4946,11 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
         if(code==44){refreshScheduleService();requestSchedulePermissions();return}
+        if(code==46){
+            val address=pendingMusicLedAddress;pendingMusicLedAddress=null
+            if(results.firstOrNull()==PackageManager.PERMISSION_GRANTED && foreground)classic?.takeIf{it.address==address}?.let{startMusicLed(it)}
+            return
+        }
         if(code==45){render();return}
         if(code==43){
             val requested=micPermissionPending;micPermissionPending=false
@@ -6066,7 +6070,7 @@ class MainActivity : Activity() {
         settingAction(speaker,"Ngôn ngữ loa",labLanguageLabel()){classic?.let{labLanguageMenu(it)} ?: feedback("Kết nối loa trước.")}
         settingAction(speaker,"Magic Button (thử nghiệm)",magicAction().label){magicMenu()}
         settingAction(speaker,"Spotify · 4 preset","Lưu preset và gán Magic"){classic?.let{labSpotifyMenu(it)} ?: feedback("Kết nối loa trước.")}
-        settingAction(speaker,"Đèn theo nhạc",if(classic?.address?.let{LabLedService.desired(this,it)}==true)"Đang bật" else "Đang tắt"){classic?.let{musicLedSettings(it)} ?: feedback("Kết nối loa trước.")}
+        musicLedSwitch(speaker)
         settingAction(speaker,"Nghe lệnh Bluetooth và sao chép log","HCI · lọc EQ, Magic, ngôn ngữ, PartyUp của loa đang chọn"){labHciMenu()}
         settingToggle(speaker,"Loa đọc pin khi còn 15%","voiceLowBattery",false)
         settingAction(speaker,"Tự tắt khi ngừng nhạc","Chỉ khi ứng dụng đang mở"){
