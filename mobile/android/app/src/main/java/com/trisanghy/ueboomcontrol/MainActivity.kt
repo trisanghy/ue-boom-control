@@ -2515,8 +2515,9 @@ class MainActivity : Activity() {
                     },{session.stopped},{seen->
                         main.post{if(magicSession===session && !session.stopped)magicReport(session.address,"Nhận sự kiện: loại "+seen.type+" · retry "+seen.retry)}
                     },{frame->
-                        // Captured official client ACKs 0445. No unverified subscription or LED writes.
+                        // Captured official client ACKs status AND actual 0440 events.
                         LabMagicButton.acknowledgeStatus(active.outputStream,frame)
+                        LabMagicButton.acknowledgeEvent(active.outputStream,frame)
                         main.post{if(magicSession===session && !session.stopped)magicFrame(session.address,frame)}
                     })
                     break
@@ -2708,8 +2709,11 @@ class MainActivity : Activity() {
             Choice("Kiểm tra âm lượng 16/32 nấc","Tự xác minh rồi đọc",false,candidate){labUniversalRun(device,{s,fresh->s.level(fresh)},onFailure={labUniversalMenu(it)}){v->showUpdateResult("Âm lượng firmware","Nấc "+v.raw+"/"+v.maximum+" · "+((100f*v.raw/v.maximum).roundToInt())+"%")}},
             Choice("EQ trực tiếp trên loa","Preset và 5 dải · tự xác minh khi mở",false,eqCandidate){labUniversalEq(device)},
             Choice("Âm báo loa","Tự đọc trạng thái và xác minh sau khi thay đổi",false,eqCandidate){readOrSetSound(device,null)},
-            Choice("Bluetooth Standby","BOOM 2 firmware 2.4.7 · có thể mất bật từ xa",false,p?.standbyWrite==true){labUniversalStandby(device)},
-            Choice("Đọc trạng thái PartyUp","MEGABOOM 3 firmware 1.6.45 · chưa điều khiển nhóm",false,p?.groupRead==true){labUniversalRun(device,{s,fresh->s.group(fresh)},onFailure={labUniversalMenu(it)}){g->showUpdateResult("PartyUp","Trạng thái: "+g.state+" · chế độ âm thanh: 0x"+g.audioOption.toString(16))}},
+            Choice("Ngôn ngữ loa","English · Français · Español · Deutsch",false,model=="BOOM 3"){labLanguageMenu(device)},
+            Choice("Bluetooth Standby","Đọc trạng thái · BOOM 3 chỉ bật, BOOM 2 có thể bật/tắt",false,p?.standbyWrite==true || p?.capturedBoom3==true){labUniversalStandby(device)},
+            Choice("Đọc trạng thái PartyUp","BOOM 3 / MEGABOOM 3 · chỉ đọc",false,eqCandidate){labPartyUp(device)},
+            Choice("Tắt đèn Magic","Lệnh 0441 00 · BOOM 3 firmware 1.4.38",false,model=="BOOM 3"){labUniversalRun(device,{s,fresh->s.clearMagicLed(fresh);true}){showUpdateResult("Magic","Loa đã ACK lệnh tắt LED. Chưa xác minh trạng thái đèn bằng mắt.")}},
+            Choice("Danh sách mẫu loa","12 nhóm model trong app hãng · hình minh họa"){labSpeakerCatalog()},
             Choice("Nghe lệnh Bluetooth","Ghi HCI và sao chép log EQ/Magic"){labHciMenu()},
             Choice("Thông tin pin và phần cứng","Dùng các công cụ LAB đã có"){labAdvancedMenu()},
             Choice("Cơ sở dữ liệu giao thức","165 opcode Legacy · CPP đang nghiên cứu"){openProjectLink("https://github.com/trisanghy/ue-boom-control/blob/research/ue-universal-protocol-20261213/research/ue-universal-protocol.json")}
@@ -2842,11 +2846,59 @@ class MainActivity : Activity() {
         }
         schedule()
     }
+    private fun labLanguageMenu(device:BluetoothDevice){
+        labUniversalRun(device,{s,p->s.language(p)}){state->
+            showChoices("Ngôn ngữ loa","Đọc trực tiếp từ loa · chọn ngôn ngữ rồi nghe thử giọng đọc pin.",LabUniversalProtocol.languages.mapIndexed{index,name->
+                Choice(name,"",index==state.selected,index in state.supported){
+                    if(index!=state.selected)labUniversalRun(device,{s,p->s.setLanguage(p,index)}){actual->
+                        showChoices("Đã xác nhận ngôn ngữ",LabUniversalProtocol.languages[actual.selected],listOf(
+                            Choice("Nghe thử giọng đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)},
+                            Choice("Đổi ngôn ngữ khác"){labLanguageMenu(device)}
+                        ))
+                    } else showChoices("Ngôn ngữ hiện tại",name,listOf(Choice("Nghe thử giọng đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)}))
+                }
+            })
+        }
+    }
+    private fun labPartyUp(device:BluetoothDevice){
+        labUniversalRun(device,{s,p->s.group(p) to if(p.capturedBoom3)s.xup(p) else null}){pair->
+            val g=pair.first
+            showUpdateResult("PartyUp","Trạng thái: "+g.state+" · chế độ âm thanh: 0x"+g.audioOption.toString(16)+(pair.second?.let{"\nXUP: "+if(it)"Bật" else "Tắt"} ?: "")+"\nChỉ đọc · chưa ghép nhóm.")
+        }
+    }
+    private fun labSpeakerCatalog(){
+        val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
+        box.addBlock(label("Danh sách model hiển thị trong app hãng. Không đồng nghĩa tất cả đã có mã điều khiển LAB.",12f,0xffb6c7ca.toInt()),0)
+        val dialog=AlertDialog.Builder(this).setTitle("Kết nối loa · chọn mẫu").setView(ScrollView(this).apply{addView(box)}).setNegativeButton("Đóng",null).create()
+        for(model in LabSpeakerCatalog.models){
+            val row=LinearLayout(this).apply{
+                orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL
+                minimumHeight=dp(96);setPadding(dp(8),dp(8),dp(8),dp(8))
+                background=GradientDrawable().apply{cornerRadius=dp(14).toFloat();setColor(0x0dffffff)}
+            }
+            val art=android.widget.ImageView(this).apply{
+                setImageResource(model.art);scaleType=android.widget.ImageView.ScaleType.FIT_CENTER
+                contentDescription=model.name
+            }
+            row.addView(art,LinearLayout.LayoutParams(dp(82),dp(84)))
+            val desc=column().apply{setPadding(dp(10),0,0,0);addBlock(label(model.name,16f,Color.WHITE,true),0);addBlock(label(model.note,12f,0xffb6c7ca.toInt()),4)}
+            row.addView(desc,LinearLayout.LayoutParams(0,-2,1f))
+            row.setOnClickListener{
+                dialog.dismiss()
+                showChoices(model.name,model.note+"\nKhông gán model thủ công. LAB vẫn nhận diện từ loa thật.",listOf(
+                    Choice("Chọn loa đã ghép đôi"){withPermission{chooseClassic()}},
+                    Choice("Mở Bluetooth","Ghép đôi loa trong cài đặt điện thoại"){startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}
+                ))
+            }
+            installPressFeedback(row);box.addBlock(row,8)
+        }
+        showThemedDialog(dialog)
+    }
     private fun labUniversalStandby(device:BluetoothDevice){
         labUniversalRun(device,{s,p->p to s.standby(p)}){pair->
             val p=pair.first;val enabled=pair.second
             showChoices("Bluetooth Standby",if(enabled)"Loa báo đang bật. Tắt có thể khiến loa không bật được từ xa; cần nút nguồn vật lý." else "Loa báo đang tắt. Bật để khôi phục khả năng kích hoạt từ xa.",listOf(
-                Choice(if(enabled)"Tắt Standby" else "Bật Standby","Ghi cài đặt lưu trên loa",false,p.standbyWrite){
+                Choice(if(enabled)"Tắt Standby" else "Bật Standby","Ghi cài đặt lưu trên loa",false,p.standbyWrite || (p.capturedBoom3 && !enabled)){
                     showChoices("Xác nhận thay đổi","Đây là cài đặt lưu trên loa. Không tự động tắt nguồn.",listOf(Choice("Xác nhận"){
                         labUniversalRun(device,{s,fresh->require(fresh==p);s.setStandby(fresh,!enabled)}){v->showUpdateResult("Standby",if(v)"Loa xác nhận: Bật" else "Loa xác nhận: Tắt")}
                     }))
@@ -2919,7 +2971,7 @@ class MainActivity : Activity() {
                     val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)}
                     runCatching{startActivityForResult(intent,8422)}.onFailure{feedback("Không mở được trình chọn tệp.")}
                 },
-                Choice("Sao chép log EQ / Magic","Chỉ lệnh đã lọc của loa, không gửi log hệ thống",false,labHciReport.isNotEmpty()){
+                Choice("Sao chép log điều khiển loa","Chỉ lệnh đã lọc của loa, không gửi log hệ thống",false,labHciReport.isNotEmpty()){
                     val clipboard=getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("UE EQ Magic HCI",labHciReport))
                     feedback("Đã sao chép log EQ / Magic")
@@ -5001,6 +5053,7 @@ class MainActivity : Activity() {
         val scroll=ScrollView(this).apply{addView(box);isVerticalScrollBarEnabled=false}
         val connection=settingsSection(box,"Kết nối")
         settingAction(connection,"Chọn loa",if(classic!=null)displayName() else "Chưa chọn loa"){choose()}
+        settingAction(connection,"Các mẫu loa","Danh sách 12 nhóm có hình minh họa"){labSpeakerCatalog()}
         val detected=classic?.address?.let{labCachedCode(it)}?.let{LabIdentity.lookup(it)}
         settingAction(connection,"Thông tin loa",detected?.let{it.model+" · "+it.color} ?: "Chưa nhận diện"){labIdentityMenu()}
         if(classic!=null)settingAction(connection,"Đổi tên loa",classic?.address?.let{labCachedName(it)} ?: displayName()){labRename()}
@@ -5033,8 +5086,9 @@ class MainActivity : Activity() {
         }
         val speaker=settingsSection(box,"Điều khiển loa")
         settingAction(speaker,"Giao thức và EQ (LAB)","Nhận diện phần cứng · EQ · Standby · PartyUp"){labUniversalMenu()}
+        settingAction(speaker,"Ngôn ngữ loa","English · Français · Español · Deutsch"){classic?.let{labLanguageMenu(it)} ?: feedback("Kết nối loa trước.")}
         settingAction(speaker,"Magic Button (thử nghiệm)",magicAction().label){magicMenu()}
-        settingAction(speaker,"Nghe lệnh Bluetooth và sao chép log","HCI · lọc EQ/Magic của loa đang chọn"){labHciMenu()}
+        settingAction(speaker,"Nghe lệnh Bluetooth và sao chép log","HCI · lọc EQ, Magic, ngôn ngữ, PartyUp của loa đang chọn"){labHciMenu()}
         settingToggle(speaker,"Loa đọc pin khi còn 15%","voiceLowBattery",false)
         settingAction(speaker,"Tự tắt khi ngừng nhạc","Chỉ khi ứng dụng đang mở"){
             showChoices("Tự tắt khi ngừng nhạc","Cần quyền đọc nhạc và trạng thái dừng xác định.",listOf(0,5,15,30,60).map{v->Choice(if(v==0)"Không tự tắt" else "$v phút",selected=prefs.getInt("idleMinutes",0)==v){prefs.edit().putInt("idleMinutes",v).apply();idleSince=0}})

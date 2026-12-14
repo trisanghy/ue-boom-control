@@ -15,11 +15,16 @@ internal object LabUniversalProtocol {
         // Experimental writes require an exact documented model/firmware and a live baseline.
         val eqWrite:Boolean get()=(id==8 && firmware=="1.4.38") || (id==9 && firmware=="1.6.45")
         val standbyWrite:Boolean get()=id==4 && firmware=="2.4.7"
-        val groupRead:Boolean get()=id==9 && firmware=="1.6.45"
+        val capturedBoom3:Boolean get()=id==8 && firmware=="1.4.38"
+        val languageRead:Boolean get()=capturedBoom3
+        val groupRead:Boolean get()=capturedBoom3 || (id==9 && firmware=="1.6.45")
     }
     data class Level(val raw:Int,val maximum:Int)
     data class Eq(val preset:Int,val bands:List<Int>)
     data class Group(val state:Int,val audioOption:Int)
+    data class Language(val selected:Int,val supported:List<Int>)
+    // Label mapping inferred from the official menu order and the 00/01/02/03 capture.
+    val languages=listOf("English · Tiếng Anh","Français · Tiếng Pháp","Español · Tiếng Tây Ban Nha","Deutsch · Tiếng Đức")
     class Rejected(val status:Int):IOException("Loa từ chối lệnh: $status")
     val presets=listOf("Out Loud","Vocal","Intimate","Bass Boost","Custom")
     fun candidate(model:String?)=model in listOf("BOOM","BOOM 2","BOOM 3","MEGABOOM","MEGABOOM 3")
@@ -124,9 +129,33 @@ internal object LabUniversalProtocol {
             if(actual.bands!=target || actual.preset!=4)throw IOException("Custom đọc lại không khớp; không gửi lại")
             return actual.bands
         }
-        fun standby(p:Profile):Boolean {require(p.standbyWrite);return one(0x01b7,0x01b8,0..1)==1}
+        fun language(p:Profile):Language {
+            require(p.languageRead)
+            val current=one(0x0160,0x0161,0..255)
+            val b=query(0x0196,0x0197)
+            if(b.size!=2)throw IOException("Danh sách ngôn ngữ chưa xác minh")
+            val mask=(u(b[0]) shl 8) or u(b[1])
+            val supported=languages.indices.filter{mask and (1 shl it)!=0}
+            if(current !in supported)throw IOException("Ngôn ngữ hiện tại chưa có trong bảng mã xác minh")
+            return Language(current,supported)
+        }
+        fun setLanguage(p:Profile,target:Int):Language {
+            require(p.languageRead && target in languages.indices)
+            val before=language(p)
+            require(target in before.supported){"Loa không báo hỗ trợ ngôn ngữ này"}
+            if(before.selected==target)return before
+            write(0x0162,byteArrayOf(target.toByte()))
+            // Original app follows language write with 016B. Voice preview is a
+            // separate existing action; verify stored language before preview.
+            val actual=language(p)
+            if(actual.selected!=target)throw IOException("Đọc lại ngôn ngữ không khớp; không gửi lại")
+            return actual
+        }
+        fun xup(p:Profile):Boolean {require(p.capturedBoom3);return one(0x042a,0x042b,0..1)==1}
+        fun clearMagicLed(p:Profile){require(p.capturedBoom3);write(0x0441,byteArrayOf(0))}
+        fun standby(p:Profile):Boolean {require(p.standbyWrite || p.capturedBoom3);return one(0x01b7,0x01b8,0..1)==1}
         fun setStandby(p:Profile,on:Boolean):Boolean {
-            require(p.standbyWrite)
+            require(p.standbyWrite || (p.capturedBoom3 && on))
             if(standby(p)==on)return on
             write(0x01b9,byteArrayOf(if(on)1 else 0))
             val actual=standby(p);if(actual!=on)throw IOException("Standby đọc lại không khớp; không gửi lại")

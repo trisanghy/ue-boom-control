@@ -14,13 +14,13 @@ internal object LabHciLog {
     private fun le(b:ByteArray,i:Int)=u(b[i]) or (u(b[i+1]) shl 8)
     private fun hex(n:Int)=String.format(Locale.US,"%04X",n)
     private fun bytes(b:ByteArray)=b.joinToString(" "){String.format(Locale.US,"%02X",u(it))}
-    private val codes=setOf(0x0177,0x0178,0x0179,0x0188,0x0189,0x018a,0x0207,0x0208,0x0209,0x0440,0x0441,0x0444,0x0445)
+    private val codes=setOf(0x0177,0x0178,0x0179,0x0188,0x0189,0x018a,0x0207,0x0208,0x0209,0x0440,0x0441,0x0444,0x0445,0x0160,0x0161,0x0162,0x0163,0x0164,0x0165,0x016b,0x016c,0x0193,0x0194,0x0195,0x0196,0x0197,0x019b,0x019c,0x01b7,0x01b8,0x01b9,0x0413,0x0414,0x0415,0x0426,0x042a,0x042b)
     data class Result(val records:Int,val matchedConnections:Int,val rfcommFrames:Int,val lines:List<String>,val omitted:Int){
         fun report()=buildString{
-            append("UE EQ/Magic HCI · records=").append(records).append(" · kết nối đúng loa=").append(matchedConnections)
+            append("UE EQ/Magic HCI · Language/PartyUp · records=").append(records).append(" · kết nối đúng loa=").append(matchedConnections)
             append(" · RFCOMM UIH=").append(rfcommFrames).append(" · lệnh lọc=").append(lines.size+omitted)
             if(matchedConnections==0)append("\nKhông thấy lần kết nối Classic của loa đã chọn. Hãy bật HCI đầy đủ rồi ngắt/kết nối lại loa trước khi thử EQ.")
-            else if(lines.isEmpty())append("\nChưa thấy lệnh EQ/Magic Legacy. Có thể log bị lọc, thiếu phiên mở RFCOMM hoặc giao thức khác.")
+            else if(lines.isEmpty())append("\nChưa thấy lệnh điều khiển Legacy. Có thể log bị lọc, thiếu phiên mở RFCOMM hoặc giao thức khác.")
             lines.forEach{append('\n').append(it)}
             if(omitted>0)append("\nĐã giới hạn log: ").append(omitted).append(" dòng tiếp theo không xuất.")
         }

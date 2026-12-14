@@ -74,6 +74,12 @@ internal object LabMagicButton {
             out.write(LabIdentity.frame(0,byteArrayOf(4,0x45,0)));out.flush()
         }
     }
+    fun acknowledgeEvent(out:OutputStream,frame:ByteArray){
+        // 11:01 capture: ACK 0440 for both 01 and 03 before any action.
+        if(frame.size==4 && event(frame)?.type in listOf(1,3)){
+            out.write(LabIdentity.frame(0,byteArrayOf(4,0x40,0)));out.flush()
+        }
+    }
     fun query(out:OutputStream){
         out.write(LabIdentity.frame(STATUS_QUERY));out.flush()
     }

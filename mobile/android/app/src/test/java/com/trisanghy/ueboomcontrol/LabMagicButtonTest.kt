@@ -17,6 +17,13 @@ class LabMagicButtonTest {
         LabMagicButton.acknowledgeStatus(o,byteArrayOf(3,4,0x40,1))
         assertEquals(6,o.size())
     }
+    @Test fun capturedMagicEventsAck(){
+        val o=ByteArrayOutputStream()
+        LabMagicButton.acknowledgeEvent(o,byteArrayOf(3,4,0x40,3))
+        LabMagicButton.acknowledgeEvent(o,byteArrayOf(3,4,0x40,1))
+        LabMagicButton.acknowledgeEvent(o,byteArrayOf(3,4,0x40,7))
+        assertArrayEquals(byteArrayOf(5,0,0,4,0x40,0,5,0,0,4,0x40,0),o.toByteArray())
+    }
     @Test fun commandAndStatus(){
         val out=ByteArrayOutputStream()
         LabMagicButton.query(out)
