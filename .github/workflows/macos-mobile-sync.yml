@@ -4,7 +4,7 @@ on:
     branches: [experiment/macos-mobile-sync]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: mac-mobile-sync-${{ github.ref }}
   cancel-in-progress: true
@@ -44,6 +44,21 @@ jobs:
           bash scripts/build.sh
           cd dist
           shasum -a 256 -c SHA256SUMS.txt
+      - name: Publish verified versioned macOS preview
+        env:
+          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"
+          (cd dist; shasum -a 256 -c SHA256SUMS.txt)
+          tag="macos-preview-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            tmp=$(mktemp -d)
+            gh release download "$tag" --pattern SHA256SUMS.txt --dir "$tmp"
+            cmp "$tmp/SHA256SUMS.txt" dist/SHA256SUMS.txt
+          else
+            gh release create "$tag" dist/UE-Boom-Control-arm64.dmg dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "BOOM Control macOS $version — Tropical icon" --notes "Apple Silicon ad-hoc signed DMG; not notarized. Source $GITHUB_SHA." --prerelease --latest=false
+          fi
       - name: Capture SwiftUI panels
         run: bash scripts/capture.sh
       - name: Upload separate macOS screenshot gallery
@@ -55,7 +70,7 @@ jobs:
       - name: Upload preview DMG, SHA256 and screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: macos-mobile-sync-0.4.58-${{ github.run_number }}
+          name: macos-mobile-sync-0.4.60-${{ github.run_number }}
           path: |
             ue-boom-control/dist/*.dmg
             ue-boom-control/dist/SHA256SUMS.txt
