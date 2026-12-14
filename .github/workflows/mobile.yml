@@ -133,6 +133,25 @@ jobs:
             exit 0
           fi
           gh release create "$tag" "dist/android/BOOM-Control-$version.apk" dist/android/SHA256SUMS.txt dist/android/SIGNING.txt --target "$GITHUB_SHA" --title "BOOM Control Android $version" --notes "Signed Android CI build from $GITHUB_SHA. Original Tropical icon. No physical Bluetooth test." "${flags[@]}"
+      - name: Verify public stable APK and withdraw superseded broken stable
+        if: success() && github.ref == 'refs/heads/main' && steps.android-package.outputs.version == '0.4.94'
+        env:
+          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          cd "$(git rev-parse --show-toplevel)"
+          tag=android-v0.4.94
+          test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false
+          dir=$(mktemp -d)
+          for file in BOOM-Control-0.4.94.apk SHA256SUMS.txt; do
+            curl -fLsS --retry 8 --retry-all-errors --retry-delay 5 "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$file" -o "$dir/$file"
+            cmp "$dir/$file" "dist/android/$file"
+          done
+          (cd "$dir"; sha256sum -c SHA256SUMS.txt)
+          if gh release view android-v0.4.93 >/dev/null 2>&1; then
+            gh release edit android-v0.4.93 --draft=true --latest=false
+            test "$(gh release view android-v0.4.93 --json isDraft --jq .isDraft)" = true
+          fi
       # Publish the release first so older in-app updaters do not race an incomplete release.
       # Keep the downloadable CI archive flat, with only the exact files expected by older clients.
       - name: Stage legacy-compatible Android update

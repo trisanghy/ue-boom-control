@@ -512,7 +512,7 @@ class MainActivity : Activity() {
             val profile=a2dpProfile
             val epoch=recoveryEpoch
             bleTrace("Wake "+(if(macFirst)"Classic-first" else "readback fallback")+" "+wakeProbeAttempts+"/"+PowerPolicy.WAKE_READ_LIMIT+" audio="+routedToSpeaker())
-            direct("Đọc âm lượng",passive=true,onTransportFailure={reason->bleTrace("Wake control: "+reason)},completion={
+            direct("Đọc âm lượng",passive=true,testTimeoutSeconds=if(macFirst)8 else 5,onTransportFailure={reason->bleTrace("Wake control: "+reason)},completion={
                 if(!destroyed && classic==selected && token==powerEpoch && wakeRequestedAt!=0L){
                     routeCheckedAt=0L
                     if(!PowerPolicy.wakeComplete(routedToSpeaker(),freshVolumeEvidence()))scheduleWakeRead(token,PowerPolicy.wakeRetryDelay(wakeProbeAttempts))
@@ -3000,7 +3000,7 @@ class MainActivity : Activity() {
         prefs.edit().remove("classicAddress").remove("bleAddress").apply();render();sync();refreshScheduleService();QuickControls.refresh(this);note("Đã xóa lựa chọn.")
     }
     private fun bondedSpeakerCandidates():List<BluetoothDevice> = runCatching{
-        adapter.bondedDevices.filter{d->d==classic || LabAutoSelection.eligible(LabAutoSelection.Speaker(d.address,d.name,identifiedModel(d.address)!=null))}
+        adapter.bondedDevices.filter{d->d==classic || LabAutoSelection.eligible(LabAutoSelection.Speaker(d.address,d.name,labCachedCode(d.address)!=null))}
             .sortedBy{it.name.orEmpty()}
     }.getOrDefault(emptyList())
     private fun selectClassic(device:BluetoothDevice,discover:Boolean){
@@ -3027,7 +3027,7 @@ class MainActivity : Activity() {
         if(adapter?.isEnabled!=true)return false
         val list=bondedSpeakerCandidates()
         val routed=activeMediaAddress() ?: if(Build.VERSION.SDK_INT>=28)runCatching{audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter{it.type==android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP}.map{it.address}.distinct().singleOrNull()}.getOrNull() else null
-        val address=LabAutoSelection.pick(list.map{LabAutoSelection.Speaker(it.address,it.name,identifiedModel(it.address)!=null)},prefs.getString("classicAddress",null),routed)
+        val address=LabAutoSelection.pick(list.map{LabAutoSelection.Speaker(it.address,it.name,labCachedCode(it.address)!=null)},prefs.getString("classicAddress",null),routed)
         val device=list.firstOrNull{LabAutoSelection.same(it.address,address)} ?: return false
         selectClassic(device,false)
         return classic==device
@@ -3045,14 +3045,20 @@ class MainActivity : Activity() {
     }
     // Similar to macOS's refreshed service retry: wait for the SDP result,
     // but keep a bounded deadline so a missing Android broadcast cannot stall.
-    private fun refreshRfcommService(device:BluetoothDevice){
+    private fun refreshRfcommService(device:BluetoothDevice):Boolean?{
         val latch=java.util.concurrent.CountDownLatch(1)
+        val advertised=java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
         val receiver=object:BroadcastReceiver(){
             override fun onReceive(context:Context?,intent:Intent?){
                 if(intent?.action!=BluetoothDevice.ACTION_UUID)return
                 @Suppress("DEPRECATION")
                 val found=intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
-                if(found?.address==device.address)latch.countDown()
+                if(found?.address==device.address){
+                    @Suppress("DEPRECATION")
+                    val uuids=intent.getParcelableArrayExtra(BluetoothDevice.EXTRA_UUID)
+                    if(uuids!=null)advertised.set(uuids.filterIsInstance<android.os.ParcelUuid>().any{it.uuid==spp})
+                    latch.countDown()
+                }
             }
         }
         var registered=false
@@ -3064,24 +3070,26 @@ class MainActivity : Activity() {
         }catch(e:InterruptedException){Thread.currentThread().interrupt();throw e}
         catch(e:Exception){android.util.Log.d("BOOM","SDP refresh unavailable",e)}
         finally{if(registered)runCatching{unregisterReceiver(receiver)}}
+        return advertised.get()
     }
-    private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, telemetryCompat:Boolean?=null,onTransportFailure:(String)->Unit={}, recoverConnect:Boolean=false,task:(BluetoothSocket)->Int?) {
+    private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, testTimeoutSeconds:Int?=null,
+        recoverConnect:Boolean=false,onTransportFailure:(String)->Unit={},operationTimeoutSeconds:Int?=null,telemetryCompat:Boolean?=null,task:(BluetoothSocket)->Int?) {
         val device=classic ?: run{feedback("Chọn loa trước khi thực hiện.");onTransportFailure("Chưa chọn loa");completion?.invoke(null);return}
         if(LabLedService.inFlight){
             main.postDelayed({
-                if(!destroyed && classic==device && foreground)direct(action,completion,passive,telemetryCompat,onTransportFailure,recoverConnect,task)
+                if(!destroyed && classic==device && foreground)direct(action,completion,passive,testTimeoutSeconds,recoverConnect,onTransportFailure,operationTimeoutSeconds,telemetryCompat,task)
                 else{onTransportFailure("Kết nối thay đổi");completion?.invoke(null)}
             },120L);return
         }
         if(ScheduleService.running || busy || gattBusy){feedback("Loa đang xử lý lệnh khác.");onTransportFailure("Bluetooth đang bận");completion?.invoke(null);return}
         withPermission(onDenied={onTransportFailure("Thiếu quyền Bluetooth");completion?.invoke(null);if(!destroyed)sync()}) {
-            if(destroyed || classic!=device || ScheduleService.running || busy || gattBusy){onTransportFailure("Kết nối đã thay đổi hoặc Bluetooth bận");completion?.invoke(null);return@withPermission}
+            if(destroyed || classic!=device || ScheduleService.running || busy || gattBusy){onTransportFailure("Kết nối thay đổi hoặc Bluetooth đang bận");completion?.invoke(null);return@withPermission}
             val volumeOperation=action=="Đọc âm lượng" || action=="Đặt âm lượng"
             val epoch=recoveryEpoch
             val preferred=prefs.getBoolean("rfcommCompat."+device.address,false)
             val startCompat=volumeOperation && VolumeRecoveryPolicy.compatibilityMode(preferred,recoveryFailures,0)
+            val sharedRecovery=VolumeRecoveryPolicy.manualConnection(passive,recoverConnect)
             val learnHost=volumeOperation && routedToSpeaker() && preferDirectVolume(device.address) && (prefs.getString("lab.wakeHost."+device.address,null)==null || System.currentTimeMillis()-prefs.getLong("lab.wakeHostAt."+device.address,0L)>86400000L)
-            val wakeTimeout=if(wakeRequestedAt!=0L && PowerPolicy.wakeClassicFirst(wakeProbeAttempts))8L else 5L
             passiveVolumeSocket=passive
             busy=true; sync(); if(!passive && action!="Đọc pin giọng nói" && action!="Loa đọc pin")note("$action…")
             worker.execute {
@@ -3095,40 +3103,46 @@ class MainActivity : Activity() {
                     initialVolumeConfirmed=false
                     var taskStarted=false
                     var phase="Mở RFCOMM"
+                    var serviceHint=""
                     try{
-                        val identityOperation=action=="Đọc model và màu loa" || action=="Đổi tên thật" || action=="Đọc thông tin bổ sung" || action=="Ghi dữ liệu pin"
-                        val compat=if(recoverConnect)VolumeRecoveryPolicy.connectionMode(preferred,attempt) else telemetryCompat ?: (identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat)))
-                        phase="Mở RFCOMM ("+ (if(compat)"tương thích" else "chuẩn") +")"
-                        if(attempt>0 || (telemetryCompat==false) || (passive && startCompat!=preferred)){
+                        val identityOperation=action=="Đọc model và màu loa" || action=="Đổi tên thật" || action=="Đọc thông tin bổ sung" || action=="Ghi dữ liệu pin" || action=="Kiểm tra giao thức pin"
+                        val compat=telemetryCompat ?: if(sharedRecovery)VolumeRecoveryPolicy.connectionMode(if(volumeOperation)startCompat else preferred,attempt)
+                            else identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat))
+                        phase="Mở RFCOMM ("+(if(compat)"tương thích" else "chuẩn")+")"
+                        if(attempt>0 || telemetryCompat==false || (passive && startCompat!=preferred)){
                             if(epoch!=recoveryEpoch || Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException("Đã hủy kết nối")
-                            refreshRfcommService(device)
-                            Thread.sleep(if(recoverConnect || telemetryCompat!=null)450L else 350L)
+                            serviceHint=VolumeRecoveryPolicy.serviceHint(refreshRfcommService(device))
+                            Thread.sleep(450)
                             if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
                         }
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
                         // Only use the compatibility transport on the explicitly selected bonded speaker.
                         val active=if(compat && device.bondState==BluetoothDevice.BOND_BONDED)device.createInsecureRfcommSocketToServiceRecord(spp) else device.createRfcommSocketToServiceRecord(spp)
                         local=active;socket=active
-                        deadline=timer.schedule({runCatching{active.close()}},if(action=="Ghi dữ liệu pin")8 else if(passive)wakeTimeout else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else 12,TimeUnit.SECONDS)
+                        deadline=timer.schedule({runCatching{active.close()}},if(testTimeoutSeconds!=null && passive)testTimeoutSeconds.coerceIn(5,18).toLong() else if(action=="Ghi dữ liệu pin" || action=="Kiểm tra giao thức pin")8 else if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else if(operationTimeoutSeconds!=null && recoverConnect)operationTimeoutSeconds.coerceIn(20,40).toLong() else if(recoverConnect)20 else 12,TimeUnit.SECONDS)
                         adapter.cancelDiscovery();active.connect()
-                        phase="Chuẩn bị phiên SPP"
-                        if(recoverConnect || volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
+                        phase="Chuẩn bị phiên"
+                        if(sharedRecovery || volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
-                        phase="Đọc phản hồi SPP";taskStarted=true;result=task(active)
+                        phase="Trao đổi dữ liệu";taskStarted=true
+                        result=task(active)
                         if(learnHost && result!=null && initialVolumeConfirmed && epoch==recoveryEpoch){
                             val host=runCatching{Protocol.readSourceHost(active.inputStream,active.outputStream)}.getOrNull()
                             if(host!=null && epoch==recoveryEpoch){prefs.edit().putString("lab.wakeHost."+device.address,host).putLong("lab.wakeHostAt."+device.address,System.currentTimeMillis()).apply()}
                         }
-                        if(recoverConnect || volumeOperation && initialVolumeConfirmed)prefs.edit().putBoolean("rfcommCompat."+device.address,compat).apply()
+                        if(sharedRecovery && telemetryCompat==null)prefs.edit().putBoolean("rfcommCompat."+device.address,compat).apply()
+                        transportFailure=null
+                        if(volumeOperation && initialVolumeConfirmed)prefs.edit().putBoolean("rfcommCompat."+device.address,compat).apply()
                         failed=false
                         if(result!=null)message="Đã đọc lại mức âm lượng từ loa."
                         break
                     }catch(e:Exception){
                         failed=true
-                        transportFailure=phase+": "+(e.message ?: e.javaClass.simpleName)
                         android.util.Log.w("BOOM","RFCOMM "+action+" attempt "+(attempt+1),e)
+                        transportFailure=phase+": "+(e.message ?: e.javaClass.simpleName)+(if(!taskStarted && serviceHint.isNotEmpty())" · "+serviceHint else "")
                         val ioFailure=e is java.io.IOException && e !is java.io.InterruptedIOException
-                        val retry=!passive && (VolumeRecoveryPolicy.canRetry(volumeOperation,attempt,initialVolumeConfirmed,ioFailure,epoch==recoveryEpoch) || recoverConnect && VolumeRecoveryPolicy.canRetryConnection(attempt,taskStarted,ioFailure,epoch==recoveryEpoch))
+                        val retry=!passive && (VolumeRecoveryPolicy.canRetry(volumeOperation,attempt,initialVolumeConfirmed,ioFailure,epoch==recoveryEpoch) ||
+                            (sharedRecovery && VolumeRecoveryPolicy.canRetryConnection(attempt,taskStarted,ioFailure,epoch==recoveryEpoch)))
                         message=if(volumeOperation)"Chưa đồng bộ được âm lượng loa." else "Chưa xác nhận: "+(e.message ?: "lỗi kết nối")
                         if(!retry)break
                     }finally{
@@ -3150,7 +3164,7 @@ class MainActivity : Activity() {
                                 if(action=="Tắt nguồn")volume=null
                                 if(volumeOperation && failed){recoveryFailures=(recoveryFailures+1).coerceAtMost(10);recoveryDueAt=SystemClock.elapsedRealtime()+VolumeRecoveryPolicy.delay(recoveryFailures)}
                             }
-                            if((!passive || result!=null) && action!="Đọc pin giọng nói" && action!="Loa đọc pin")note(message)
+                            if((!passive || result!=null) && action!="Đọc pin giọng nói" && action!="Loa đọc pin")note(if(failed && transportFailure!=null)"Chưa xác nhận: "+transportFailure else message)
                         }
                         if(failed)transportFailure?.let(onTransportFailure)
                         completion?.invoke(result);sync();drainActions()
@@ -3624,7 +3638,7 @@ class MainActivity : Activity() {
                 if(scanCallback!==this || destroyed || !foreground || classic!=selected)return@post
                 val d=result.device;val rec=result.scanRecord
                 val fe61=rec?.serviceUuids.orEmpty().any{it.uuid.toString().equals("0000fe61-0000-1000-8000-00805f9b34fb",true)}
-                val model=identifiedModel(selected.address)
+                val model=labCachedCode(selected.address)?.let{LabIdentity.lookup(it)?.model}
                 val proof=LabPassiveBeacon.decode(rec?.getManufacturerSpecificData(0x0003),fe61,selected.address,model)
                 val exact=LabAutoSelection.same(d.address,selected.address)
                 if(!exact && proof==null)return@post
@@ -3718,8 +3732,8 @@ class MainActivity : Activity() {
             if(!batteryIdentityConfirmed || !LabAutoSelection.same(bleOwner,classic?.address)){finishBle("Loa chưa được xác minh.");return@post}
             val chars=g.services.flatMap{it.characteristics}
             bleTrace("GATT services: "+g.services.joinToString{it.uuid.toString()})
-            power=SpeakerGatt.power(g)
-            battery=SpeakerGatt.battery(g)
+            power=chars.filter{it.uuid==powerId && it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0}.singleOrNull()
+            battery=chars.firstOrNull{it.uuid==batteryId && it.properties and BluetoothGattCharacteristic.PROPERTY_READ!=0}
             bleTrace("Characteristics: "+chars.joinToString{it.uuid.toString()+"/"+it.properties})
             val batteryOnly=(bleTask==BleTask.BATTERY || bleTask==BleTask.IDENTITY || bleTask==BleTask.VERIFY) && battery!=null && batteryIdentityConfirmed
             if(power==null && !batteryOnly){finishBle("Chưa thấy dịch vụ phù hợp. Hãy bật loa bằng nút vật lý rồi thử lại.");return@post}
