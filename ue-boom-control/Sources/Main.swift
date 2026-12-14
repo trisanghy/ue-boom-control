@@ -135,10 +135,10 @@ struct ClassicTransaction {
 struct SoundCommandPlan {
     static let test: [UInt8] = [0x04, 0x01, 0x6C, 0x60, 0xC0]
     static func setting(_ enabled: Bool) -> [UInt8] { [0x03, 0x01, 0x65, enabled ? 0x01 : 0x00] }
-    static func followUp(_ enabled: Bool) -> [UInt8]? { enabled ? test : nil }
+    static func followUp(_ enabled: Bool) -> [UInt8]? { nil }
     static func label(_ sent: Bool?) -> String {
         guard let sent = sent else { return L("Chưa rõ", "Unknown") }
-        return sent ? L("Đã gửi bật", "Enable sent") : L("Đã gửi tắt", "Disable sent")
+        return sent ? L("Bật", "On") : L("Tắt", "Off")
     }
 }
 final class ClassicCommandSession: NSObject {
@@ -153,8 +153,10 @@ final class ClassicCommandSession: NSObject {
     private var state = ClassicTransaction()
     private var deadline: DispatchWorkItem?
     private var rxCount = 0
-    init(device: IOBluetoothDevice, packet: [UInt8], followUp: [UInt8]? = nil, report: @escaping (String) -> Void, completion: @escaping (Bool, String) -> Void) {
-        self.device = device; self.packet = packet; self.followUpPacket = followUp; self.report = report; self.completion = completion
+    private var verifiedPlan: MobileLegacyPlan?
+    private var onVerified: (([UInt16: [UInt8]]) -> Void)?
+    init(device: IOBluetoothDevice, packet: [UInt8], followUp: [UInt8]? = nil, verified: MobileLegacyPlan? = nil, onVerified: (([UInt16: [UInt8]]) -> Void)? = nil, report: @escaping (String) -> Void, completion: @escaping (Bool, String) -> Void) {
+        self.device = device; self.packet = packet; self.followUpPacket = followUp; self.verifiedPlan = verified; self.onVerified = onVerified; self.report = report; self.completion = completion
         super.init()
     }
     private func hex(_ code: IOReturn) -> String { String(format: "0x%08X (%d)", UInt32(bitPattern: code), code) }
@@ -248,10 +250,29 @@ final class ClassicCommandSession: NSObject {
             let result = packet.withUnsafeMutableBytes { buf in opened.writeSync(buf.baseAddress!, length: UInt16(buf.count)) }
             guard result == 0 else { finish(false, L("RFCOMM ghi lỗi: \(hex(result))", "RFCOMM write error: \(hex(result))")); return }
             firstSent = true
+            if verifiedPlan != nil { waitForVerifiedReply(); return }
             if followUpPacket != nil {
                 report(L("Đã ghi lệnh bật âm báo; chờ 2 giây rồi gửi lệnh thử trên cùng kênh.", "Sound-enable command written; wait two seconds and send test on the same channel."))
                 arm(2.0) { [weak self] in self?.sendFollowUp() }
             } else { waitForResponse() }
+        }
+    }
+    private func waitForVerifiedReply() {
+        arm(3) { [weak self] in self?.finish(false, L("Hết thời gian đọc lại; không tự gửi lại.", "Readback timed out; no automatic replay.")) }
+    }
+    private func receiveVerified(_ bytes: [UInt8]) {
+        guard var plan = verifiedPlan else { return }
+        let event = plan.ingest(bytes)
+        verifiedPlan = plan
+        switch event {
+        case .waiting: break
+        case .complete: finish(true, L("Loa đã trả về dữ liệu hợp lệ.", "Speaker readback verified."))
+        case .rejected(let reason): finish(false, reason)
+        case .next(var next):
+            guard let c = channel else { finish(false, L("Mất kênh RFCOMM", "RFCOMM channel lost")); return }
+            let result = next.withUnsafeMutableBytes { c.writeSync($0.baseAddress!, length: UInt16($0.count)) }
+            guard result == 0 else { finish(false, L("Lỗi ghi RFCOMM; không tự gửi lại.", "RFCOMM write failed; no replay.")); return }
+            waitForVerifiedReply()
         }
     }
     private func sendFollowUp() {
@@ -273,17 +294,19 @@ final class ClassicCommandSession: NSObject {
     @objc(rfcommChannelData:data:length:)
     func rfcommChannelData(_ source: IOBluetoothRFCOMMChannel, data: UnsafeMutableRawPointer, length: Int) {
         guard length > 0 else { return }
-        let bytes = Data(bytes: data, count: min(length, 256))
+        let bytes = Data(bytes: data, count: min(length, 4097))
         DispatchQueue.main.async { [self] in
             guard state.phase == .waiting else { return }
             rxCount += length
-            report("RX (\(length) byte): " + bytes.map { String(format: "%02X", $0) }.joined(separator: " "))
+            report("RX (\(length) byte): " + bytes.prefix(256).map { String(format: "%02X", $0) }.joined(separator: " "))
+            if verifiedPlan != nil { receiveVerified(Array(bytes)) }
         }
     }
     @objc(rfcommChannelClosed:)
     func rfcommChannelClosed(_ source: IOBluetoothRFCOMMChannel) {
         DispatchQueue.main.async { [self] in
             guard state.phase != .finished else { return }
+            if verifiedPlan != nil { finish(false, L("Loa ngắt trước khi xác nhận.", "Speaker disconnected before verification.")); return }
             let detail = testSent ? L("Đã gửi cả hai lệnh.", "Both commands sent.") : firstSent && followUpPacket != nil ? L("Đã gửi bật, chưa gửi thử âm.", "Enable sent, test not sent.") : firstSent ? L("Đã ghi lệnh.", "Command written.") : L("Chưa gửi được lệnh.", "Command not sent.")
             finish(firstSent, L("Loa đóng RFCOMM. ", "Speaker closed RFCOMM. ") + detail + L(" Chưa xác nhận cài đặt.", " Setting unconfirmed."))
         }
@@ -293,6 +316,7 @@ final class ClassicCommandSession: NSObject {
         guard state.finish() else { return }
         deadline?.cancel(); deadline = nil
         if let c = channel { _ = c.setDelegate(nil); _ = c.close() }; channel = nil
+        if let plan = verifiedPlan { onVerified?(plan.values) }; onVerified = nil
         let callback = completion; completion = nil; callback?(sent, message)
         // Keep the callback target alive briefly for any outstanding IOBluetooth event.
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [self] in _ = self }
@@ -653,6 +677,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var mac = captureMode ? "02:00:00:00:00:02" : (UserDefaults.standard.string(forKey: "trustedMAC") ?? "") { didSet { UserDefaults.standard.set(mac, forKey: "trustedMAC") } }
     @Published var showAll = false
     @Published var soundRequest: Bool?
+    @Published var mobileInfo: [String: String] = [:]
+    private var mobileInfoAttempt = ""
     private var queuedSound: (target: String, enabled: Bool, deadline: Date)?
     @Published var wakeSent = false
     @Published var powerEvidence: PowerEvidence = .unknown
@@ -676,7 +702,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var wakeMatches = Set<UUID>()
     @Published var classic: [ClassicSpeaker] = []
     @Published var otherAudio: [ClassicSpeaker] = []
-    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); soundRequest = nil; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
+    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); soundRequest = nil; mobileInfo.removeAll(); mobileInfoAttempt = ""; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
     @Published var classicBusy = false
     private var classicSession: ClassicCommandSession?
     private var volumeSession: DirectVolumeSession?
@@ -870,8 +896,80 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let enabled = request.enabled
         guard beginUserAction(enabled ? L("Bật âm báo loa", "Enable speaker sounds") : L("Tắt âm báo loa", "Disable speaker sounds")) else { return }
         queuedSound = nil
-        // Preserve the last sent value while a new command is in progress.
-        classicWrite(SoundCommandPlan.setting(enabled), followUp: SoundCommandPlan.followUp(enabled), label: enabled ? L("Bật và thử âm báo loa", "Enable and test sounds") : L("Tắt âm báo loa", "Disable speaker sounds")) { self.soundRequest = enabled }
+        // Read back the actual state instead of trusting the request.
+        soundRequest = nil
+        runMobileLegacy([.write(0x0165, [enabled ? 1 : 0]), .read(0x0163, 0x0164, expected: [enabled ? 1 : 0])], label: L("Âm báo loa", "Speaker sounds"))
+    }
+    private func runMobileLegacy(_ steps: [MobileLegacyPlan.Step], label: String) {
+        guard ready, !working, !scanning, confirmedConnected, let device = classicDevices[classicSelected] else { endUserActionGate(); say(L("Kết nối loa đã chọn và đợi Bluetooth rảnh.", "Connect selected speaker and wait for Bluetooth.")); return }
+        let target = classicSelected, plan = MobileLegacyPlan(steps)
+        guard !plan.firstPacket.isEmpty else { return }
+        classicBusy = true
+        var replies: [UInt16: [UInt8]] = [:]
+        let session = ClassicCommandSession(device: device, packet: plan.firstPacket, verified: plan, onVerified: { replies = $0 }, report: { [weak self] line in self?.log("\(label): \(line)") }, completion: { [weak self] ok, message in
+            guard let self = self else { return }
+            self.classicBusy = false; self.classicSession = nil; self.endUserActionGate()
+            guard self.classicSelected == target else { return }
+            if let color = replies[0x01bf].flatMap(MobileLegacyPlan.color) {
+                self.mobileInfo["Model"] = MobileLegacyPlan.model(color)
+                self.mobileInfo["Color"] = String(format: "0x%04X", color)
+            }
+            if let value = replies[0x0004].flatMap(MobileLegacyPlan.firmware) { self.mobileInfo["Firmware"] = value }
+            if let value = replies[0x0186].flatMap(MobileLegacyPlan.firmware) { self.mobileInfo["Revision"] = value }
+            if let serial = replies[0x017d].flatMap(MobileLegacyPlan.text) { self.mobileInfo["Serial"] = serial; self.mobileInfo["Production"] = MobileLegacyPlan.production(serial) }
+            if let name = replies[0x016e].flatMap(MobileLegacyPlan.text) { self.mobileInfo["Name"] = name }
+            if ok, let raw = replies[0x0164]?.first { self.soundRequest = raw == 1 }
+            if let raw = replies[0x018f]?.first { self.mobileInfo["Volume"] = "\(raw)/31" }
+            if let raw = replies[0x0192]?.first { self.mobileInfo["Volume"] = "\(raw)/15" }
+            if ok, let raw = replies[0x0178]?.first { self.mobileInfo["EQ"] = ["Out Loud","Vocal","Intimate","Bass Boost","Custom"][Int(raw)] }
+            if let raw = replies[0x0189] { self.mobileInfo["Bands"] = raw.prefix(5).map { String(Int8(bitPattern: $0)) }.joined(separator: " · ") }
+            if let raw = replies[0x01b8]?.first { self.mobileInfo["Standby"] = raw == 1 ? L("Bật", "On") : L("Tắt", "Off") }
+            if let raw = replies[0x0415] { self.mobileInfo["PartyUp"] = "\(raw[0]) / 0x\(String(raw[1], radix:16))" }
+            self.mobileInfo["Status"] = message
+            self.say("\(label): \(message)")
+            self.refreshClassic(quiet: true)
+        })
+        classicSession = session; session.start()
+    }
+    func readSpeakerSound() {
+        soundRequest = nil
+        runMobileLegacy([.read(0x0163,0x0164)], label: L("Đọc âm báo", "Read sounds"))
+    }
+    func readMobileInfo() {
+        mobileInfo.removeAll()
+        runMobileLegacy([.read(0x01be,0x01bf), .read(0x0003,0x0004), .read(0x017c,0x017d), .read(0x016d,0x016e), .read(0x0185,0x0186)], label: L("Thông tin loa", "Speaker information"))
+    }
+    func pollMobileInfo() {
+        guard !captureMode, ready, confirmedConnected, !working, !scanning, !wakeSent, !actionCooling, queuedSound == nil, mobileInfoAttempt != classicSelected, !classicSelected.isEmpty else { return }
+        mobileInfoAttempt = classicSelected; readMobileInfo()
+    }
+    func readMobileVolume() {
+        mobileInfo.removeValue(forKey: "Volume")
+        runMobileLegacy([.read(0x018e,0x018f)], label: L("Âm lượng 16/32 nấc", "16/32 step volume"))
+    }
+    func readMobileEQ(_ bands: Bool) {
+        mobileInfo.removeValue(forKey: bands ? "Bands" : "EQ")
+        runMobileLegacy([.read(0x01be,0x01bf), bands ? .read(0x0188,0x0189) : .read(0x0177,0x0178)], label: L("Đọc EQ", "Read EQ"))
+    }
+    private func exactMobileProfile(_ model: String, _ fw: String) -> [MobileLegacyPlan.Step]? {
+        guard mobileInfo["Model"] == model, mobileInfo["Firmware"] == fw, let code = mobileInfo["Color"], let color = UInt16(code.dropFirst(2), radix:16), let parts = mobileInfo["Firmware"]?.split(separator: ".").map({ UInt8($0) }), parts.count == 3 else { return nil }
+        let version = parts.compactMap { $0 }
+        guard version.count == 3 else { return nil }
+        return [.read(0x01be,0x01bf,expected:[UInt8(color >> 8),UInt8(color & 255)]), .read(0x0003,0x0004,expected:version)]
+    }
+    var mobileEQWritable: Bool { exactMobileProfile("BOOM 3","1.4.38") != nil || exactMobileProfile("MEGABOOM 3","1.6.45") != nil }
+    func setMobilePreset(_ value: UInt8) {
+        guard value <= 3, let profile = exactMobileProfile("BOOM 3","1.4.38") ?? exactMobileProfile("MEGABOOM 3","1.6.45") else { return }
+        mobileInfo.removeValue(forKey: "EQ")
+        runMobileLegacy(profile + [.read(0x0177,0x0178),.write(0x0179,[value]),.read(0x0177,0x0178,expected:[value])], label:L("EQ thử nghiệm", "Experimental EQ"))
+    }
+    func readMobileStandby() {
+        guard let profile = exactMobileProfile("BOOM 2","2.4.7") else { return }
+        runMobileLegacy(profile + [.read(0x01b7,0x01b8)], label:"Bluetooth Standby")
+    }
+    func readMobileGroup() {
+        guard let profile = exactMobileProfile("MEGABOOM 3","1.6.45") else { return }
+        runMobileLegacy(profile + [.read(0x0414,0x0415)], label:"PartyUp")
     }
     func testSpeakerSound() { guard beginUserAction(L("Thử âm khởi động loa", "Test startup sound")) else { return }; classicWrite(SoundCommandPlan.test, label: L("Thử âm khởi động loa", "Test startup sound")) {} }
     func announceBattery() { guard beginUserAction(L("Đọc pin bằng loa", "Speak battery level")) else { return }; classicWrite([0x02, 0x01, 0x6B], label: L("Đọc pin bằng loa", "Speak battery level")) {} }
@@ -3624,12 +3722,14 @@ struct ContentView: View {
             Menu {
                 Button(L("Bật âm báo", "Enable sounds")) { model.setSpeakerSound(true) }
                 Button(L("Tắt âm báo", "Disable sounds")) { model.setSpeakerSound(false) }
+                Button(L("Đọc trạng thái âm báo", "Read sound state")) { model.readSpeakerSound() }
+                Button(L("Thử âm báo", "Test sound")) { model.testSpeakerSound() }
             } label: { Text(SoundCommandPlan.label(model.soundRequest)).font(.system(size: 11)).foregroundStyle(violet) }
                 // Queue a user request behind an active transaction instead of dimming the menu.
                 .menuStyle(.borderlessButton).fixedSize()
                 .disabled(!model.ready || model.activeClassic == nil)
                 .transaction { $0.animation = nil }
-        }.font(.system(size: 12)).help(L("Âm báo của loa qua RFCOMM. Chưa có lệnh đọc lại đã xác minh cho BOOM 3. Đã gửi là lệnh gần nhất, không phải trạng thái thật. Bật sẽ tự phát thử.", "RFCOMM power sounds. No verified readback for BOOM 3. The label is the last request, not actual state. Enabling also plays a test sound."))
+        }.font(.system(size: 12)).help(L("Âm báo qua RFCOMM; xác minh ACK và đọc lại trạng thái thật.", "RFCOMM sound setting with matching ACK and independent readback."))
     }
 
     private var timerRow: some View {
@@ -3695,6 +3795,7 @@ struct ContentView: View {
             }.buttonStyle(PressFeedback()).background(RoundedRectangle(cornerRadius: 8).fill(panel))
             if appearanceState.advancedExpanded || (captureMode && captureArg("--page") == "settings-advanced") {
                 bluetoothSettings
+                mobileProtocolSettings
                 diagnosticsSettings
             }
         }
@@ -3870,6 +3971,37 @@ struct ContentView: View {
             bleActions
             Text(L("Chỉ xác minh BLE của loa đang chọn. Âm báo RFCOMM còn thử nghiệm.", "Verify BLE only for the selected speaker. RFCOMM power sounds are experimental.")).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
         }.font(.system(size: 12)).controlSize(.regular).card().fixedSize(horizontal: false, vertical: true)
+    }
+    private var mobileProtocolSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            heading(L("Thông tin loa và giao thức", "Speaker information and protocol"), "info.circle")
+            ForEach(["Name","Model","Color","Serial","Production","Firmware","Revision","Volume","EQ","Bands","Standby","PartyUp"], id: \.self) { key in
+                if let value = model.mobileInfo[key] {
+                    HStack {
+                        Text(key == "Production" ? L("Sản xuất", "Manufactured") : key)
+                        Spacer(); Text(value).textSelection(.enabled).multilineTextAlignment(.trailing)
+                    }
+                }
+            }
+            HStack {
+                Button(L("Đọc thông tin loa", "Read speaker information")) { model.readMobileInfo() }
+                Button(L("Đọc âm lượng 16/32", "Read 16/32 volume")) { model.readMobileVolume() }
+            }
+            HStack {
+                Button(L("Đọc preset EQ", "Read EQ preset")) { model.readMobileEQ(false) }
+                Button(L("Đọc EQ 5 dải", "Read five EQ bands")) { model.readMobileEQ(true) }
+            }
+            if model.mobileEQWritable {
+                Menu(L("Preset EQ thử nghiệm", "Experimental EQ preset")) {
+                    ForEach(0..<4, id: \.self) { i in
+                        Button(["Out Loud","Vocal","Intimate","Bass Boost"][i]) { model.setMobilePreset(UInt8(i)) }
+                    }
+                }
+            }
+            if model.mobileInfo["Model"] == "BOOM 2" && model.mobileInfo["Firmware"] == "2.4.7" { Button("Bluetooth Standby") { model.readMobileStandby() } }
+            if model.mobileInfo["Model"] == "MEGABOOM 3" && model.mobileInfo["Firmware"] == "1.6.45" { Button(L("Đọc PartyUp", "Read PartyUp")) { model.readMobileGroup() } }
+            if let status = model.mobileInfo["Status"] { Text(status).font(.caption2).foregroundStyle(muted).textSelection(.enabled) }
+        }.font(.system(size: 12)).disabled(model.working || !model.confirmedConnected).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
     }
     private var diagnosticsSettings: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -4149,6 +4281,7 @@ struct ContentView: View {
             // The dedicated volumeClock already refreshes the Mac output.
             speakerVolume.configure(model)
             model.pollQueuedSound()
+            model.pollMobileInfo()
             model.pollSchedules(media: media, speakerVolume: speakerVolume, macVolume: macVolume)
             // A background RFCOMM read toggles classicBusy and disables native
             // settings controls. Defer only passive reads while editing settings.

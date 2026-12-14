@@ -229,7 +229,7 @@ for id in ["night", "lagoon", "forest", "peach", "camo"] {
 
 assert(SoundCommandPlan.setting(true) == [3,1,0x65,1])
 assert(SoundCommandPlan.followUp(false) == nil)
-assert(SoundCommandPlan.followUp(true) == [4,1,0x6c,0x60,0xc0])
+assert(SoundCommandPlan.followUp(true) == nil)
 var t = ClassicTransaction()
 assert(t.move(from: .idle, to: .connecting)); assert(!t.move(from: .idle, to: .opening)); assert(t.finish()); assert(!t.finish())
 assert(MediaCommandPolicy.command(16) == "toggle-play-pause")
