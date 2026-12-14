@@ -2,6 +2,14 @@ package com.trisanghy.ueboomcontrol
 
 internal object VolumeRecoveryPolicy {
     fun connectionMode(preferred:Boolean,attempt:Int)=if(attempt==0)preferred else !preferred
+    // All interactive SPP commands share the last verified transport. Passive
+    // battery/identity sampling keeps its original mode and bounded one attempt.
+    fun manualConnection(passive:Boolean,recoverConnect:Boolean)=!passive || recoverConnect
+    fun serviceHint(advertised:Boolean?)=when(advertised){
+        false->"SDP không công bố SPP; có thể app khác đang giữ kết nối."
+        true->"SDP có SPP."
+        null->"Chưa xác minh được SDP."
+    }
     fun canRetryConnection(attempt:Int,taskStarted:Boolean,ioFailure:Boolean,sameSession:Boolean)=
         attempt==0 && !taskStarted && ioFailure && sameSession
     fun canRetry(volumeOperation:Boolean,attempt:Int,initialReadConfirmed:Boolean,ioFailure:Boolean,sameSession:Boolean)=

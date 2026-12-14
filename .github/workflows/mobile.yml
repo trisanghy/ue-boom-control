@@ -124,6 +124,18 @@ jobs:
           set -euo pipefail
           cd "$(git rev-parse --show-toplevel)"
           bash mobile/ci/publish-android-update.sh "$VERSION" "$GITHUB_SHA" "$ANDROID_HOME/build-tools/35.0.0"
+      - name: Withdraw superseded broken mobile Android releases
+        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android' && steps.android-package.outputs.version == '0.4.95'
+        env:
+          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          for tag in android-v0.4.92 mobile-preview-android-v0.4.92; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release edit "$tag" --draft=true --latest=false
+              test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
+            fi
+          done
       # Publish the release first so older in-app updaters do not race an incomplete release.
       # Keep the downloadable CI archive flat, with only the exact files expected by older clients.
       - name: Stage legacy-compatible Android update
