@@ -265,6 +265,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private let savedPeripheralKey = "verifiedBoomPeripheralUUID"
     private var savedID: UUID? { UserDefaults.standard.string(forKey: savedPeripheralKey).flatMap(UUID.init(uuidString:)) }
     var hasSelection: Bool { ready || savedID != nil }
+    var selectedSpeakerID: UUID? { savedID }
     var selectedEQStorageID: String? { savedID?.uuidString }
     override init() {
         super.init()
@@ -700,6 +701,9 @@ struct Home: View {
     @State private var route = ""
     @State private var outputVolume: Float = 0
     @State private var sheet: Panel?
+    @State private var bluetoothHelp = false
+    @State private var manualWakeToken = UUID()
+    @AppStorage("systemBluetoothSetupShown") private var systemBluetoothSetupShown = false
     @Environment(\.scenePhase) private var scenePhase
     private let poll = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private enum Panel: String, Identifiable { case settings, appearance, devices, size; var id: String { rawValue } }
@@ -717,9 +721,18 @@ struct Home: View {
     private var sizes: [Int] { [100,125,135,150,170] }
     private func tap() { if haptic { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
     private func power(_ on: Bool) {
-        if !ble.hasSelection { tap(); openDevices(); return }
+        if !ble.hasSelection { tap(); bluetoothHelp = true; return }
         guard ble.powerReady else { return }
+        let token = UUID(), target = ble.selectedSpeakerID
+        manualWakeToken = token
         tap(); ble.setPower(on)
+        if on {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+                guard manualWakeToken == token, ble.selectedSpeakerID == target,
+                      scenePhase == .active, sheet == nil, !ble.matchedAudioRoute else { return }
+                bluetoothHelp = true
+            }
+        }
     }
     private func prepareAudioSession() {
         let session = AVAudioSession.sharedInstance()
@@ -890,7 +903,11 @@ struct Home: View {
                     Text(tr(finish.name.uppercased() + "  ·  ĐỔI MÀU")).font(.system(size: 10, weight: .bold)).tracking(1.1)
                         .foregroundStyle(tint).frame(maxWidth: .infinity, minHeight: 36)
                 }.buttonStyle(PressFeedback())
-                powerWide
+                HStack(spacing: 8) {
+                    RoutePicker().frame(width: 46, height: 46).background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                        .accessibilityLabel(tr("Chọn đầu ra Bluetooth"))
+                    powerWide
+                }
                 HStack(spacing: 8) {
                     Button { tap(); openDevices() } label: {
                         Text(tr("Đổi loa")).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint)
@@ -920,10 +937,11 @@ struct Home: View {
             header
             speaker(width: canvas, height: artHeight).frame(maxHeight: .infinity)
             HStack(spacing: 8) {
-                RoutePicker().frame(width: 48, height: 48).background(.white.opacity(0.10), in: Circle())
                 Button { openDevices() } label: {
                     Text(ble.name).font(.system(size: 21, weight: .bold)).foregroundStyle(.white).lineLimit(1).frame(maxWidth: .infinity)
                 }.buttonStyle(PressFeedback()).accessibilityLabel(tr("Chọn loa"))
+                RoutePicker().frame(width: 48, height: 48).background(.white.opacity(0.10), in: Circle())
+                    .accessibilityLabel(tr("Chọn đầu ra Bluetooth"))
                 powerButton
             }
             expandedAudio
@@ -1146,7 +1164,18 @@ struct Home: View {
         .persistentSystemOverlays(expanded && hideBars ? .hidden : .automatic)
         .allowsHitTesting(!modeSwitching || sheet != nil)
         .sheet(isPresented: Binding(get: { sheet != nil }, set: { if !$0 { sheet = nil } }), onDismiss: { ble.stopScan() }) { if let panel = sheet { popup(panel) } }
+        .alert(tr("Kết nối Bluetooth"), isPresented: $bluetoothHelp) {
+            Button(tr("Xong"), role: .cancel) {}
+        } message: {
+            Text(tr("Mở Cài đặt > Bluetooth, chọn loa và kết nối. Sau đó quay lại BOOM Control và chọn loa. Có thể dùng nút chọn đầu ra âm thanh cạnh nút nguồn nếu đã ghép đôi."))
+        }
         .onAppear {
+            #if !targetEnvironment(simulator)
+            if !systemBluetoothSetupShown {
+                systemBluetoothSetupShown = true
+                if !ble.hasSelection { bluetoothHelp = true }
+            }
+            #endif
             UserDefaults.standard.removeObject(forKey: "hostMAC")
             prepareAudioSession(); updateRoute()
             #if targetEnvironment(simulator)

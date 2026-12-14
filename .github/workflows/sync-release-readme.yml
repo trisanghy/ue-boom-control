@@ -9,6 +9,7 @@ on:
       - UE Boom Control · build, capture, publish branch
       - Publish verified stable macOS and Android
       - Promote verified mobile stable 0.4.82
+      - Promote verified Mobile to Stable
     types: [completed]
   schedule:
     - cron: '7,22,37,52 * * * *'

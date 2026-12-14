@@ -1,0 +1,97 @@
+name: Promote verified Mobile to Stable
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/stable-mobile-current.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: stable-mobile-main
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+      SOURCE: 14fd93e1b822b36d75bb3d0b7be76463af330f45
+      VERSION: '0.4.105'
+      RUN_ID: '49348835566'
+      JOB_ID: '151864185102'
+      APK_SHA: '686918075bf5878517378bed60875bf91182ad57f32c3c779c4a0c2e08ee7cf9'
+      CERT_SHA: '99a1c5761361183489f60ad953f987de3144a00187da1f3a64df967bd4e7a53f'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact source and successful Mobile CI
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$SOURCE"
+          git diff --exit-code "$SOURCE" HEAD -- mobile ue-boom-control/assets/approved
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .head_sha)" = "$SOURCE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$JOB_ID" --jq .conclusion)" = success
+          for step in 'Compile and test Android before signing' 'Build signed Android APK' 'Verify and package APK' 'Publish verified Android update (legacy and mobile channels)' 'Publish public Android update index' 'Publish real Android screenshots to versioned release'; do
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$JOB_ID" --jq ".steps[] | select(.name == \"$step\") | .conclusion")" = success
+          done
+          grep -Fq 'versionName = "0.4.105"' mobile/android/app/build.gradle.kts
+          grep -Fq 'MARKETING_VERSION: "0.3.25"' mobile/ios/project.yml
+      - uses: actions/download-artifact@v4
+        with:
+          name: BOOM-Control-Android-0.4.105
+          run-id: 49348835566
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/android-ci
+      - name: Verify immutable APK, signature and both public channels
+        run: |
+          set -euo pipefail
+          apk="BOOM-Control-$VERSION.apk"
+          mkdir -p dist/android "$RUNNER_TEMP/preview"
+          for tag in "android-v$VERSION" "mobile-preview-android-v$VERSION"; do
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$SOURCE"
+            test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false
+          done
+          gh release download "android-v$VERSION" --pattern "$apk" --pattern SHA256SUMS.txt --pattern SIGNING.txt --dir dist/android
+          gh release download "mobile-preview-android-v$VERSION" --pattern "$apk" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/preview"
+          (cd dist/android && sha256sum -c SHA256SUMS.txt)
+          echo "$APK_SHA  dist/android/$apk" | sha256sum -c -
+          cmp "dist/android/$apk" "$RUNNER_TEMP/android-ci/$apk"
+          cmp "dist/android/$apk" "$RUNNER_TEMP/preview/$apk"
+          cmp dist/android/SHA256SUMS.txt "$RUNNER_TEMP/preview/SHA256SUMS.txt"
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          tools="$sdk/build-tools/35.0.0"
+          if [ ! -x "$tools/apksigner" ]; then "$sdk/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"; fi
+          "$tools/apksigner" verify --print-certs "dist/android/$apk" > "$RUNNER_TEMP/signer.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $CERT_SHA" "$RUNNER_TEMP/signer.txt"
+          "$tools/aapt" dump badging "dist/android/$apk" > "$RUNNER_TEMP/package.txt"
+          grep -F "package: name='com.trisanghy.ueboomcontrol' versionCode='133' versionName='0.4.105'" "$RUNNER_TEMP/package.txt"
+          for tag in "android-v$VERSION" "mobile-preview-android-v$VERSION"; do
+            for name in "$apk" SHA256SUMS.txt; do
+              curl -fLsS --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$name" -o "$RUNNER_TEMP/public-file"
+              cmp "dist/android/$name" "$RUNNER_TEMP/public-file"
+            done
+          done
+      - name: Promote existing APK and publish stable update pointer
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          git fetch --no-tags --depth=1 origin "$current"
+          git diff --exit-code "$SOURCE" "$current" -- mobile ue-boom-control/assets/approved
+          # Refuse downgrade if a newer stable release has already been published.
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python3 - "$RUNNER_TEMP/releases.json" "$VERSION" <<'PY'
+          import json,re,sys
+          current=tuple(map(int,sys.argv[2].split('.')))
+          for page in json.load(open(sys.argv[1])):
+              for release in page:
+                  m=re.fullmatch(r'android-v(\d+\.\d+\.\d+)',release.get('tag_name',''))
+                  if m and not release.get('draft') and not release.get('prerelease'):
+                      assert tuple(map(int,m[1].split('.'))) <= current, "Refusing stable downgrade"
+          PY
+          tag="android-v$VERSION"
+          gh release edit "$tag" --draft=false --prerelease=false --latest --title "BOOM Control Android $VERSION — Stable" --notes "Verified signed APK retained byte-for-byte. Mobile source $SOURCE synchronized to main $GITHUB_SHA. Mobile CI $RUN_ID passed compilation, unit tests, signing, release publication and emulator screenshots. No physical Bluetooth test. iOS remains unsigned preview."
+          test "$(gh release view "$tag" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+          bash mobile/ci/publish-update-index.sh stable "$VERSION" "$GITHUB_SHA"
+          echo "Stable Android $VERSION promoted with verified public update index."

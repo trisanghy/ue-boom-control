@@ -47,8 +47,8 @@ PY
         ok) return 0 ;;
         app_error) echo "Unexpected ANR/crash dialog; refusing screenshot" >&2; return 1 ;;
         immersive\ *) read -r _ x y <<< "$result"; echo "Dismiss Android first-use full-screen hint"; adb shell input tap "$x" "$y" ;;
-        launcher\ *) read -r _ x y <<< "$result"; adb shell input tap "$x" "$y"; adb shell am start -W -n "$pkg/.MainActivity" >/dev/null ;;
-        *) adb shell am start -W -n "$pkg/.MainActivity" >/dev/null ;;
+        launcher\ *) read -r _ x y <<< "$result"; adb shell input tap "$x" "$y"; adb shell am start -W -n "$pkg/.MainActivity" --ez skipBluetoothSetup true >/dev/null ;;
+        *) adb shell am start -W -n "$pkg/.MainActivity" --ez skipBluetoothSetup true >/dev/null ;;
       esac
     fi
     sleep 2
@@ -59,7 +59,7 @@ PY
   return 1
 }
 adb logcat -b crash -c || true
-adb shell am start -W -n "$pkg/.MainActivity"
+adb shell am start -W -n "$pkg/.MainActivity" --ez skipBluetoothSetup true
 sleep 3
 capture() {
   dump_app_ui "$out/foreground.xml"
@@ -105,7 +105,7 @@ sleep 1
 capture 03-no-legacy
 grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
 adb shell am force-stop "$pkg"
-adb shell am start -W -n "$pkg/.MainActivity"
+adb shell am start -W -n "$pkg/.MainActivity" --ez skipBluetoothSetup true
 sleep 3
 capture 02b-restored-expanded
 grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
