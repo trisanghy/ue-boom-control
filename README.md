@@ -19,7 +19,7 @@
 Android 0.4.55 đã qua CI, APK 12,46 MiB (13.062.024 byte). Xem Releases và Actions để biết bản đã công bố mới nhất, không tải bản chưa qua kiểm tra. Các phiên bản của ba nền tảng độc lập.
 
 <!-- UE_BUILD_BEGIN -->
-**Bản CI thành công mới nhất trên nhánh: 0.4.49** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49101212391) · Source `4e6d2936f7bc`
+**Bản CI thành công mới nhất trên nhánh: 0.4.50** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49237240970) · Source `a467df096350`
 <!-- UE_BUILD_END -->
 
 ### macOS
@@ -136,21 +136,21 @@ Mac: mở Lịch tự động, chọn hành động nguồn/âm lượng/media, 
 ### macOS
 
 <!-- UE_GALLERY_BEGIN -->
-**Ảnh chụp từ mã nguồn:** `4e6d2936f7bc` · [CI chụp ảnh](https://github.com/trisanghy/ue-boom-control/actions/runs/49101212391) · [Thông tin ảnh](ue-boom-control/screenshots/BUILD.md)
+**Ảnh chụp từ mã nguồn:** `a467df096350` · [CI chụp ảnh](https://github.com/trisanghy/ue-boom-control/actions/runs/49237240970) · [Thông tin ảnh](ue-boom-control/screenshots/BUILD.md)
 
 | Chức năng | Giao diện tiếng Việt |
 |---|---|
-| Toàn cảnh — đã kết nối | ![Toàn cảnh — đã kết nối](ue-boom-control/screenshots/main-vi.png?v=4e6d2936f7bc) |
-| Toàn cảnh — chưa kết nối | ![Toàn cảnh — chưa kết nối](ue-boom-control/screenshots/main-disconnected-vi.png?v=4e6d2936f7bc) |
-| Loa và nguồn | ![Loa và nguồn](ue-boom-control/screenshots/speaker-vi.png?v=4e6d2936f7bc) |
-| Thông tin | ![Thông tin](ue-boom-control/screenshots/device-vi.png?v=4e6d2936f7bc) |
-| Ghép đôi | ![Ghép đôi](ue-boom-control/screenshots/paired-vi.png?v=4e6d2936f7bc) |
-| Tác vụ nhanh | ![Tác vụ nhanh](ue-boom-control/screenshots/actions-vi.png?v=4e6d2936f7bc) |
-| Media và âm lượng | ![Media và âm lượng](ue-boom-control/screenshots/media-vi.png?v=4e6d2936f7bc) |
-| Lịch tự động | ![Lịch tự động](ue-boom-control/screenshots/schedule-vi.png?v=4e6d2936f7bc) |
-| Cài đặt | ![Cài đặt](ue-boom-control/screenshots/settings-vi.png?v=4e6d2936f7bc) |
-| Cài đặt nâng cao | ![Cài đặt nâng cao](ue-boom-control/screenshots/settings-advanced-vi.png?v=4e6d2936f7bc) |
-| Bộ sưu tập màu loa | ![Bộ sưu tập màu loa](ue-boom-control/screenshots/appearance-vi.png?v=4e6d2936f7bc) |
+| Toàn cảnh — đã kết nối | ![Toàn cảnh — đã kết nối](ue-boom-control/screenshots/main-vi.png?v=a467df096350) |
+| Toàn cảnh — chưa kết nối | ![Toàn cảnh — chưa kết nối](ue-boom-control/screenshots/main-disconnected-vi.png?v=a467df096350) |
+| Loa và nguồn | ![Loa và nguồn](ue-boom-control/screenshots/speaker-vi.png?v=a467df096350) |
+| Thông tin | ![Thông tin](ue-boom-control/screenshots/device-vi.png?v=a467df096350) |
+| Ghép đôi | ![Ghép đôi](ue-boom-control/screenshots/paired-vi.png?v=a467df096350) |
+| Tác vụ nhanh | ![Tác vụ nhanh](ue-boom-control/screenshots/actions-vi.png?v=a467df096350) |
+| Media và âm lượng | ![Media và âm lượng](ue-boom-control/screenshots/media-vi.png?v=a467df096350) |
+| Lịch tự động | ![Lịch tự động](ue-boom-control/screenshots/schedule-vi.png?v=a467df096350) |
+| Cài đặt | ![Cài đặt](ue-boom-control/screenshots/settings-vi.png?v=a467df096350) |
+| Cài đặt nâng cao | ![Cài đặt nâng cao](ue-boom-control/screenshots/settings-advanced-vi.png?v=a467df096350) |
+| Bộ sưu tập màu loa | ![Bộ sưu tập màu loa](ue-boom-control/screenshots/appearance-vi.png?v=a467df096350) |
 <!-- UE_GALLERY_END -->
 
 ## Khi gặp lỗi
