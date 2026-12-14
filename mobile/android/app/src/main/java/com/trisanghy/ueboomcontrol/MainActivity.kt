@@ -3069,9 +3069,10 @@ class MainActivity : Activity() {
         val panel=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
         val indicator=label("LED · xem trước trên màn hình",18f,Color.WHITE,true).apply{gravity=Gravity.CENTER;minHeight=dp(70)}
         panel.addBlock(indicator,0)
-        panel.addBlock(label("4 chế độ LED gốc trong APK hãng. Tắt đèn đã kiểm chứng trên loa; 3 chế độ còn lại cần kiểm tra bằng mắt. Nhấn Tắt đèn để dừng.",12f,0xffb6c7ca.toInt()),6)
+        panel.addBlock(label("BOOM 3: tắt và nháy chậm đã chạy thật. Sáng liên tục và nháy nhanh có ACK nhưng chưa thấy hiệu ứng. Test giữ kết nối 4 giây để kiểm tra.",12f,0xffb6c7ca.toInt()),6)
         val dialog=AlertDialog.Builder(this).setTitle(ui("Đèn Magic · LAB")).setView(panel).setNegativeButton(ui("Đóng"),null).create()
         var ledBusy=false
+        val ledTestOpen=java.util.concurrent.atomic.AtomicBoolean(true)
         val modeButtons=mutableListOf<Button>()
         val ledResult=label("Chưa gửi lệnh trong phiên này",12f,Color.WHITE)
         panel.addBlock(ledResult,6)
@@ -3084,12 +3085,22 @@ class MainActivity : Activity() {
                 ledBusy=false
                 if(dialog.isShowing){ledResult.text=message;modeButtons.forEach{it.isEnabled=true}}
             }
-            labUniversalRun(device,{s,p->s.setMagicLed(p,mode);true},onFailure={reason->
-                completed("Chưa xác nhận "+hex+": "+reason)
-            }){completed("Loa đã ACK "+hex+" · "+mode.title+". Kiểm tra đèn thật trên loa.")}
+            val experimental=mode==LabUniversalProtocol.LedMode.SOLID || mode==LabUniversalProtocol.LedMode.FAST
+            if(experimental)ledResult.text="Test "+hex+" · tắt trước, giữ kết nối 4 giây rồi tắt. Quan sát đèn ngay."
+            labUniversalRun(device,{s,p->
+                if(experimental)s.probeMagicLed(p,mode,{ledTestOpen.get()})
+                else {s.setMagicLed(p,mode);true}
+            },onFailure={reason->
+                completed("Chưa xác nhận "+hex+": "+reason+" · dùng Tắt đèn nếu cần.")
+            }){full->
+                if(experimental)completed(if(full)"Đã ACK "+hex+" và ACK tắt sau 4 giây. Có thấy đèn hoạt động không?" else "Đã dừng bài test.")
+                else completed("Loa đã ACK "+hex+" · "+mode.title+". Kiểm tra đèn thật trên loa.")
+            }
         }
         for(mode in LabUniversalProtocol.LedMode.entries){
-            val b=button(mode.title+" trên loa",false){setMode(mode)}
+            val title=if(mode==LabUniversalProtocol.LedMode.SOLID || mode==LabUniversalProtocol.LedMode.FAST)
+                "Test "+mode.title.lowercase()+" · 4 giây" else mode.title+" trên loa"
+            val b=button(title,false){setMode(mode)}
             modeButtons.add(b);panel.addBlock(b,6)
         }
         panel.addBlock(button("Nháy thử trên màn hình",false){
@@ -3103,7 +3114,10 @@ class MainActivity : Activity() {
             labLedPreview=indicator;labLedLastPulse=0L;indicator.text="Chờ nhạc · chỉ xem trước trên màn hình"
             visualizerAttempted=false;updateMusicMotion(mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING)
         },6)
-        showThemedDialog(dialog){if(labLedPreview===indicator){labLedPreview=null;indicator.animate().cancel()}}
+        showThemedDialog(dialog){
+            ledTestOpen.set(false)
+            if(labLedPreview===indicator){labLedPreview=null;indicator.animate().cancel()}
+        }
     }
     private fun labSpeakerCatalog(){
         val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}

@@ -169,6 +169,26 @@ internal object LabUniversalProtocol {
             write(0x0441,byteArrayOf(mode.code.toByte()))
         }
         fun clearMagicLed(p:Profile)=setMagicLed(p,LedMode.OFF)
+        // Isolate a possible socket-lifetime / previous-mode dependency.
+        // OFF and SLOW are device-tested; SOLID/FAST ACK but no visible effect.
+        // Explicit bounded diagnostic only; no unknown mode bytes or retries.
+        fun probeMagicLed(p:Profile,mode:LedMode,keepGoing:()->Boolean,
+                          pause:(Long)->Unit={Thread.sleep(it)}):Boolean{
+            require(p.capturedBoom3 && mode in listOf(LedMode.SOLID,LedMode.FAST))
+            if(!keepGoing())return false
+            clearMagicLed(p)
+            pause(250L)
+            if(!keepGoing())return false
+            setMagicLed(p,mode)
+            var full=true
+            repeat(16){
+                if(!keepGoing())full=false
+                if(full)pause(250L)
+            }
+            // Cleanup on this same live socket, never reconnect/replay if it failed.
+            clearMagicLed(p)
+            return full && keepGoing()
+        }
         fun standby(p:Profile):Boolean {require(p.standbyWrite || p.capturedBoom3);return one(0x01b7,0x01b8,0..1)==1}
         fun setStandby(p:Profile,on:Boolean):Boolean {
             require(p.standbyWrite || (p.capturedBoom3 && on))

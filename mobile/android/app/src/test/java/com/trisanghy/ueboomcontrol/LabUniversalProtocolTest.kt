@@ -79,6 +79,23 @@ class LabUniversalProtocolTest {
         check(o.toByteArray().contentEquals(b(2,1,0x60,5,0,0,1,0x61,0,2,1,0x96,5,0,0,1,0x97,0)))
         check(runCatching{session(b(),ByteArrayOutputStream()).setLanguage(LabUniversalProtocol.Profile(9,"1.6.45"),0)}.isFailure)
     }
+    @Test fun ledProbeHoldsSameSessionAndClears(){
+        val o=ByteArrayOutputStream()
+        val delays=mutableListOf<Long>()
+        val ack=b(5,0,0,4,0x41,0)
+        check(session(ack+ack+ack,o).probeMagicLed(p,LabUniversalProtocol.LedMode.SOLID,{true},{delays.add(it)}))
+        check(o.toByteArray().contentEquals(b(3,4,0x41,0,3,4,0x41,1,3,4,0x41,0)))
+        check(delays.size==17 && delays.sum()==4250L)
+    }
+    @Test fun ledProbeCancelAndRejectDoNotReplay(){
+        val ack=b(5,0,0,4,0x41,0)
+        val o=ByteArrayOutputStream();var keep=true
+        check(!session(ack+ack+ack,o).probeMagicLed(p,LabUniversalProtocol.LedMode.FAST,{keep},{if(o.size()==8)keep=false}))
+        check(o.toByteArray().contentEquals(b(3,4,0x41,0,3,4,0x41,3,3,4,0x41,0)))
+        val bad=ByteArrayOutputStream()
+        check(runCatching{session(ack+b(5,0,0,4,0x41,9),bad).probeMagicLed(p,LabUniversalProtocol.LedMode.FAST,{true},{})}.isFailure)
+        check(bad.toByteArray().contentEquals(b(3,4,0x41,0,3,4,0x41,3)))
+    }
     @Test fun officialApkLedModes(){
         for((mode,code) in LabUniversalProtocol.LedMode.entries.zip(0..3)){
             val out=ByteArrayOutputStream()
