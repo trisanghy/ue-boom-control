@@ -2345,7 +2345,7 @@ class MainActivity : Activity() {
     private fun launchPlayerPackage(sourcePackage:String):Boolean{
         if(sourcePackage.isBlank() || sourcePackage==packageName)return false
         // Direct foreground activity launch avoids a silently blocked PendingIntent on newer Android.
-        val direct=packageManager.getLaunchIntentForPackage(sourcePackage)
+        val direct=runCatching{packageManager.getLaunchIntentForPackage(sourcePackage)}.getOrNull()
         if(direct!=null && runCatching{startActivity(direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));true}.getOrDefault(false))return true
         val launcher=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(sourcePackage).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if(runCatching{startActivity(launcher);true}.getOrDefault(false))return true
@@ -2354,11 +2354,66 @@ class MainActivity : Activity() {
         }.getOrDefault(false)
     }
 
-    private fun openDefaultPlayer():Boolean{
-        val music=Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_MUSIC)
-        if(runCatching{startActivity(music);true}.getOrDefault(false))return true
-        val saved=prefs.getString("lastPlayerPackage",null)
-        return saved!=null && launchPlayerPackage(saved)
+    private var loadingPlayers=false
+    private fun choosePlayer(forceList:Boolean=false){
+        if(loadingPlayers || destroyed)return
+        loadingPlayers=true
+        val last=prefs.getString("lastPlayerPackage",null)
+        mediaWorker.execute{
+            val pm=packageManager
+            val music=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC)
+            val defaultPackage=if(forceList)null else runCatching{
+                // Ignore the Android resolver when no concrete player has been selected.
+                val resolved=pm.resolveActivity(music,PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
+                resolved?.packageName?.takeIf{pkg->
+                    pm.queryIntentActivities(music,0).any{it.activityInfo.packageName==pkg && it.activityInfo.name==resolved.name}
+                }
+            }.getOrNull()
+            val players=runCatching{installedPlayers(pm,last)}.getOrDefault(emptyList())
+            runOnUiThread{
+                loadingPlayers=false
+                if(destroyed || isFinishing || isDestroyed || !hasWindowFocus())return@runOnUiThread
+                if(defaultPackage!=null && launchPlayerPackage(defaultPackage))return@runOnUiThread
+                if(players.isEmpty()){
+                    feedback("Không tìm thấy ứng dụng nghe nhạc hoặc xem phim.")
+                    return@runOnUiThread
+                }
+                showThemedDialog(AlertDialog.Builder(this)
+                    .setTitle(ui("Chọn ứng dụng nghe nhạc hoặc xem phim"))
+                    .setItems(players.map{it.second}.toTypedArray()){_,index->
+                        val pkg=players[index].first
+                        if(!launchPlayerPackage(pkg))feedback("Không mở được ứng dụng nguồn: "+pkg)
+                    }.setNegativeButton(ui("Hủy"),null).create())
+            }
+        }
+    }
+
+    private fun installedPlayers(pm:PackageManager,last:String?):List<Pair<String,String>>{
+        val packages=mutableSetOf<String>()
+        fun collect(intent:Intent){
+            runCatching{pm.queryIntentActivities(intent,0)}.getOrNull()?.forEach{packages.add(it.activityInfo.packageName)}
+        }
+        collect(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC))
+        for(type in listOf("audio/*","video/*")){
+            collect(Intent(Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse("content://media/external"),type))
+        }
+        runCatching{pm.queryIntentServices(Intent("android.media.browse.MediaBrowserService"),0)}
+            .getOrNull()?.forEach{packages.add(it.serviceInfo.packageName)}
+        // Streaming apps may have no local file handlers or media browser service.
+        packages.addAll(listOf("com.google.android.youtube","com.google.android.apps.youtube.music",
+            "com.spotify.music","com.zing.mp3","ht.nct","com.netflix.mediaclient","com.fplay.activity",
+            "com.ss.android.ugc.trill","com.zhiliaoapp.musically","com.miui.player","com.miui.videoplayer"))
+        if(last!=null)packages.add(last)
+        val launcher=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(launcher,0).mapNotNull{entry->
+            val info=entry.activityInfo
+            val app=info.applicationInfo
+            val pkg=info.packageName
+            if(pkg==packageName || !info.exported || !info.enabled || !app.enabled)return@mapNotNull null
+            if(pkg !in packages && app.category!=android.content.pm.ApplicationInfo.CATEGORY_AUDIO &&
+                app.category!=android.content.pm.ApplicationInfo.CATEGORY_VIDEO)return@mapNotNull null
+            pkg to runCatching{entry.loadLabel(pm).toString()}.getOrDefault(pkg)
+        }.distinctBy{it.first}.sortedWith(compareBy({it.first!=last},{it.second.lowercase()}))
     }
 
     private fun bindMediaOpenArea(view:View){
@@ -2379,7 +2434,7 @@ class MainActivity : Activity() {
                 ?: sessions.firstOrNull()
         }.getOrNull() ?: mediaSnapshot.controller
         if(controller==null){
-            if(!openDefaultPlayer())feedback("Không tìm thấy ứng dụng phát nhạc mặc định.")
+            choosePlayer()
             return
         }
         val source=controller.packageName
@@ -2910,7 +2965,10 @@ class MainActivity : Activity() {
                     // Cancel the original child gesture so marquee, image, spectrum and parent cannot launch twice.
                     val cancel=MotionEvent.obtain(ev);cancel.action=MotionEvent.ACTION_CANCEL
                     super.dispatchTouchEvent(cancel);cancel.recycle()
-                    panel.performClick();return true
+                    if(ev.eventTime-ev.downTime>=ViewConfiguration.getLongPressTimeout().toLong()){
+                        tapHaptic(panel);choosePlayer(forceList=true)
+                    }else panel.performClick()
+                    return true
                 }
             }
         }
