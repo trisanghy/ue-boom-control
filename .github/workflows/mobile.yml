@@ -173,6 +173,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Capture actual Android app
+        id: android-capture
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -182,7 +183,7 @@ jobs:
           disable-animations: true
           script: bash mobile/ci/capture-android.sh
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.android-capture.outcome != 'skipped' && steps.android-capture.outcome != ''
         with:
           name: BOOM-Control-Android-screenshots
           path: dist/screenshots/android/

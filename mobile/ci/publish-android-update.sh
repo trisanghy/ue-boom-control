@@ -3,7 +3,6 @@
 set -euo pipefail
 version="$1"; commit="$2"; tools="$3"
 repo=trisanghy/ue-boom-control
-api="https://api.github.com/repos/$repo"
 apk="BOOM-Control-$version.apk"
 cert=99a1c5761361183489f60ad953f987de3144a00187da1f3a64df967bd4e7a53f
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -18,21 +17,26 @@ assert "name='com.trisanghy.ueboomcontrol'" in s
 assert "versionName='"+sys.argv[2]+"'" in s
 assert re.search(r"versionCode='[1-9][0-9]*'",s)
 PY
-# Read the same unauthenticated public endpoint as the installed Android clients.
-# Do not accept an API failure, truncation, or stale version as "latest".
+# Use authenticated release metadata in CI to avoid shared anonymous API quotas.
+# Public APK and checksum downloads below still must succeed without credentials.
 public_get() {
-  curl --fail --silent --show-error --location --retry 3 --retry-delay 2 \
+  curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 3 \
     --connect-timeout 15 --max-time 180 -H 'Cache-Control: no-cache' \
     -H 'User-Agent: BOOM-Control-Android-CI' "$1" -o "$2"
 }
 scan() {
   local prefix="$1"
-  for page in 1 2 3 4 5; do
-    public_get "$api/releases?per_page=100&page=$page" "$tmp/$prefix-$page.json"
-    count=$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1])); assert isinstance(a,list); print(len(a))' "$tmp/$prefix-$page.json")
-    if [ "$count" -lt 100 ]; then return 0; fi
-  done
-  echo "::error::Public release index exceeds supported pagination"; return 1
+  local raw="$tmp/$prefix-pages.json"
+  # All pages must be retrieved successfully; never treat HTTP failures as empty.
+  gh api --paginate --slurp "repos/$repo/releases?per_page=100" > "$raw" || return 1
+  python3 - "$raw" "$tmp/$prefix-1.json" <<'PYSCAN'
+import json,sys
+with open(sys.argv[1]) as f:
+    pages=json.load(f)
+assert isinstance(pages,list) and all(isinstance(p,list) for p in pages)
+with open(sys.argv[2],'w') as f:
+    json.dump([r for p in pages for r in p],f)
+PYSCAN
 }
 scan before
 # Enforce increasing versionCode against the newest previously visible compatible APK.
@@ -41,7 +45,7 @@ import glob,json,re,sys
 d,version=sys.argv[1:]
 key=lambda s: tuple(map(int,s.split('.')))
 candidates=[]
-for path in glob.glob(d+'/before-*.json'):
+for path in glob.glob(d+'/before-[0-9]*.json'):
     for r in json.load(open(path)):
         m=re.fullmatch(r'(?:android-v|mobile-preview-android-v)(\d+\.\d+\.\d+)',r.get('tag_name',''))
         if not m or r.get('draft'): continue
@@ -99,14 +103,14 @@ for tag in "android-v$version" "mobile-preview-android-v$version"; do
     gh release edit "$tag" --repo "$repo" --draft=false --prerelease --latest=false
   fi
 done
-# Gate CI success on visibility from the actual public release list and on
-# downloaded bytes, not just the authenticated release-create response.
+# Gate CI success on complete, non-draft release metadata AND unauthenticated
+# downloads of the exact published bytes, not just the release-create response.
 for attempt in 1 2 3 4 5; do
   rm -f "$tmp"/after-*.json
   if scan after && python3 - "$tmp" "$version" <<'PY'
 import glob,json,sys
 d,v=sys.argv[1:]
-rs=[r for p in glob.glob(d+'/after-*.json') for r in json.load(open(p))]
+rs=[r for p in glob.glob(d+'/after-[0-9]*.json') for r in json.load(open(p))]
 for prefix in ('android-v','mobile-preview-android-v'):
     tag=prefix+v
     release=next((r for r in rs if r.get('tag_name')==tag and not r.get('draft')),None)
@@ -134,9 +138,9 @@ PY
       test "$(gh release view "$tag" --repo "$repo" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
       bash mobile/ci/publish-update-index.sh stable "$version" "$stable_source"
     fi
-    echo "Both public update channels verified, including 0.4.86 legacy clients."
+    echo "Both public APK channels verified; authenticated metadata and anonymous asset downloads."
     exit 0
   fi
   sleep 10
 done
-echo "::error::Published Android version is not visible to installed clients"; exit 1
+echo "::error::Published Android metadata or public assets could not be verified"; exit 1
