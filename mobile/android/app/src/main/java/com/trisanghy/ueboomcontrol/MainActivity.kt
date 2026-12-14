@@ -2555,40 +2555,47 @@ class MainActivity : Activity() {
             }.create())
     }
     // LAB.50: use the existing exclusive RFCOMM worker and socket deadline.
-    // Fresh hardware identity + firmware gate every new control, never color alone.
+    // Fresh full-width finish identity + live firmware gate every new control; hardware revision is not a model ID.
     private val labUniversalProfiles=mutableMapOf<String,LabUniversalProtocol.Profile>()
     private fun labUniversalCandidate(device:BluetoothDevice)=LabUniversalProtocol.candidate(labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model})
     private fun <T:Any> labUniversalRun(device:BluetoothDevice,operation:(LabUniversalProtocol.Session,LabUniversalProtocol.Profile)->T,onFailure:()->Unit={},done:(T)->Unit){
         if(destroyed || !foreground || classic!=device || !labUniversalCandidate(device)){feedback("Cần chọn và nhận diện một loa Legacy trước.");return}
         if(connectionBusy() || labQueuedAction!=null || waitingForOff() || scanDialog!=null || scanCallback!=null || powerRequestedOff){feedback("Bluetooth chưa sẵn sàng. Thử lại khi loa đang bật và rảnh.");return}
+        val expectedModel=labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model}
         var result:T?=null
         var profile:LabUniversalProtocol.Profile?=null
+        var failure:String?=null
         direct("Đọc thông tin bổ sung",completion={
             if(!destroyed && foreground && classic==device){
                 val verified=profile
                 if(verified!=null)labUniversalProfiles[device.address]=verified else labUniversalProfiles.remove(device.address)
                 val value=result
-                if(value!=null)done(value) else {feedback("Chưa xác minh được thao tác; không tự gửi lại.");onFailure()}
+                if(value!=null)done(value) else {feedback(failure ?: "Chưa xác minh được thao tác; không tự gửi lại.");onFailure()}
             }
         }){socket->
             val session=LabUniversalProtocol.Session(socket.inputStream,socket.outputStream)
-            val fresh=session.identify()
-            profile=fresh
-            result=operation(session,fresh)
-            null
+            try{
+                val fresh=session.identify(expectedModel)
+                profile=fresh
+                result=operation(session,fresh)
+                null
+            }catch(e:Exception){
+                failure=e.message ?: "Không nhận được phản hồi từ loa"
+                throw e
+            }
         }
     }
     private fun labUniversalMenu(autoProbe:Boolean=true){
         val device=classic ?: run{feedback("Chọn loa trước.");return}
         val candidate=labUniversalCandidate(device)
         val p=labUniversalProfiles[device.address]
-        if(autoProbe && p==null && candidate && foreground && !connectionBusy() && labQueuedAction==null && scanDialog==null && scanCallback==null && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence())){
+        if(autoProbe && (p==null || p.firmware==null) && candidate && foreground && !connectionBusy() && labQueuedAction==null && scanDialog==null && scanCallback==null && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence())){
             labUniversalRun(device,{_,fresh->fresh},onFailure={labUniversalMenu(false)}){labUniversalMenu(false)}
             return
         }
-        val summary=if(p==null)"Chưa xác minh Hardware ID và firmware trong phiên này." else p.model+" · "+p.family+" · ID "+p.id+" · "+(p.firmware ?: "Firmware chưa đọc")
+        val summary=if(p==null)(labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model} ?: "Chưa nhận diện loa")+" · Chưa xác minh giao thức trực tiếp" else p.model+" · "+p.family+" · Firmware "+(p.firmware ?: "chưa đọc")
         showChoices("Giao thức và âm thanh LAB",summary+"\nChức năng mới cần xác nhận thực tế. CPP chưa có bộ mã hoàn chỉnh.",listOf(
-            Choice("Xác minh model và giao thức","Chỉ đọc Hardware ID và firmware",false,candidate){labUniversalRun(device,{_,fresh->fresh}){labUniversalMenu()}},
+            Choice("Đọc lại model và giao thức","Tự nhận diện mã loa và firmware",false,candidate){labUniversalRun(device,{_,fresh->fresh},onFailure={labUniversalMenu(false)}){labUniversalMenu(false)}},
             Choice("Kiểm tra âm lượng 16/32 nấc","Chỉ đọc; chuyển 16 nấc khi có ACK không hỗ trợ",false,p?.family=="Legacy"){labUniversalRun(device,{s,fresh->s.level(fresh)}){v->showUpdateResult("Âm lượng firmware","Nấc "+v.raw+"/"+v.maximum+" · "+((100f*v.raw/v.maximum).roundToInt())+"%")}},
             Choice("EQ trực tiếp trên loa","Preset và 5 dải; thử nghiệm trên firmware đủ điều kiện",false,p?.eqRead==true){labUniversalEq(device)},
             Choice("Đọc trạng thái âm báo","Không thay đổi cài đặt",false,p?.eqRead==true){labUniversalRun(device,{s,fresh->s.sound(fresh)}){v->showUpdateResult("Âm báo loa",if(v)"Loa trả về: Bật" else "Loa trả về: Tắt")}},
