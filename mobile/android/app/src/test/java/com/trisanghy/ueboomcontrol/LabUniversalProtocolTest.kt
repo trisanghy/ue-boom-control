@@ -31,6 +31,26 @@ class LabUniversalProtocolTest {
         check(!VolumeRecoveryPolicy.canRetryConnection(0,false,false,true))
         check(!VolumeRecoveryPolicy.canRetryConnection(0,false,true,false))
     }
+    @Test fun capturedExplicitPresetSkipsBaseline(){
+        val o=ByteArrayOutputStream()
+        check(session(b(5,0,0,1,0x79,0,3,1,0x78,1),o).applyCapturedPreset(p,1)==1)
+        check(o.toByteArray().contentEquals(b(3,1,0x79,1,2,1,0x77,5,0,0,1,0x78,0)))
+    }
+    @Test fun capturedExplicitCustomSkipsBaseline(){
+        val o=ByteArrayOutputStream()
+        val target=listOf(127,-128,0,0,0)
+        val input=b(5,0,0,1,0x8a,0,5,0,0,1,0x79,0,3,1,0x78,4,8,1,0x89,127,128,0,0,0,1)
+        check(session(input,o).applyCapturedCustom(p,target)==target)
+        check(o.toByteArray().contentEquals(b(7,1,0x8a,127,128,0,0,0,3,1,0x79,4,2,1,0x77,5,0,0,1,0x78,0,2,1,0x88,5,0,0,1,0x89,0)))
+    }
+    @Test fun capturedLostWriteAckNeverReplaysOrAdvances(){
+        val o=ByteArrayOutputStream()
+        check(runCatching{session(b(),o).applyCapturedCustom(p,listOf(127,0,0,0,0))}.isFailure)
+        check(o.toByteArray().contentEquals(b(7,1,0x8a,127,0,0,0,0)))
+        val wrong=ByteArrayOutputStream()
+        check(runCatching{session(b(),wrong).applyCapturedPreset(LabUniversalProtocol.Profile(9,"1.6.45"),1)}.isFailure)
+        check(wrong.size()==0)
+    }
     @Test fun capturedCustomSequence(){
         val o=ByteArrayOutputStream()
         val target=listOf(127,-128,-128,-128,-128)

@@ -103,6 +103,24 @@ internal object LabUniversalProtocol {
             return b.take(5).map{it.toInt()}
         }
         fun eq(p:Profile)=Eq(preset(p),bands(p))
+        // BOOM3 1.4.38: explicit user-selected writes match the captured
+        // official sequence. Caller has already verified model and firmware live.
+        // No unnecessary EQ baseline read before the absolute write.
+        fun applyCapturedPreset(p:Profile,target:Int):Int {
+            require(p.capturedBoom3 && target in 0..3)
+            write(0x0179,byteArrayOf(target.toByte()))
+            val actual=preset(p)
+            if(actual!=target)throw IOException("EQ đọc lại không khớp; không gửi lại")
+            return actual
+        }
+        fun applyCapturedCustom(p:Profile,target:List<Int>):List<Int> {
+            require(p.capturedBoom3 && target.size==5 && target.all{it in -128..127})
+            write(0x018a,target.map{it.toByte()}.toByteArray())
+            write(0x0179,byteArrayOf(4))
+            val actual=eq(p)
+            if(actual.preset!=4 || actual.bands!=target)throw IOException("Custom đọc lại không khớp; không gửi lại")
+            return actual.bands
+        }
         fun setPreset(p:Profile,target:Int):Int {
             require(p.eqWrite && target in 0..4)
             if(preset(p)==target)return target

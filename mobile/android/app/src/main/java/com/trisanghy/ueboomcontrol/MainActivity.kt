@@ -2909,19 +2909,47 @@ class MainActivity : Activity() {
                 }else{
                     val targetPage=request.first
                     val target=request.second
-                    labUniversalRun(device,{s,fresh->
-                        require(fresh.eqWrite){"Firmware chưa hỗ trợ ghi EQ"}
-                        if(targetPage<4){
-                            s.setPreset(fresh,LabEqScale.pagePresets[targetPage])
-                            target
-                        }else s.applyCustom(fresh,target)
-                    },onFailure={reason->finish(reason)}){actual->
+                    var enteredCapturedWrite=false
+                    var rejected=false
+                    fun accept(actual:List<Int>){
                         if(valid() && rev==revision){
                             shown=actual
                             prefs.edit().putInt(pageKey,targetPage).apply()
                         }
                         finish(null)
                     }
+                    labUniversalRun(device,{s,fresh->
+                        require(fresh.eqWrite){"Firmware chưa hỗ trợ ghi EQ"}
+                        enteredCapturedWrite=fresh.capturedBoom3
+                        try{
+                            if(targetPage<4){
+                                val preset=LabEqScale.pagePresets[targetPage]
+                                if(fresh.capturedBoom3)s.applyCapturedPreset(fresh,preset) else s.setPreset(fresh,preset)
+                                target
+                            }else if(fresh.capturedBoom3)s.applyCapturedCustom(fresh,target) else s.applyCustom(fresh,target)
+                        }catch(e:LabUniversalProtocol.Rejected){rejected=true;throw e}
+                    },onFailure={reason->
+                        // A disconnect may lose ACK after a successful write.
+                        // Reconnect only to read back; never replay 0179/018A.
+                        if(!enteredCapturedWrite || rejected || !valid() || rev!=revision){
+                            finish(reason)
+                        }else{
+                            status.text="Mất phản hồi ghi · đang đọc lại từ loa, không gửi lại lệnh…"
+                            main.postDelayed({
+                                if(!valid() || rev!=revision){finish(reason)}
+                                else labUniversalRun(device,{s,fresh->
+                                    require(fresh.capturedBoom3){"Model hoặc firmware đã thay đổi"}
+                                    val actual=s.preset(fresh)
+                                    actual to if(actual==4)s.bands(fresh) else emptyList<Int>()
+                                },onFailure={verifyError->finish(reason+" · Đọc lại: "+verifyError)}){actual->
+                                    val matches=if(targetPage<4)actual.first==LabEqScale.pagePresets[targetPage]
+                                        else actual.first==4 && actual.second==target
+                                    if(matches)accept(if(targetPage<4)target else actual.second)
+                                    else finish("Loa chưa lưu EQ yêu cầu · không tự ghi lại")
+                                }
+                            },350L)
+                        }
+                    }){actual->accept(actual)}
                 }
             }
         }
