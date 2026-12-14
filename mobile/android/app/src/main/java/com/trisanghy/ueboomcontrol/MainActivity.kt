@@ -358,7 +358,7 @@ class MainActivity : Activity() {
         if(!destroyed && foreground && ::powerButton.isInitialized){
             if(classic==null)autoSelectClassic()
             val connected=routedToSpeaker()
-            if(wasConnected && !connected){volumeVerified=false;lastVolumeEvidenceAt=0;resetVolumeRecovery()}
+            if(wasConnected && !connected){invalidateSoundState();volumeVerified=false;lastVolumeEvidenceAt=0;resetVolumeRecovery()}
             if(connected && !recoveryRoute){classic?.address?.let{telemetryPolls.remove(it)};volumeVerified=false;resetVolumeRecovery();lastBatteryAttempt=0;batteryRetryAfter=0;main.postDelayed({if(!autoBattery())autoVolumeRecovery()},200L)}
             if(micState!=0 && !connected)stopMic("Đã mất kết nối loa.")
             sync();QuickControls.refresh(this)
@@ -408,6 +408,7 @@ class MainActivity : Activity() {
     private fun recordPowerSent(on:Boolean){
         val now=SystemClock.elapsedRealtime()
         val token=++powerEpoch
+        invalidateSoundState()
         cancelWakeProbe();wakeProbeAttempts=0
         classic?.address?.let{QuickControls.markSent(this,it,on)}
         volumeVerified=false;lastVolumeEvidenceAt=0
@@ -1158,7 +1159,7 @@ class MainActivity : Activity() {
             Choice("Đọc lại model và giao thức","Tự nhận diện mã loa và firmware",false,candidate){labUniversalRun(device,{_,fresh->fresh},onFailure={labUniversalMenu(false)}){labUniversalMenu(false)}},
             Choice("Kiểm tra âm lượng 16/32 nấc","Chỉ đọc; chuyển 16 nấc khi có ACK không hỗ trợ",false,p?.family=="Legacy"){labUniversalRun(device,{s,fresh->s.level(fresh)}){v->showUpdateResult("Âm lượng firmware","Nấc "+v.raw+"/"+v.maximum+" · "+((100f*v.raw/v.maximum).roundToInt())+"%")}},
             Choice("EQ trực tiếp trên loa","Preset và 5 dải; thử nghiệm trên firmware đủ điều kiện",false,p?.eqRead==true){labUniversalEq(device)},
-            Choice("Âm báo loa","Tự đọc trạng thái và xác minh sau khi thay đổi",false,p?.eqRead==true){readOrSetSound(device,null)},
+            Choice("Âm báo loa",soundSettingText(),false,p?.eqRead==true){soundMenu(device)},
             Choice("Bluetooth Standby","BOOM 2 firmware 2.4.7 · có thể mất bật từ xa",false,p?.standbyWrite==true){labUniversalStandby(device)},
             Choice("Đọc trạng thái PartyUp","MEGABOOM 3 firmware 1.6.45 · chưa điều khiển nhóm",false,p?.groupRead==true){labUniversalRun(device,{s,fresh->s.group(fresh)}){g->showUpdateResult("PartyUp","Trạng thái: "+g.state+" · chế độ âm thanh: 0x"+g.audioOption.toString(16))}},
             Choice("Thông tin pin và phần cứng","Dùng các công cụ LAB đã có"){labIdentityMenu()},
@@ -1609,7 +1610,7 @@ class MainActivity : Activity() {
             val now=SystemClock.elapsedRealtime()
             reconcileBackground()
             val ready=classic!=null && powerReady() && !busy && !gattBusy && !liveVolume && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence())
-            pollSchedules();labMaybePrompt();if(!volumeVerified && !draggingVolume && desiredVolume.get()<0)sync();if(!labDrainQueue() && labQueuedAction==null && !autoBattery())autoVolumeRecovery()
+            pollSchedules();labMaybePrompt();if(!volumeVerified && !draggingVolume && desiredVolume.get()<0)sync();if(!labDrainQueue() && labQueuedAction==null && !pollSoundSetting() && !autoBattery())autoVolumeRecovery()
             val idleMinutes=prefs.getInt("idleMinutes",0)
             val state=mediaSnapshot.state?.state
             val playing=state==PlaybackState.STATE_PLAYING
@@ -2307,6 +2308,7 @@ class MainActivity : Activity() {
         volumeSlider.isEnabled=classic!=null && !powerRequestedOff && activePower==null && queuedPower==null
         soundButtons.forEach { it.isEnabled=classic!=null && !busy && !gattBusy }
         soundStatus.text=when(soundRequest){true->"Âm báo: Bật";false->"Âm báo: Tắt";null->"Âm báo: chưa xác nhận"}
+        paintSoundControls()
         for(b in listOf(minusButton,plusButton,muteButton)) b.isEnabled=classic!=null && !powerRequestedOff && activePower==null && queuedPower==null
         refreshButton.isEnabled=classic!=null && !busy && !gattBusy
         val muted=(desiredVolume.get().takeIf{it>=0} ?: knownVolume() ?: volume)==0
@@ -2405,7 +2407,7 @@ class MainActivity : Activity() {
         idleSince=0;lowBatteryWarned=false;paintSleep()
         if(micState!=0)stopMic()
         pendingWake=false;cancelWakeProbe();stopScan();prefs.edit().remove(linkKey()).remove(batteryLinkKey()).remove(bleProofKey("verifiedBLE.")).remove(bleProofKey("batteryBLE.")).putBoolean("lab.autoSelectPaused",true).apply()
-        closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;batteryRetryAfter=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;activePower=null;queuedPower=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;classic=null;soundRequest=null;volumeVerified=false;volume=null;lastNonzero=null
+        closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;batteryRetryAfter=0;powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;activePower=null;queuedPower=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;classic=null;invalidateSoundState();volumeVerified=false;volume=null;lastNonzero=null
         prefs.edit().remove("classicAddress").remove("bleAddress").apply();render();sync();refreshScheduleService();QuickControls.refresh(this);note("Đã xóa lựa chọn.")
     }
     private fun bondedSpeakerCandidates():List<BluetoothDevice> = runCatching{
@@ -2419,7 +2421,7 @@ class MainActivity : Activity() {
             if(micState!=0)stopMic()
             pendingWake=false;cancelWakeProbe();closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;batteryRetryAfter=0
             powerRequestedOff=false;wakeRequestedAt=0;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0
-            desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;volumeVerified=false;soundRequest=null
+            desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;volumeVerified=false;invalidateSoundState()
             classic=device;routeCheckedAt=0
             prefs.edit().putString("classicAddress",device.address).remove("bleAddress").remove("lab.autoSelectPaused").apply()
             volume=null;lastNonzero=null;labAutoAttempts.remove(device.address);labRestoreAppearance()
@@ -2614,26 +2616,88 @@ class MainActivity : Activity() {
     private fun speakerCommand(name:String,packet:ByteArray) {
         direct(name) { s -> Protocol.ack(s.inputStream,s.outputStream,packet);null }
     }
-    private fun soundMenu(device:BluetoothDevice,detail:String?=null){
+    private var settingsSoundLabel:TextView?=null
+    private var soundMenuDialog:AlertDialog?=null
+    private var soundMenuRefresh:(()->Unit)?=null
+    private var soundReading=false
+    private var soundPollAt=0L
+    private var soundGeneration=0L
+    private var soundFailure:String?=null
+    private fun soundSettingText()=when{
+        classic==null->"Chưa kết nối loa"
+        powerRequestedOff->"Chưa xác nhận · loa đã gửi tắt nguồn"
+        soundRequest==true->"Đang bật"
+        soundRequest==false->"Đang tắt"
+        soundReading->"Đang đọc trạng thái…"
+        else->"Chưa xác nhận"
+    }
+    private fun paintSoundControls(){
+        settingsSoundLabel?.let{setTextIfChanged(it,soundSettingText())}
+        soundMenuRefresh?.invoke()
+    }
+    private fun invalidateSoundState(){
+        soundGeneration++;soundRequest=null;soundPollAt=0L;soundFailure=null
+    }
+    private fun soundMenu(device:BluetoothDevice){
         if(destroyed || !foreground || classic!=device)return
-        showChoices("Âm báo loa",detail ?: when(soundRequest){true->"Loa xác nhận: Bật";false->"Loa xác nhận: Tắt";null->"Chưa đọc được trạng thái"},listOf(
-            Choice("Bật âm báo",selected=soundRequest==true,enabled=soundRequest!=null){readOrSetSound(device,true)},
-            Choice("Tắt âm báo",selected=soundRequest==false,enabled=soundRequest!=null){readOrSetSound(device,false)},
-            Choice("Thử âm báo"){speakerCommand("Thử âm báo loa",Protocol.testSound)},
-            Choice("Đọc lại trạng thái"){readOrSetSound(device,null)}
-        ))
+        if(soundMenuDialog?.isShowing==true)return
+        val body=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
+        val caption=label("",12f,0xffb6c7ca.toInt())
+        body.addBlock(caption,0)
+        val rows=column()
+        body.addBlock(rows,0)
+        val scroll=ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(body)}
+        val dialog=AlertDialog.Builder(this).setTitle("Âm báo loa").setView(scroll).setNegativeButton("Đóng",null).create()
+        var painted:Triple<Boolean?,Boolean,String>?=null
+        soundMenuRefresh={
+            val enabled=classic==device && !soundReading && !connectionBusy() && powerReady() && !powerRequestedOff
+            val description=soundFailure ?: when(soundRequest){true->"Loa xác nhận: Bật";false->"Loa xác nhận: Tắt";null->soundSettingText()}
+            val state=Triple(soundRequest,enabled,description)
+            if(state!=painted){
+                painted=state
+                setTextIfChanged(caption,description)
+                rows.removeAllViews()
+                rows.addBlock(choiceRow(Choice("Bật",selected=soundRequest==true,enabled=enabled){readOrSetSound(device,true)}),8)
+                rows.addBlock(choiceRow(Choice("Tắt",selected=soundRequest==false,enabled=enabled){readOrSetSound(device,false)}),8)
+                rows.addBlock(choiceRow(Choice("Kiểm thử",enabled=enabled){speakerCommand("Thử âm báo loa",Protocol.testSound)}),8)
+            }
+        }
+        soundMenuDialog=dialog
+        paintSoundControls()
+        showThemedDialog(dialog){if(soundMenuDialog===dialog){soundMenuDialog=null;soundMenuRefresh=null}}
+        pollSoundSetting()
+    }
+    private fun pollSoundSetting():Boolean{
+        if(destroyed || !foreground || soundReading || connectionBusy() || !powerReady() || powerRequestedOff ||
+            labQueuedAction!=null || desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute || micState!=0 || draggingVolume || mediaDragging)return false
+        val visible=themedDialogs.lastOrNull()
+        if(visible==null || (visible!==settingsDialog && visible!==soundMenuDialog) || !visible.isShowing)return false
+        val device=classic ?: return false
+        if(!(routedToSpeaker() || freshVolumeEvidence()) || adapter?.isEnabled!=true)return false
+        if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return false
+        if(Build.VERSION.SDK_INT<31 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return false
+        val now=SystemClock.elapsedRealtime()
+        if(soundPollAt!=0L && now-soundPollAt<(if(soundRequest==null)15000L else 30000L))return false
+        readOrSetSound(device,null)
+        return true
     }
     private fun readOrSetSound(device:BluetoothDevice,target:Boolean?){
-        if(destroyed || !foreground || classic!=device)return
-        if(connectionBusy() || scanDialog!=null || scanCallback!=null || powerRequestedOff){soundMenu(device,"Bluetooth đang bận hoặc loa chưa bật. Hãy thử lại.");return}
+        if(destroyed || !foreground || classic!=device || soundReading || connectionBusy() || !powerReady() || powerRequestedOff)return
+        val generation=soundGeneration
+        val epoch=powerEpoch
         var actual:Boolean?=null
         var failure:String?=null
-        soundRequest=null
-        direct("Đọc thông tin bổ sung",completion={
-            if(!destroyed && foreground && classic==device){
-                soundRequest=actual;sync()
-                soundMenu(device,failure ?: if(actual==null)"Chưa nhận được phản hồi từ loa" else null)
+        soundReading=true;soundPollAt=SystemClock.elapsedRealtime();soundFailure=null
+        if(target!=null)soundRequest=null
+        paintSoundControls()
+        direct("Đọc thông tin bổ sung",passive=target==null,onTransportFailure={reason->if(failure==null)failure=reason},completion={
+            soundReading=false
+            if(!destroyed && classic==device && generation==soundGeneration && epoch==powerEpoch){
+                soundRequest=actual
+                soundFailure=if(actual==null)failure ?: "Chưa nhận được phản hồi từ loa" else null
+                soundPollAt=SystemClock.elapsedRealtime()
             }
+            if(!destroyed)paintSoundControls()
         }){s->
             try{
                 val before=SpeakerSoundState.read(s.inputStream,s.outputStream)
@@ -3320,9 +3384,10 @@ class MainActivity : Activity() {
         settingAction(speaker,"Quản lý pin","Biểu đồ, điện áp và thời lượng pin"){batteryDashboard()}
         settingAction(speaker,"Giao thức và EQ","Đọc âm lượng 16/32 nấc · EQ thử nghiệm theo firmware"){labUniversalMenu()}
         settingAction(speaker,"Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)}
-        settingAction(speaker,"Âm báo loa","Tự đọc trạng thái từ loa khi mở"){
-            classic?.let{readOrSetSound(it,null)} ?: feedback("Kết nối loa trước.")
-        }
+        val soundRow=settingAction(speaker,"Âm báo loa",soundSettingText()){
+            classic?.let{soundMenu(it)} ?: feedback("Kết nối loa trước.")
+        } as LinearLayout
+        settingsSoundLabel=soundRow.getChildAt(1) as? TextView
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
         val credits=settingsSection(box,"Giới thiệu")
@@ -3343,8 +3408,9 @@ class MainActivity : Activity() {
         }
         val dialog=AlertDialog.Builder(this).setTitle("Cài đặt").setView(scroll).setPositiveButton("Xong",null).create()
         settingsDialog=dialog;settingsScroll=scroll
-        showThemedDialog(dialog){if(settingsDialog===dialog){settingsDialog=null;settingsScroll=null;settingsScheduleRow=null}}
-        scroll.post{scroll.scrollTo(0,scrollOffset)}
+        showThemedDialog(dialog){if(settingsDialog===dialog){settingsDialog=null;settingsScroll=null;settingsScheduleRow=null;settingsSoundLabel=null}}
+        soundPollAt=0L
+        scroll.post{scroll.scrollTo(0,scrollOffset);pollSoundSetting()}
     }
     private val themedDialogs=mutableSetOf<AlertDialog>()
     private val compactDialogs=mutableSetOf<AlertDialog>()
