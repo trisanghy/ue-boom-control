@@ -360,6 +360,7 @@ class MainActivity : Activity() {
         recoveryAddress=classic?.address;recoveryRoute=routedToSpeaker()
     }
     private fun autoVolumeRecovery(){
+        if(labHciCapture)return
         if(labEqDialog?.isShowing==true)return
         if(magicSession!=null)return
         if(labQueuedAction!=null)return
@@ -1671,6 +1672,7 @@ class MainActivity : Activity() {
     private fun labLogLabel(address:String)=if(labLogAddress==address)labLogStatus else ""
     private fun labLogFile(address:String)=LabBatteryLog.file(filesDir,address)
     private fun labLogPoll(manual:Boolean=false){
+        if(labHciCapture)return
         if(labControlStress!=null)return
         val device=classic ?: return
         val address=device.address
@@ -2185,6 +2187,7 @@ class MainActivity : Activity() {
         showThemedDialog(dialog,compact=true)
     }
     private fun labMaybeIdentify():Boolean{
+        if(labHciCapture)return false
         val device=classic ?: return false
         if(labIdentityComplete(device.address)){
             if(batteryLinkedBle()!=null && !connectionBusy() && labQueuedAction==null && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence()) && !prefs.getBoolean("lab.infoChecked."+device.address,false) && labInfoAttempts.add(device.address)){
@@ -2447,6 +2450,7 @@ class MainActivity : Activity() {
         magicPoll()
     }
     private fun magicPoll(){
+        if(labHciCapture)return
         if(labControlStress!=null)return
         val device=classic ?: return
         val action=magicAction()
@@ -2704,6 +2708,7 @@ class MainActivity : Activity() {
             Choice("Âm báo loa","Tự đọc trạng thái và xác minh sau khi thay đổi",false,eqCandidate){readOrSetSound(device,null)},
             Choice("Bluetooth Standby","BOOM 2 firmware 2.4.7 · có thể mất bật từ xa",false,p?.standbyWrite==true){labUniversalStandby(device)},
             Choice("Đọc trạng thái PartyUp","MEGABOOM 3 firmware 1.6.45 · chưa điều khiển nhóm",false,p?.groupRead==true){labUniversalRun(device,{s,fresh->s.group(fresh)},onFailure={labUniversalMenu(it)}){g->showUpdateResult("PartyUp","Trạng thái: "+g.state+" · chế độ âm thanh: 0x"+g.audioOption.toString(16))}},
+            Choice("Nghe lệnh Bluetooth","Ghi HCI và sao chép log EQ/Magic"){labHciMenu()},
             Choice("Thông tin pin và phần cứng","Dùng các công cụ LAB đã có"){labAdvancedMenu()},
             Choice("Cơ sở dữ liệu giao thức","165 opcode Legacy · CPP đang nghiên cứu"){openProjectLink("https://github.com/trisanghy/ue-boom-control/blob/research/ue-universal-protocol-20261213/research/ue-universal-protocol.json")}
         ))
@@ -2890,8 +2895,79 @@ class MainActivity : Activity() {
         val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)}
         runCatching{startActivityForResult(intent,8421)}.onFailure{feedback("Không mở được trình chọn tệp.")}
     }
+    private var labHciCapture=false
+    private var labHciAddress:String?=null
+    private var labHciImporting=false
+    private var labHciReport=""
+    private fun labHciMenu(){
+        val device=classic ?: run{feedback("Chọn loa trước.");return}
+        showChoices("Nghe lệnh Bluetooth · LAB",
+            "Android ghi HCI của cả app hãng; LAB không thể nghe trực tiếp socket app khác. Chỉ nhập log của loa bạn đang chọn.\n\n"+
+            (if(labHciCapture)"Đang ở chế độ thu thập · các tác vụ đọc tự động LAB tạm nghỉ." else "Chưa bật chế độ thu thập.")+
+            (if(labHciReport.isNotEmpty())"\n\n"+labHciReport.substringBefore('\n') else ""),
+            listOf(
+                Choice("Bắt đầu ghi HCI","Mở Tùy chọn nhà phát triển · bật Bluetooth HCI snoop log (Enabled, không Filtered)"){ 
+                    stopMagic();labHciCapture=true;labHciAddress=device.address;labHciReport=""
+                    runCatching{startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))}.onFailure{
+                        feedback("Mở Cài đặt > Tùy chọn nhà phát triển để bật HCI snoop.")
+                    }
+                },
+                Choice("Nhập log Bluetooth","Chọn btsnoop_hci.log hoặc ZIP báo cáo lỗi Android",false,!labHciImporting){
+                    labHciAddress=labHciAddress ?: device.address
+                    val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)}
+                    runCatching{startActivityForResult(intent,8422)}.onFailure{feedback("Không mở được trình chọn tệp.")}
+                },
+                Choice("Sao chép log EQ / Magic","Chỉ lệnh đã lọc của loa, không gửi log hệ thống",false,labHciReport.isNotEmpty()){
+                    val clipboard=getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("UE EQ Magic HCI",labHciReport))
+                    feedback("Đã sao chép log EQ / Magic")
+                },
+                Choice("Kết thúc ghi","Khôi phục tác vụ LAB; nhớ tắt HCI snoop trong Android"){
+                    labHciCapture=false
+                    runCatching{startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))}
+                }
+            ))
+    }
+    private fun labImportHci(uri:android.net.Uri){
+        val address=labHciAddress ?: classic?.address ?: return
+        if(labHciImporting)return
+        labHciImporting=true;feedback("Đang lọc log Bluetooth…")
+        artworkWorker.execute{
+            val result=runCatching{
+                val file=java.io.File.createTempFile("lab-hci-", ".tmp",cacheDir)
+                try{
+                    val input=contentResolver.openInputStream(uri) ?: throw java.io.IOException("Không mở được log")
+                    input.use{src->file.outputStream().use{dst->
+                        val buffer=ByteArray(65536);var count=0L
+                        while(true){val n=src.read(buffer);if(n<0)break;if(n==0)continue
+                            count+=n;if(count>128L*1024*1024)throw java.io.IOException("Tệp vượt 128 MB")
+                            dst.write(buffer,0,n)
+                        }
+                    }}
+                    val zip=file.inputStream().use{it.read()==80 && it.read()==75}
+                    if(zip)java.util.zip.ZipFile(file).use{archive->
+                        val entries=archive.entries().asSequence().filter{
+                            !it.isDirectory && it.name.substringAfterLast('/').lowercase(java.util.Locale.ROOT) in
+                                listOf("btsnoop_hci.log","btsnoop_hci.log.last")
+                        }.take(2).toList()
+                        if(entries.isEmpty())throw java.io.IOException("ZIP không có btsnoop_hci.log đầy đủ; cần log HCI đã xuất")
+                        entries.joinToString("\n\n"){entry->entry.name.substringAfterLast('/')+"\n"+
+                            archive.getInputStream(entry).use{LabHciLog.parse(it,address).report()}}
+                    }else file.inputStream().use{LabHciLog.parse(it,address).report()}
+                }finally{file.delete()}
+            }
+            main.post{
+                if(destroyed)return@post
+                labHciImporting=false
+                labHciReport=result.getOrElse{"Không đọc được HCI: "+(it.message ?: "lỗi tệp")}
+                labHciCapture=false
+                if(foreground)labHciMenu()
+            }
+        }
+    }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==8422){if(resultCode==RESULT_OK)data?.data?.let{labImportHci(it)};return}
         if(requestCode!=8421 || resultCode!=RESULT_OK || labImporting)return
         val uri=data?.data ?: return
         labImporting=true;feedback("Đang kiểm tra APK và nhập ảnh…")
@@ -4466,6 +4542,7 @@ class MainActivity : Activity() {
         if(desiredVolume.get()>=0)startLiveVolume()
     }
     private fun autoBattery():Boolean{
+        if(labHciCapture)return false
         if(labEqDialog?.isShowing==true)return false
         // Allow the bounded Magic listener to finish its current window.
         if(magicSession!=null)return false
@@ -4955,6 +5032,7 @@ class MainActivity : Activity() {
         val speaker=settingsSection(box,"Điều khiển loa")
         settingAction(speaker,"Giao thức và EQ (LAB)","Nhận diện phần cứng · EQ · Standby · PartyUp"){labUniversalMenu()}
         settingAction(speaker,"Magic Button (thử nghiệm)",magicAction().label){magicMenu()}
+        settingAction(speaker,"Nghe lệnh Bluetooth và sao chép log","HCI · lọc EQ/Magic của loa đang chọn"){labHciMenu()}
         settingToggle(speaker,"Loa đọc pin khi còn 15%","voiceLowBattery",false)
         settingAction(speaker,"Tự tắt khi ngừng nhạc","Chỉ khi ứng dụng đang mở"){
             showChoices("Tự tắt khi ngừng nhạc","Cần quyền đọc nhạc và trạng thái dừng xác định.",listOf(0,5,15,30,60).map{v->Choice(if(v==0)"Không tự tắt" else "$v phút",selected=prefs.getInt("idleMinutes",0)==v){prefs.edit().putInt("idleMinutes",v).apply();idleSince=0}})

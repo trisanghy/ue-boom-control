@@ -1,0 +1,4 @@
+# Offline Bluetooth capture (LAB.63)
+Android normal apps cannot capture another application's Bluetooth socket. Enable full Bluetooth HCI snoop in Developer options, reconnect the selected speaker, use the official app to change a preset and one EQ band, then create an Android bug report ZIP or export btsnoop_hci.log. Import the file in LAB. Disable HCI logging when finished.
+Source: https://source.android.com/docs/core/connect/bluetooth/verifying_debugging
+Only H4 BTSnoop (link type 1002) with a matching Classic connection event and negotiated RFCOMM L2CAP channel is decoded. Output includes short Legacy EQ/Magic/mask commands and related ACKs, timestamp and direction. No raw HCI, pairing keys, audio, contact payloads, playlist names or MAC are exported. Data stays local. ZIP must contain a full btsnoop_hci.log or .last; embedded btsnooz text and CPP/BLE are not decoded. Android HCI is system-wide, not app-attributed; close competing speaker apps while testing.
