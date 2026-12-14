@@ -46,6 +46,16 @@ class LabUniversalProtocolTest {
         check(runCatching{session(input,o).applyCustom(p,listOf(127,0,0,0,0))}.exceptionOrNull() is LabUniversalProtocol.Rejected)
         check(o.toByteArray().contentEquals(b(2,1,0x77,5,0,0,1,0x78,0,2,1,0x88,5,0,0,1,0x89,0,7,1,0x8a,127,0,0,0,0)))
     }
+    @Test fun recoverFromNameOnlyCache(){
+        val out=ByteArrayOutputStream()
+        val speaker=session(b(4,1,0xbf,1,0x13,5,0,4,1,4,38,6,1,0x7d,65,66,67,0,4,1,0x6e,65,0),out)
+        check(speaker.identify()==p)
+        check(speaker.observedColor==0x113)
+        check(speaker.readSerialNumber()=="ABC")
+        check(speaker.readDeviceName()=="A")
+        check(out.toByteArray().takeLast(18).toByteArray().contentEquals(
+            b(2,1,0x7c,5,0,0,1,0x7d,0,2,1,0x6d,5,0,0,1,0x6e,0)))
+    }
     @Test fun legacyIdentity(){val o=ByteArrayOutputStream();check(session(b(4,1,0xbf,1,0x13,5,0,4,1,4,38),o).identify("BOOM 3")==p);check(o.toByteArray().contentEquals(b(2,1,0xbe,5,0,0,1,0xbf,0,2,0,3,5,0,0,0,4,0)))}
     @Test fun actualHardwareRevisionIgnored(){val o=ByteArrayOutputStream();check(session(b(6,1,0x71,0,0x13,255,255,4,1,0xbf,1,0x13,5,0,4,1,4,38),o).identify("BOOM 3")==p)}
     @Test fun cppStops(){val o=ByteArrayOutputStream();check(runCatching{session(b(4,1,0xbf,4,0x6a),o).identify()}.isFailure);check(o.size()==9)}

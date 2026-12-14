@@ -410,7 +410,7 @@ class MainActivity : Activity() {
             if(classic==null)autoSelectClassic()
             val connected=routedToSpeaker()
             if(wasConnected && !connected){invalidateSoundState();volumeVerified=false;lastVolumeEvidenceAt=0;resetVolumeRecovery()}
-            if(connected && !recoveryRoute){classic?.address?.let{telemetryPolls.remove(it)};if(wakeRequestedAt==0L)volumeVerified=false;resetVolumeRecovery();lastBatteryAttempt=0;batteryRetryAfter=0;if(wakeRequestedAt!=0L){if(!busy && !gattBusy)scheduleWakeRead(powerEpoch,700L)}else main.postDelayed({autoVolumeRecovery();if(!busy && !gattBusy)autoBattery()},200L)}
+            if(connected && !recoveryRoute){classic?.address?.let{telemetryPolls.remove(it);labAutoAttempts.remove(it)};if(wakeRequestedAt==0L)volumeVerified=false;resetVolumeRecovery();lastBatteryAttempt=0;batteryRetryAfter=0;if(wakeRequestedAt!=0L){if(!busy && !gattBusy)scheduleWakeRead(powerEpoch,700L)}else main.postDelayed({autoVolumeRecovery();if(!busy && !gattBusy)autoBattery()},200L)}
             if(micState!=0 && !connected)stopMic("Đã mất kết nối loa.")
             sync();QuickControls.refresh(this)
         }
@@ -1046,7 +1046,7 @@ class MainActivity : Activity() {
         action()
         return true
     }
-    private val labAutoAttempts=mutableSetOf<String>()
+    private val labAutoAttempts=mutableMapOf<String,Int>()
     private fun labCachedName(address:String)=prefs.getString("lab.name."+address,null)
     private fun labCachedCode(address:String)=prefs.getInt("lab.color."+address,-1).takeIf{LabIdentity.lookup(it)!=null}
     private fun labIdentityComplete(address:String)=!LabFirstConnectionPolicy.needsIdentity(labCachedName(address),labCachedCode(address)!=null)
@@ -1098,16 +1098,16 @@ class MainActivity : Activity() {
             }.create()
         showThemedDialog(dialog,compact=true)
     }
+    private fun missingInfo(address:String)=LabFirstConnectionPolicy.missingInfo(
+        labCachedInfo(address,"firmware"),labCachedInfo(address,"serial"))
     private fun labMaybeIdentify():Boolean{
         val device=classic ?: return false
-        if(labIdentityComplete(device.address)){
-            if(batteryLinkedBle()!=null && !connectionBusy() && labQueuedAction==null && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence()) && !prefs.getBoolean("lab.infoChecked."+device.address,false) && labInfoAttempts.add(device.address)){
-                labReadExtras(device);return true
-            }
-            return false
-        }
-        if(labQueuedAction!=null || connectionBusy() || powerRequestedOff || waitingForOff() || (!freshVolumeEvidence() && !routedToSpeaker() && batteryLinkedBle()==null) || labAutoAttempts.contains(device.address))return false
-        labAutoAttempts.add(device.address)
+        if(labQueuedAction!=null || connectionBusy() || powerRequestedOff || waitingForOff() ||
+            scanDialog!=null || scanCallback!=null || (!freshVolumeEvidence() && !routedToSpeaker() && batteryLinkedBle()==null))return false
+        val address=device.address
+        val attempts=labAutoAttempts[address] ?: 0
+        if(!LabFirstConnectionPolicy.retryIdentity(labIdentityComplete(address),missingInfo(address).isNotEmpty(),attempts))return false
+        labAutoAttempts[address]=attempts+1
         labReadIdentity()
         return true
     }
@@ -1123,13 +1123,12 @@ class MainActivity : Activity() {
         UUID.fromString("00002a29-0000-1000-8000-00805f9b34fb") to "manufacturer"
     )
     private val labBleInfo=mutableMapOf<String,String>()
-    private val labInfoAttempts=mutableSetOf<String>()
-    private var labExtrasOnly=false
     private fun labCachedInfo(address:String,field:String)=prefs.getString("lab.info."+field+"."+address,null)
-    private var labManualExtras=false
     private var labBleBatteryRead=false
     private fun labInfoRefreshDone(device:BluetoothDevice,message:String){
+        if(!labForceIdentity || destroyed || !foreground || classic!=device)return
         feedback(message)
+        refreshRenameSettings()
         if(!destroyed && foreground && classic==device && settingsDialog?.isShowing==true && themedDialogs.lastOrNull()===settingsDialog)labIdentityMenu()
     }
     private fun labReadLegacyExtras(device:BluetoothDevice,fields:List<String>,received:Int=0){
@@ -1157,8 +1156,8 @@ class MainActivity : Activity() {
                 }
             }){socket->
                 when(field){
-                    "serial"->value=LabIdentity.readSerial(socket.inputStream,socket.outputStream)
-                    "firmware"->value=LabIdentity.readFirmware(socket.inputStream,socket.outputStream)
+                    "serial"->value=LabUniversalProtocol.Session(socket.inputStream,socket.outputStream).readSerialNumber()
+                    "firmware"->value=LabUniversalProtocol.Session(socket.inputStream,socket.outputStream).readFirmwareVersion()
                     "hardwareRevision"->value=LabIdentity.readHardwareRevision(socket.inputStream,socket.outputStream)
                     "battery"->reading=SpeakerBatteryTelemetry.read(socket.inputStream,socket.outputStream)
                 }
@@ -1166,17 +1165,22 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun labReadExtras(device:BluetoothDevice,manual:Boolean=false){
-        val ble=batteryLinkedBle() ?: run{
-            if(manual)labReadLegacyExtras(device,listOf("firmware","serial","hardwareRevision","battery"))
-            else feedback("Chưa có liên kết BLE để đọc serial và firmware.")
-            return
+    private fun finishIdentityReads(device:BluetoothDevice){
+        if(!foreground || destroyed || classic!=device || labQueuedAction!=null || powerRequestedOff)return
+        val address=device.address
+        val code=labCachedCode(address)
+        val missing=missingInfo(address)
+        if(code!=null && LabIdentity.canRename(code) && (freshVolumeEvidence() || routedToSpeaker() || labForceIdentity)){
+            val fields=if(labForceIdentity) listOf("firmware","serial").filter{it !in labBleInfo}+
+                listOf("hardwareRevision")+(if(!labBleBatteryRead || telemetrySupported(address))listOf("battery") else emptyList())
+                else missing
+            if(fields.isNotEmpty()){labReadLegacyExtras(device,fields);return}
         }
-        labWhenReady(device){
-            labExtrasOnly=true;labManualExtras=manual;labForceIdentity=false;labIdentityTarget=device.address
-            labBleBatteryRead=false;labBleCode=null;labBleName=null;labBleInfo.clear()
-            connectBle(ble,BleTask.IDENTITY)
-        }
+        labInfoRefreshDone(device,when{
+            code==null -> "Chưa xác minh được mã loa. Hãy đóng ứng dụng điều khiển trên máy khác và thử lại."
+            missing.isNotEmpty() -> "Loa chưa trả đủ thông tin."
+            else -> "Đã cập nhật thông tin loa."
+        })
     }
     private val labReads=ArrayDeque<BluetoothGattCharacteristic>()
     private var labReading:BluetoothGattCharacteristic?=null
@@ -1187,6 +1191,7 @@ class MainActivity : Activity() {
     private fun labStoreIdentity(device:BluetoothDevice,code:Int?,name:String?):Boolean{
         if(classic!=device)return false
         val item=code?.let{LabIdentity.lookup(it)}
+        if(code!=null && item==null)prefs.edit().putInt("lab.unsupportedColor."+device.address,code).apply()
         if(code!=null && item!=null){
             prefs.edit().putInt("lab.color."+device.address,code).apply()
             if(labAutoColor())labApplyDetectedAppearance()
@@ -1201,14 +1206,14 @@ class MainActivity : Activity() {
     private fun labReadIdentity(force:Boolean=false)=withPermission(scanRequired=false) {
         val device=classic ?: run{feedback("Chọn loa trước.");return@withPermission}
         labWhenReady(device){
-            labExtrasOnly=false;labManualExtras=false;labForceIdentity=force;labBleInfo.clear()
-            if(!force && labIdentityComplete(device.address))return@labWhenReady
-            val ble=batteryLinkedBle()
+            labForceIdentity=force;labBleInfo.clear();labBleBatteryRead=false
+            if(!force && labIdentityComplete(device.address) && missingInfo(device.address).isEmpty())return@labWhenReady
+            val ble=batteryLinkedBle() ?: device.takeIf{force}
             if(ble!=null){
                 labIdentityTarget=device.address;labBleCode=null;labBleName=null
                 feedback("Đang đọc nhận diện qua BLE…")
                 connectBle(ble,BleTask.IDENTITY)
-            }else labReadSpp(device)
+            }else if(!labIdentityComplete(device.address))labReadSpp(device) else finishIdentityReads(device)
         }
     }
     private fun labReadSpp(device:BluetoothDevice){
@@ -1217,11 +1222,13 @@ class MainActivity : Activity() {
         var realName:String?=null
         direct("Đọc model và màu loa",completion={
             if(classic==device){
-                if(!labStoreIdentity(device,code,realName))feedback("Chưa đọc được mã màu. Dùng liên kết BLE đã xác minh để thử lại.")
+                labStoreIdentity(device,code,realName)
+                finishIdentityReads(device)
             }
         }){s->
-            if(labForceIdentity || labCachedCode(device.address)==null)code=LabIdentity.readColor(s.inputStream,s.outputStream)
-            if(labForceIdentity || LabFirstConnectionPolicy.needsName(labCachedName(device.address)))realName=LabIdentity.readName(s.inputStream,s.outputStream)
+            val session=LabUniversalProtocol.Session(s.inputStream,s.outputStream)
+            if(labForceIdentity || labCachedCode(device.address)==null)code=session.readFinish()
+            if(labForceIdentity || LabFirstConnectionPolicy.needsName(labCachedName(device.address)))realName=session.readDeviceName()
             null
         }
     }
@@ -1273,16 +1280,26 @@ class MainActivity : Activity() {
     private val labUniversalProfiles=mutableMapOf<String,LabUniversalProtocol.Profile>()
     private fun labUniversalCandidate(device:BluetoothDevice)=LabUniversalProtocol.candidate(labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model})
     private fun <T:Any> labUniversalRun(device:BluetoothDevice,operation:(LabUniversalProtocol.Session,LabUniversalProtocol.Profile)->T,onFailure:(String)->Unit={},done:(T)->Unit){
-        if(destroyed || !foreground || classic!=device || !labUniversalCandidate(device)){val reason="Cần kết nối loa Legacy đã nhận diện.";feedback(reason);onFailure(reason);return}
+        if(destroyed || !foreground || classic!=device || device.bondState!=BluetoothDevice.BOND_BONDED || (identifiedModel(device.address)!=null && !LabUniversalProtocol.candidate(identifiedModel(device.address)))){val reason="Cần kết nối loa Legacy đã nhận diện.";feedback(reason);onFailure(reason);return}
         if(connectionBusy() || labQueuedAction!=null || waitingForOff() || scanDialog!=null || scanCallback!=null || powerRequestedOff){val reason="Bluetooth chưa sẵn sàng. Thử lại khi loa đang bật và rảnh.";feedback(reason);onFailure(reason);return}
-        val expectedModel=labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model}
+        val expectedModel=identifiedModel(device.address)
+        var observedColor:Int?=null
         var result:T?=null
         var profile:LabUniversalProtocol.Profile?=null
         var failure:String?=null
         direct("Đọc thông tin bổ sung",completion={
             if(!destroyed && foreground && classic==device){
                 val verified=profile
-                if(verified!=null)labUniversalProfiles[device.address]=verified else labUniversalProfiles.remove(device.address)
+                if(verified!=null){
+                    labUniversalProfiles[device.address]=verified
+                    observedColor?.let{code->
+                        if(LabIdentity.lookup(code)?.model==verified.model){
+                            prefs.edit().putInt("lab.color."+device.address,code)
+                                .putString("lab.info.firmware."+device.address,verified.firmware).apply()
+                            labRememberPromptTime(device.address)
+                        }
+                    }
+                }else labUniversalProfiles.remove(device.address)
                 val value=result
                 if(value!=null)done(value) else {val reason=failure ?: "Chưa xác minh được thao tác; không tự gửi lại.";feedback(reason);onFailure(reason)}
             }
@@ -1290,6 +1307,7 @@ class MainActivity : Activity() {
             val session=LabUniversalProtocol.Session(socket.inputStream,socket.outputStream)
             try{
                 val fresh=session.identify(expectedModel)
+                observedColor=session.observedColor
                 profile=fresh
                 result=operation(session,fresh)
                 null
@@ -1804,7 +1822,8 @@ class MainActivity : Activity() {
             val model=address?.let{identifiedModel(it)}
             append("\nModel: "+(model ?: "Chưa đọc"))
             append("\nTương thích: "+SpeakerModels.status(model))
-            append("\nMàu: "+(item?.let{it.color+" · 0x"+code.toString(16)} ?: "Chưa đọc"))
+            val unknown=address?.let{prefs.getInt("lab.unsupportedColor."+it,-1)}?.takeIf{it>=0}
+            append("\nMàu: "+(item?.let{it.color+" · 0x"+code.toString(16)} ?: unknown?.let{"Mã chưa hỗ trợ 0x"+it.toString(16)} ?: "Chưa đọc"))
             append("\nPin: "+(batteryValue?.let{"$it% · lần đọc gần nhất"} ?: "Chưa đọc"))
             append("\nÂm lượng: "+(knownVolume()?.let{"${(it*100f/31).roundToInt()}%"} ?: "Chưa xác nhận"))
             if(item!=null)append("\nThương hiệu: Ultimate Ears · Logitech")
@@ -1819,8 +1838,7 @@ class MainActivity : Activity() {
             append("\nBluetooth: "+(address ?: "Chưa chọn"))
         }
         showChoices("Thông tin loa",details,listOf(
-            Choice("Cập nhật thông tin bổ sung","Serial, firmware, revision phần cứng và pin",false,classic!=null){classic?.let{labReadExtras(it,true)}},
-            Choice("Đọc lại thông tin loa","Chỉ đọc lại khi bạn yêu cầu",false,classic!=null){labReadIdentity(true)},
+            Choice("Đọc lại thông tin loa","Tự nhận diện model, màu, serial, firmware và pin",false,classic!=null){labReadIdentity(true)},
             Choice("Đổi tên thật","Ghi một lần, xác nhận bằng đọc lại",false,classic!=null){labRename()},
             Choice("Ảnh theo màu loa","Đổi theo màu đã nhận diện",labAutoColor(),classic!=null && item!=null){labSetAutoAppearance(!labAutoColor());labIdentityMenu()},
             Choice("Tên hiển thị riêng","Chỉ đổi trong ứng dụng"){renameSpeaker()}
@@ -3729,7 +3747,7 @@ class MainActivity : Activity() {
         val wasBattery=bleTask==BleTask.BATTERY
         val identityDevice=classic?.takeIf{bleTask==BleTask.IDENTITY && it.address==labIdentityTarget}
         val identityCode=labBleCode;val identityName=labBleName
-        val extrasOnly=labExtrasOnly;val manualExtras=labManualExtras;val identityInfo=labBleInfo.toMap()
+        val identityInfo=labBleInfo.toMap()
         if(identityDevice!=null)labIdentityTarget=null
         if(wasBattery && !message.startsWith("Pin loa:"))batteryRetryAfter=SystemClock.elapsedRealtime()+15000L
         bleTrace(message);closeGatt();activePower=null;pendingWake=false;pendingBattery=false;bleSubmitted=false;sync();note(message);drainActions()
@@ -3739,17 +3757,9 @@ class MainActivity : Activity() {
                 identityInfo.forEach{(key,value)->edit.putString("lab.info."+key+"."+identityDevice.address,value)}
                 edit.apply()
             }
-            if(extrasOnly){
-                val missing=listOf("firmware","serial").filter{identityInfo[it]==null}
-                val fields=missing+listOf("hardwareRevision")+(if(telemetrySupported(identityDevice.address) || !labBleBatteryRead)listOf("battery") else emptyList())
-                if(manualExtras && labQueuedAction==null && labCachedCode(identityDevice.address)?.let{LabIdentity.canRename(it)}==true){
-                    labReadLegacyExtras(identityDevice,fields,identityInfo.size+if(labBleBatteryRead)1 else 0)
-                }else if(manualExtras)labInfoRefreshDone(identityDevice,if(identityInfo.isNotEmpty() || labBleBatteryRead)"Đã cập nhật thông tin loa" else "Thông tin bổ sung chưa có")
-                else feedback(if(identityInfo.isNotEmpty())"Đã cập nhật thông tin loa" else "Thông tin bổ sung chưa có")
-                return
-            }
             val identified=labStoreIdentity(identityDevice,identityCode,identityName)
             if((!identified || (labForceIdentity && (identityCode==null || identityName==null))) && labQueuedAction==null)labWhenReady(identityDevice){labReadSpp(identityDevice)}
+            else finishIdentityReads(identityDevice)
         }
         if(wasBattery && foreground && !connectionBusy())main.postDelayed({autoVolumeRecovery()},250L)
     }
@@ -3757,7 +3767,7 @@ class MainActivity : Activity() {
         if(gatt!==g)return
         val d=g.device;val task=bleTask;val proof=bleProofOwner;val rediscover=bleCanRediscover;val owner=bleOwner
         if(bleSubmitted){recordPowerSent(task==BleTask.WAKE);finishBle("$message; lệnh đã gửi, nguồn chưa xác nhận.");return}
-        if(backgroundBatteryRead && task==BleTask.BATTERY){finishBle(message);return}
+        if((backgroundBatteryRead && task==BleTask.BATTERY) || task==BleTask.IDENTITY){finishBle(message);return}
         if(bleAttempt>=1){
             if(rediscover && foreground && !destroyed && queuedPower==null && !busy && !ScheduleService.running && LabAutoSelection.same(owner,classic?.address) && task in listOf(BleTask.WAKE,BleTask.BATTERY,BleTask.VERIFY)){
                 // No write was submitted. Recover stale saved transport once; do not loop.
@@ -3799,8 +3809,8 @@ class MainActivity : Activity() {
                     labReads.clear();labReading=null;labBleCode=null;labBleName=null;labBleInfo.clear()
                     val address=labIdentityTarget
                     val ids=mutableListOf<UUID>()
-                    if(labForceIdentity || address==null || (labCachedCode(address)==null && labCachedInfo(address,"model")==null))ids.addAll(listOf(labColor4Id,labColor3Id))
-                    if(!labExtrasOnly && (labForceIdentity || address==null || LabFirstConnectionPolicy.needsName(labCachedName(address))))ids.add(labNameId)
+                    if(labForceIdentity || address==null || labCachedCode(address)==null)ids.addAll(listOf(labColor4Id,labColor3Id))
+                    if((labForceIdentity || address==null || LabFirstConnectionPolicy.needsName(labCachedName(address))))ids.add(labNameId)
                     for(id in ids){
                         chars.firstOrNull{it.uuid==id && it.properties and BluetoothGattCharacteristic.PROPERTY_READ!=0}?.let{labReads.addLast(it)}
                     }
@@ -3810,14 +3820,13 @@ class MainActivity : Activity() {
                     val legacy=address?.let{labCachedCode(it)}?.let{LabIdentity.canRename(it)}==true
                     for(id in labInfoFields.keys){
                         val field=if(legacy && labInfoFields[id]=="software")"firmware" else labInfoFields.getValue(id)
-                        if(!labExtrasOnly && !labForceIdentity && address!=null && labCachedInfo(address,field)!=null)continue
-                        val characteristic=if(legacy && field in listOf("serial","firmware","hardware"))
+                        if(!labForceIdentity && address!=null && labCachedInfo(address,field)!=null)continue
+                        val characteristic=if(field in listOf("serial","firmware","software","hardware"))
                             chars.firstOrNull{it.uuid==id && it.properties and BluetoothGattCharacteristic.PROPERTY_READ!=0}
                             else info?.getCharacteristic(id)
                         characteristic?.takeIf{it.properties and BluetoothGattCharacteristic.PROPERTY_READ!=0}?.let{labReads.addLast(it)}
                     }
-                    if(address!=null)prefs.edit().putBoolean("lab.infoChecked."+address,true).apply()
-                    if(labExtrasOnly)battery?.let{labReads.addLast(it)}
+                    if(labForceIdentity)battery?.let{labReads.addLast(it)}
                     labNextRead(g)
                 }
                 BleTask.WAKE,BleTask.OFF->sendPower(bleTask==BleTask.WAKE)
@@ -3894,6 +3903,13 @@ class MainActivity : Activity() {
         try{gatt=d.connectGatt(this,false,callback,BluetoothDevice.TRANSPORT_LE)}catch(e:Exception){finishBle("Không thể kết nối BLE: ${e.message}");return}
         val g=gatt ?: run{finishBle("Android không tạo được kết nối GATT.");return}
         val token=bleGeneration
+        if(task==BleTask.IDENTITY){
+            // A stale BLE binding must not hold up the paired Classic fallback.
+            main.postDelayed({
+                if(gatt===g && token==bleGeneration && bleTask==BleTask.IDENTITY)
+                    finishBle("Đã hết thời gian đọc nhận diện BLE.")
+            },8000L)
+        }
         if(backgroundRead && task==BleTask.BATTERY){
             // Release the shared worker promptly when a background read stalls.
             main.postDelayed({

@@ -2,6 +2,16 @@ package com.trisanghy.ueboomcontrol
 import org.junit.Assert.*
 import org.junit.Test
 class LabFirstConnectionPolicyTest {
+    @Test fun retryIncompleteFieldsOnlyWithinBudget(){
+        val policy=LabFirstConnectionPolicy
+        assertEquals(listOf("firmware","serial"),policy.missingInfo(null,""))
+        assertEquals(listOf("serial"),policy.missingInfo("1.4.38",null))
+        assertTrue(policy.missingInfo("1.4.38","ABC").isEmpty())
+        assertTrue(policy.retryIdentity(false,false,1))
+        assertTrue(policy.retryIdentity(true,true,2))
+        assertFalse(policy.retryIdentity(false,true,3))
+        assertFalse(policy.retryIdentity(true,false,0))
+    }
     @Test fun cachedIdentityDoesNotReadAgain(){
         assertFalse(LabFirstConnectionPolicy.needsIdentity("NTS UE BOOM 5",true))
         assertTrue(LabFirstConnectionPolicy.needsIdentity(null,true))
