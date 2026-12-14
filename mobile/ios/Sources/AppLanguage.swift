@@ -17,6 +17,15 @@ enum AppLanguage {
         return result.replacingOccurrences(of: "  ·  ĐỔI MÀU", with: "  ·  CHANGE COLOR")
     }
     private static let exact: [String: String] = [
+        "Âm thanh + BLE": "Audio + BLE",
+        "Âm thanh • BLE chưa xác minh": "Audio • BLE unverified",
+        "BLE • Chọn đầu ra âm thanh": "BLE • Choose audio output",
+        "Đang kết nối lại BLE…": "Reconnecting BLE…",
+        "Kết nối lại BLE": "Reconnect BLE",
+        "Kết nối Bluetooth": "Bluetooth connection",
+        "Cài đặt quyền ứng dụng": "App permission settings",
+        "Đổi vị trí hai nút chính": "Swap main buttons",
+        "Chạm loa đã lưu để kết nối lại BLE.": "Tap the saved speaker to reconnect BLE.",
         "Loa đã kết nối.": "Speaker connected.",
         "Chưa xác nhận loa đã bật. Hãy kiểm tra kết nối Bluetooth.": "Speaker power-on not confirmed. Check Bluetooth.",
         "Loa đã kết nối lại.": "Speaker reconnected.",
@@ -569,6 +578,7 @@ enum AppLanguage {
         "phút": "minutes"
     ]
     private static let prefixes: [(String, String)] = [
+        ("Kết nối lại: ", "Reconnect: "),
         ("Đợt kiểm thử: ", "Test round: "),
         ("Bài đang chờ: ", "Pending test: "),
         ("Gửi log gần nhất: ", "Last log upload: "),

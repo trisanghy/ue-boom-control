@@ -76,7 +76,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     func speakBattery() {
         guard vietnameseVoice, voicePack.ready, !voicePack.busy, let id = savedID,
-              matchedAudioRoute, !writing, !scanning, draining == nil, !powerBusy, foreground, central.state == .poweredOn else { return }
+              matchedAudioRoute, !writing, !scanning, draining == nil, !powerBusy, !retryPending, foreground, central.state == .poweredOn else { return }
         speakTarget = id; refreshBattery()
     }
     @Published private(set) var batteryHistory: [BatteryObservation] = []
@@ -124,6 +124,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     var connectionLabel: String {
         if powerInFlight == false || queuedPower == false { return "Đang tắt loa…" }
         if powerInFlight == true || queuedPower == true { return "Đang bật loa…" }
+        if retryPending { return "Đang kết nối lại BLE…" }
         if matchedAudioRoute { return selectedVerified ? "Âm thanh + BLE" : "Âm thanh • BLE chưa xác minh" }
         if selectedVerified { return "BLE • Chọn đầu ra âm thanh" }
         return status
@@ -135,6 +136,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     @Published private(set) var powerInFlight: Bool? = nil
     @Published private(set) var queuedPower: Bool? = nil
     @Published private(set) var draining: UUID?
+    @Published private(set) var retryPending = false
+    private func cancelRetry() {
+        if retryPending { retryPending = false; operationToken = UUID() }
+    }
     private var queuedTarget: UUID?
     private var drainToken = UUID()
     private var foreground = true
@@ -156,7 +161,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     private var batteryInFlight: Bool { switch task { case .battery, .wakeRead, .identity: return writing; default: return false } }
     var powerReady: Bool {
-        foreground && central.state == .poweredOn && !scanning && !powerBusy &&
+        foreground && central.state == .poweredOn && !scanning && !powerBusy && !retryPending &&
         ((!writing && draining == nil) || batteryInFlight || (!writing && draining != nil))
     }
     func tick() {
@@ -165,6 +170,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         nextIntent.advance(now: now, matchedRoute: matchedAudioRoute)
         if nextIntent != intent { intent = nextIntent }
         if let _ = draining, drainingPeripheral?.state == .disconnected { drainToken = UUID(); draining = nil; drainingPeripheral = nil }
+        if retryPending { return }
         if !writing && draining == nil && queuedPower != nil { runQueuedPower() }
         if scanRequested && foreground && central.state == .poweredOn && !writing && draining == nil && queuedPower == nil { scan() }
         // Same bounded, read-only wake recovery principle as Android LAB.53.
@@ -193,6 +199,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         foreground = active
         if !active {
             selectedVerified = false
+            cancelRetry()
             stopScan(); clearQueuedPower()
             if writing && !submitted { finish("Đã dừng thao tác khi rời ứng dụng.") }
             if !writing { releaseRetained() }
@@ -219,7 +226,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         identityDescription = "Chưa đọc model/màu"; detectedArtworkID = nil; identityFields = [:]
     }
     func readIdentity() {
-        guard foreground, !writing, !scanning, draining == nil, !powerBusy,
+        guard foreground, !writing, !scanning, draining == nil, !powerBusy, !retryPending,
               central.state == .poweredOn, let p = savedDevice() else { note = "Chọn loa BLE đã xác minh và thử lại."; return }
         begin(p, task: .identity)
     }
@@ -314,7 +321,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             if scanRequested && foreground { scan() }
             else if UserDefaults.standard.object(forKey: "autoBattery") == nil || UserDefaults.standard.bool(forKey: "autoBattery") { pollBattery() }
         } else {
-            clearQueuedPower(); intent.reset(); matchedAudioRoute = false
+            cancelRetry(); clearQueuedPower(); intent.reset(); matchedAudioRoute = false
             releaseRetained()
             let resumeScan = scanRequested || scanning
             stopScan(); finish("Bluetooth chưa sẵn sàng")
@@ -339,7 +346,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         if !scanCompleted && devices.isEmpty { scan() }
     }
     func reconnectSelected() {
-        guard foreground, central.state == .poweredOn, !writing, draining == nil, queuedPower == nil, !powerBusy else { return }
+        guard foreground, central.state == .poweredOn, !writing, draining == nil, queuedPower == nil, !powerBusy, !retryPending else { return }
         recoverKnownDevices()
         if let p = savedDevice(), p.state != .disconnecting {
             begin(p, task: .verify)
@@ -349,6 +356,8 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     func scan(force: Bool = false) {
         guard !scanning || force else { return }
+        if force { cancelRetry() }
+        guard !retryPending else { return }
         scanRequested = true
         guard foreground, central.state == .poweredOn else { note = bluetoothInfo + " • Sẽ quét khi sẵn sàng."; return }
         guard !writing, draining == nil, queuedPower == nil else { note = "Đang xử lý BLE; sẽ tự quét tiếp."; return }
@@ -413,7 +422,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     func disconnect() {
         guard !writing else { return }
-        clearQueuedPower(); stopScan(); releaseRetained(); finish("Đã xóa lựa chọn BLE."); intent.reset(); matchedAudioRoute = false
+        cancelRetry(); clearQueuedPower(); stopScan(); releaseRetained(); finish("Đã xóa lựa chọn BLE."); intent.reset(); matchedAudioRoute = false
         UserDefaults.standard.removeObject(forKey: "boom.audio.route." + (savedID?.uuidString ?? ""))
         UserDefaults.standard.removeObject(forKey: savedPeripheralKey)
         UserDefaults.standard.removeObject(forKey: "verifiedBoomName")
@@ -431,7 +440,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private func begin(_ p: CBPeripheral, task: Task, attempt: Int = 0) {
         guard foreground, central.state == .poweredOn, !writing else { note = bluetoothInfo; return }
         guard draining == nil, p.state != .disconnecting else { note = "Đang giải phóng BLE; hãy thử lại."; return }
-        stopScan(); scanCompleted = true; self.task = task; self.attempt = attempt
+        cancelRetry(); stopScan(); scanCompleted = true; self.task = task; self.attempt = attempt
         target = p; submitted = false; writing = true
         identityReads = []; identityReading = nil; identityCode = nil
         if case .power(let on) = task { powerInFlight = on } else { powerInFlight = nil }
@@ -496,11 +505,13 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         switch task { case .verify, .power: break; default: return }
         let token = operationToken
         let selection = savedID
+        retryPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
-            guard let self = self, self.operationToken == token, self.savedID == selection,
-                  !self.writing, !self.scanning, !self.scanRequested, self.draining == nil, self.foreground,
-                  self.queuedPower == nil, self.central.state == .poweredOn,
-                  peripheral.state != .disconnecting else { return }
+            guard let self = self, self.operationToken == token, self.retryPending else { return }
+            self.retryPending = false
+            guard self.savedID == selection, !self.writing, !self.scanning, !self.scanRequested,
+                  self.draining == nil, self.foreground, self.queuedPower == nil,
+                  self.central.state == .poweredOn, peripheral.state != .disconnecting else { return }
             self.begin(peripheral, task: task, attempt: 1)
         }
     }
@@ -603,13 +614,13 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         sendPower(peripheral, characteristic: characteristic, on: on)
     }
     func refreshBattery() {
-        guard foreground, !writing, !scanning, draining == nil, !powerBusy, central.state == .poweredOn else { return }
+        guard foreground, !writing, !scanning, draining == nil, !powerBusy, !retryPending, central.state == .poweredOn else { return }
         guard let p = savedDevice() else { note = "Chọn loa để đọc pin."; return }
         batteryPoll.markAttempt(target: p.identifier, now: Date())
         begin(p, task: .battery)
     }
     func pollBattery() {
-        guard foreground, central.state == .poweredOn, !writing, !scanning, draining == nil, !powerBusy, !powerOffRequested, let id = savedID, batteryPoll.isDue(target: id, now: Date()) else { return }
+        guard foreground, central.state == .poweredOn, !writing, !scanning, draining == nil, !powerBusy, !retryPending, !powerOffRequested, let id = savedID, batteryPoll.isDue(target: id, now: Date()) else { return }
         batteryPoll.markAttempt(target: id, now: Date())
         refreshBattery()
     }
@@ -860,7 +871,7 @@ struct Home: View {
         Button { power(wantsPowerOn) } label: {
             ZStack {
                 Circle().fill(.white.opacity(0.10)).frame(width: 48, height: 48)
-                if ble.powerBusy { ProgressView().tint(tint) }
+                if ble.powerBusy || ble.retryPending { ProgressView().tint(tint) }
                 else { Image(systemName: "power").font(.system(size: 23, weight: .medium)).foregroundStyle(tint) }
             }
         }.buttonStyle(PressFeedback()).disabled(!ble.powerReady && ble.hasSelection)
@@ -1124,7 +1135,8 @@ struct Home: View {
                 if !ble.hasSelection { Text(tr("Chọn loa UE đã nhận diện để kết nối điều khiển.")).font(.caption).foregroundStyle(.secondary) }
             } else if !route.isEmpty { Text(tr("Đầu ra âm thanh: " + route)).font(.caption).foregroundStyle(tint) }
             if ble.scanning { ProgressView("Đang tìm loa… \(ble.scanCount) BLE") }
-            if ble.writing { ProgressView("Đang xác minh GATT…") }
+            if ble.writing { ProgressView(tr("Đang xác minh GATT…")) }
+            if ble.retryPending { ProgressView(tr("Đang kết nối lại BLE…")) }
             if ble.devices.isEmpty && !ble.writing && !ble.hasSelection { Text(tr("Chưa nhận diện BLE điều khiển. Có thể kiểm tra các ứng viên gần nhất bên dưới, không gửi lệnh nguồn.")).font(.caption).foregroundStyle(.secondary) }
             ForEach(ble.devices, id: \.identifier) { p in
                 action(ble.isSaved(p) ? "Kết nối lại: " + ble.name : ble.candidateLabel(p), detail: ble.details[p.identifier] ?? "BLE đã lưu / kết nối") { ble.connect(p) }.disabled(ble.writing || ble.draining != nil)
