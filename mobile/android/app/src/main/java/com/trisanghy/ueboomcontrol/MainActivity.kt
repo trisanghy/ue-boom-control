@@ -3079,39 +3079,94 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun labVoiceOutput(device:BluetoothDevice):android.media.AudioDeviceInfo?{
-        if(!routedToSpeaker())return null
-        if(Build.VERSION.SDK_INT>=33 && !device.address.equals(activeMediaAddress(),true))return null
-        return runCatching{audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).singleOrNull{
-            it.type==android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && it.address.equals(device.address,true)
-        }}.getOrNull()
+    private fun voiceNotice(message:String){
+        if(destroyed)return
+        feedback(message)
+        Toast.makeText(this,ui(message),Toast.LENGTH_SHORT).show()
+        android.util.Log.i("BOOM","Battery voice: "+message)
     }
+    private fun labVoiceOutput(device:BluetoothDevice):android.media.AudioDeviceInfo?{
+        return runCatching{
+            val outputs=audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .filter{it.type==android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP}
+            // Some Android builds omit the active media address. A connected
+            // output with the exact selected address is sufficient for preference.
+            val exact=outputs.singleOrNull{it.address.equals(device.address,true)}
+            val name=device.name?.trim().orEmpty()
+            val output=exact ?: outputs.singleOrNull()?.takeIf{
+                it.address.isBlank() && name.isNotBlank() && it.productName.toString().trim().equals(name,true)
+            } ?: return@runCatching null
+            val active=activeMediaAddress()
+            if(active!=null && !active.equals(device.address,true))null else output
+        }.getOrNull()
+    }
+    private var labVoiceWaitToken=0L
+    private var labVoiceWaiting=false
     private fun labReadVietnameseBattery(device:BluetoothDevice){
-        if(labVoiceReading || labVoiceChanging || labVoiceStop!=null)return
-        if(destroyed || !foreground || classic!=device || !labVietnamese(device.address))return
-        if(labVoiceOutput(device)==null){feedback("Kết nối âm thanh Bluetooth đúng loa để đọc pin tiếng Việt.");return}
-        if(connectionBusy() || scanDialog!=null || scanCallback!=null || labQueuedAction!=null){
-            feedback("Bluetooth đang bận, thử đọc pin lại.");return
+        if(labVoiceReading || labVoiceChanging || labVoiceStop!=null || labVoiceWaiting){
+            voiceNotice("Đang xử lý đọc pin, chưa gửi thêm lệnh.");return
         }
-        if(!labVoicePack.ready()){feedback("Gói tiếng Việt chưa sẵn sàng. Chọn lại ngôn ngữ để tải.");return}
-        labVoiceReading=true
-        feedback("Đang đọc phần trăm pin trực tiếp từ loa…")
-        labUniversalRun(device,{s,p->
-            require(p.capturedBoom3){"Chỉ hỗ trợ BOOM 3 firmware 1.4.38 trong LAB"}
-            s.batteryForVoice(p)
-        },onFailure={reason->labVoiceReading=false;feedback("Không đọc được pin thật: "+reason)}){percent->
-            labVoiceReading=false
-            if(classic==device && labVietnamese(device.address) && foreground){
-                batteryValue=percent;pinUpdated=SystemClock.elapsedRealtime();recordBatterySample(percent);sync()
-                if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
-                labPlayVietnamese(device,percent)
+        if(destroyed || !foreground || classic!=device || !labVietnamese(device.address))return
+        if(!labVoicePack.ready()){voiceNotice("Chưa có gói giọng tiếng Việt. Chọn lại ngôn ngữ để tải.");return}
+        if(labVoiceOutput(device)==null){voiceNotice("Chưa xác nhận được đường âm thanh Bluetooth của loa.");return}
+        labVoiceWaiting=true
+        val token=++labVoiceWaitToken
+        val deadline=SystemClock.elapsedRealtime()+12000L
+        voiceNotice("Đang đọc pin loa…")
+        val task=object:Runnable{
+            override fun run(){
+                if(token!=labVoiceWaitToken)return
+                if(destroyed || !foreground || classic!=device || !labVietnamese(device.address)){
+                    labVoiceWaiting=false;return
+                }
+                if(connectionBusy() || scanDialog!=null || scanCallback!=null || labQueuedAction!=null || waitingForOff()){
+                    if(SystemClock.elapsedRealtime()<deadline)main.postDelayed(this,150L)
+                    else{labVoiceWaiting=false;voiceNotice("Bluetooth đang bận quá lâu. Bấm đọc pin để thử lại.")}
+                    return
+                }
+                labVoiceWaiting=false
+                labVoiceReading=true
+                // Same charging query already used by the battery dashboard, no
+                // extra EQ/firmware identification round trips for a read-only request.
+                var raw:String?=null
+                var failure:String?=null
+                val mode=batteryMode()
+                val level=if(volumeVerified)volume ?: -1 else -1
+                direct("Đọc thông tin bổ sung",recoverConnect=true,onTransportFailure={failure=it},completion={
+                    if(token==labVoiceWaitToken){
+                        labVoiceReading=false
+                        if(!destroyed && foreground && classic==device && labVietnamese(device.address)){
+                            val packet=raw?.let{LabDiagnostics.unhex(it)}?.let{LabDiagnostics.charging(it)}
+                            val percent=packet?.chargeRaw?.takeIf{it in 0..100}
+                            if(percent==null)voiceNotice("Không đọc được pin thật: "+(failure ?: "dữ liệu pin không hợp lệ"))
+                            else{
+                                val stored=raw?.let{storePairedBattery(device.address,it,System.currentTimeMillis(),mode,level)}==true
+                                if(!stored){
+                                    batteryValue=percent;pinUpdated=SystemClock.elapsedRealtime();recordBatterySample(percent)
+                                }
+                                sync()
+                                if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
+                                labPlayVietnamese(device,percent)
+                            }
+                        }
+                    }
+                }){socket->
+                    raw=LabDiagnostics.read(socket.inputStream,socket.outputStream,"chargingRaw")
+                    null
+                }
             }
         }
+        main.post(task)
     }
     private fun labPlayVietnamese(device:BluetoothDevice,percent:Int){
-        val file=labVoicePack.clip(percent) ?: run{feedback("Thiếu giọng đọc "+percent+"%. Chọn lại tiếng Việt.");return}
-        val output=labVoiceOutput(device) ?: run{feedback("Mất kết nối âm thanh với loa.");return}
-        val controller=mediaSnapshot.controller
+        val file=labVoicePack.clip(percent) ?: run{voiceNotice("Thiếu giọng đọc "+percent+"%. Chọn lại tiếng Việt.");return}
+        val output=labVoiceOutput(device) ?: run{voiceNotice("Mất kết nối âm thanh với loa.");return}
+        val controller=runCatching{
+            val sessions=if(mediaAccessGranted())getSystemService(MediaSessionManager::class.java).getActiveSessions(mediaComponent) else emptyList()
+            val playing=sessions.filter{it.playbackState?.state==PlaybackState.STATE_PLAYING}
+            playing.singleOrNull() ?: playing.firstOrNull{it.sessionToken==mediaSnapshot.controller?.sessionToken}
+                ?: sessions.firstOrNull{it.sessionToken==mediaSnapshot.controller?.sessionToken}
+        }.getOrNull() ?: mediaSnapshot.controller
         val originalTrack=seekIdentity(controller?.metadata)
         val originalEpoch=mediaCommandEpoch
         val wasPlaying=controller?.playbackState?.state==PlaybackState.STATE_PLAYING
@@ -3134,12 +3189,12 @@ class MainActivity : Activity() {
             runCatching{player?.release()};player=null
             if(focusHeld)runCatching{audio.abandonAudioFocusRequest(request)}
             labVoiceStop=null
-            if(resume && pausedByUs && controller!=null && originalTrack!=null &&
-                mediaCommandEpoch==originalEpoch && mediaSnapshot.controller?.sessionToken==controller.sessionToken &&
-                seekIdentity(controller.metadata)==originalTrack && controller.playbackState?.state==PlaybackState.STATE_PAUSED){
+            if(resume && pausedByUs && controller!=null &&
+                mediaCommandEpoch==originalEpoch && seekIdentity(controller.metadata)==originalTrack &&
+                controller.playbackState?.state==PlaybackState.STATE_PAUSED){
                 runCatching{controller.transportControls.play()}
             }
-            if(!destroyed)feedback(message)
+            voiceNotice(message)
         }
         stopForFocus={finish("Đã dừng giọng đọc do thay đổi âm thanh.",false)}
         labVoiceStop={finish("Đã dừng đọc pin.")}
@@ -3147,51 +3202,73 @@ class MainActivity : Activity() {
             if(finished)return
             if(destroyed || !foreground || classic!=device || labVoiceOutput(device)==null){finish("Không còn kết nối âm thanh với loa.");return}
             val success=runCatching{
-                focusHeld=audio.requestAudioFocus(request)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-                check(focusHeld){"Android chưa cấp quyền ưu tiên âm thanh"}
+                if(!focusHeld){
+                    focusHeld=audio.requestAudioFocus(request)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                    check(focusHeld){"Android chưa cấp quyền ưu tiên âm thanh"}
+                }
                 val mp=android.media.MediaPlayer()
                 player=mp
                 mp.setAudioAttributes(attrs)
-                check(mp.setPreferredDevice(output)){"Không chọn được đường âm thanh Bluetooth"}
+                val preferred=mp.setPreferredDevice(output)
+                // Preferred device may be unsupported. If Android confirms the
+                // default media route is the selected speaker, allow that route.
+                check(preferred || device.address.equals(activeMediaAddress(),true)){"Không chọn được đường âm thanh Bluetooth"}
                 mp.setDataSource(file.absolutePath)
-                mp.setOnErrorListener{_,_,_->finish("Không phát được gói giọng nói.");true}
+                mp.setOnErrorListener{_,what,extra->finish("Không phát được gói giọng nói ("+what+"/"+extra+").");true}
                 mp.setOnCompletionListener{finish("Pin loa: "+percent+"% · tiếng Việt")}
                 mp.setOnPreparedListener{prepared->
                     if(finished)return@setOnPreparedListener
                     if(labVoiceOutput(device)==null){finish("Mất đường âm thanh Bluetooth.");return@setOnPreparedListener}
                     runCatching{prepared.start()}.onFailure{finish("Không phát được giọng nói.")}
-                    main.postDelayed({
-                        if(!finished && player===prepared &&
-                            (prepared.routedDevice?.address?.equals(device.address,true)!=true || labVoiceOutput(device)==null))
-                            finish("Không xác nhận được giọng đọc phát qua đúng loa.")
-                    },250L)
+                    val routeDeadline=SystemClock.elapsedRealtime()+1500L
+                    val checkRoute=object:Runnable{
+                        override fun run(){
+                            if(finished || player!==prepared)return
+                            val route=runCatching{prepared.routedDevice}.getOrNull()
+                            if(route!=null){
+                                if(route.id!=output.id && !route.address.equals(device.address,true))
+                                    finish("Giọng đọc bị chuyển sang thiết bị âm thanh khác.")
+                            }else if(SystemClock.elapsedRealtime()<routeDeadline)main.postDelayed(this,150L)
+                            else if(labVoiceOutput(device)==null)finish("Mất đường âm thanh Bluetooth.")
+                        }
+                    }
+                    main.postDelayed(checkRoute,350L)
                 }
                 mp.prepareAsync()
-                main.postDelayed({if(!finished)finish("Đọc pin hết thời gian.")},10000L)
+                main.postDelayed({if(!finished)finish("Đọc pin hết thời gian.")},12000L)
             }
             if(success.isFailure)finish("Không đọc được: "+(success.exceptionOrNull()?.message ?: "lỗi âm thanh"))
         }
+        // Pause the known playing session even when it omits ACTION_PAUSE
+        // or metadata; use the session's own media key as a fallback.
         if(wasPlaying && controller!=null){
-            val actions=controller.playbackState?.actions ?: 0L
-            if(actions and PlaybackState.ACTION_PAUSE==0L || originalTrack==null){
-                finish("Trình phát chưa cho phép tạm dừng an toàn. Tạm dừng nhạc rồi đọc pin.");return
-            }
-            pauseRequested=runCatching{controller.transportControls.pause();true}.getOrDefault(false)
-            if(!pauseRequested){finish("Không tạm dừng được nhạc.");return}
-            val deadline=SystemClock.elapsedRealtime()+1800L
-            val wait=object:Runnable{
-                override fun run(){
-                    if(finished)return
-                    if(controller.playbackState?.state==PlaybackState.STATE_PAUSED){
-                        pausedByUs=true;play()
-                    }else if(SystemClock.elapsedRealtime()>=deadline)finish("Trình phát không xác nhận tạm dừng.")
-                    else main.postDelayed(this,80L)
+            pauseRequested=runCatching{
+                if((controller.playbackState?.actions ?: 0L) and PlaybackState.ACTION_PAUSE!=0L)
+                    controller.transportControls.pause()
+                else{
+                    controller.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_MEDIA_PAUSE))
+                    controller.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_UP,KeyEvent.KEYCODE_MEDIA_PAUSE))
                 }
+                true
+            }.getOrDefault(false)
+        }
+        // Transient focus also handles players without a visible media session.
+        focusHeld=runCatching{audio.requestAudioFocus(request)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED}.getOrDefault(false)
+        if(!focusHeld){finish("Android chưa cấp quyền ưu tiên âm thanh.");return}
+        val deadline=SystemClock.elapsedRealtime()+2500L
+        val wait=object:Runnable{
+            override fun run(){
+                if(finished)return
+                if(!foreground || classic!=device || mediaCommandEpoch!=originalEpoch){finish("Đã hủy đọc pin do thay đổi phát nhạc.",false);return}
+                val state=controller?.playbackState?.state
+                if(wasPlaying && pauseRequested && state==PlaybackState.STATE_PAUSED)pausedByUs=true
+                if(state==PlaybackState.STATE_PAUSED || state==PlaybackState.STATE_STOPPED || !audio.isMusicActive){play();return}
+                if(SystemClock.elapsedRealtime()>=deadline){
+                    finish("Trình phát không chịu tạm dừng; chưa phát giọng đọc.")
+                }else main.postDelayed(this,100L)
             }
-            main.post(wait)
-        }else if(audio.isMusicActive){
-            finish("Không nhận diện được trình phát để tạm dừng. Cấp quyền thông tin bài hát hoặc tạm dừng nhạc trước.")
-        }else play()
+        }
+        main.post(wait)
     }
     private fun labPartyUp(device:BluetoothDevice){
         labUniversalRun(device,{s,p->s.group(p) to if(p.capturedBoom3)s.xup(p) else null}){pair->
@@ -4486,7 +4563,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onResume(){super.onResume();foreground=true;autoSelectClassic();main.removeCallbacks(labBackgroundPoll);prefs.unregisterOnSharedPreferenceChangeListener(labModeListener);prefs.registerOnSharedPreferenceChangeListener(labModeListener);labStartBackgroundIfEnabled();labRefreshScreenPolicy();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};if(wakeRequestedAt>0)scheduleWakeRead(powerEpoch);requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){labVoiceStop?.invoke();labVoiceReading=false;labLedManualTest?.set(false);labStopLedRhythm();magicTapFinish("Ứng dụng rời màn hình");labControlStressStop();val address=classic?.address;val keep=address!=null && labRemoteEnabled(address) && LabBackgroundService.requestedFor(address);foreground=false;cancelWakeProbe();labRefreshScreenPolicy();if(!keep){if(labProgressRemoteActive)labStopProgress();labProbeStop();recoveryEpoch++}else if(labProbeRun!=null && labRemoteSuiteAddress!=address)labProbeStop();labProgressDialog?.dismiss();labBatchDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);main.removeCallbacks(labBackgroundPoll);if(keep)main.post(labBackgroundPoll);super.onPause()}
+    override fun onPause(){labVoiceWaitToken++;labVoiceWaiting=false;labVoiceStop?.invoke();labVoiceReading=false;labLedManualTest?.set(false);labStopLedRhythm();magicTapFinish("Ứng dụng rời màn hình");labControlStressStop();val address=classic?.address;val keep=address!=null && labRemoteEnabled(address) && LabBackgroundService.requestedFor(address);foreground=false;cancelWakeProbe();labRefreshScreenPolicy();if(!keep){if(labProgressRemoteActive)labStopProgress();labProbeStop();recoveryEpoch++}else if(labProbeRun!=null && labRemoteSuiteAddress!=address)labProbeStop();labProgressDialog?.dismiss();labBatchDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);main.removeCallbacks(labBackgroundPoll);if(keep)main.post(labBackgroundPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
         window.statusBarColor=base
@@ -5375,6 +5452,7 @@ class MainActivity : Activity() {
         if(desiredVolume.get()>=0)startLiveVolume()
     }
     private fun autoBattery():Boolean{
+        if(labVoiceWaiting || labVoiceReading || labVoiceStop!=null)return false
         if(labHciCapture)return false
         if(labEqDialog?.isShowing==true)return false
         // Allow the bounded Magic listener to finish its current window.
