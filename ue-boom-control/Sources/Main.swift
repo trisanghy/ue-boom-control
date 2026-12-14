@@ -690,6 +690,11 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var showAll = false
     @Published var soundRequest: Bool?
     @Published var mobileInfo: [String: String] = [:]
+    @Published var mobileVoicePickerOpen = false
+    var currentMobileVoiceName: String {
+        guard let raw = mobileInfo["VoiceLanguage"], let index = Int(raw), MobileLegacyPlan.languages.indices.contains(index) else { return L("Chưa xác nhận","Unconfirmed") }
+        return MobileLegacyPlan.languages[index]
+    }
     private var mobileInfoAttempt = ""
     private var radioProof: [UUID: (String, Date)] = [:]
     private var pendingServices = Set<ObjectIdentifier>()
@@ -717,7 +722,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var wakeMatches = Set<UUID>()
     @Published var classic: [ClassicSpeaker] = []
     @Published var otherAudio: [ClassicSpeaker] = []
-    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); soundRequest = nil; mobileInfo.removeAll(); mobileInfoAttempt = ""; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
+    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); soundRequest = nil; mobileInfo.removeAll(); mobileVoicePickerOpen = false; mobileInfoAttempt = ""; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
     @Published var classicBusy = false
     private var classicSession: ClassicCommandSession?
     private var volumeSession: DirectVolumeSession?
@@ -1020,7 +1025,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let supported: [UInt8] = [UInt8(mask >> 8),UInt8(mask & 255)]
         var steps = profile + [.read(0x0196,0x0197,expected:supported),.read(0x0160,0x0161)]
         // Always verify the selected language before playing battery voice. Do not replay.
-        if mobileInfo["VoiceLanguage"] != String(target) { steps.append(.write(0x0162,[value])) }
+        steps.append(.write(0x0162,[value]))
+        mobileInfo.removeValue(forKey: "VoiceLanguage")
         steps += [.read(0x0160,0x0161,expected:[value]),.write(0x016b,[])]
         runMobileLegacy(steps,label:L("Đổi ngôn ngữ và đọc pin", "Change language and speak battery"))
     }
@@ -3838,6 +3844,8 @@ struct ContentView: View {
                     }.buttonStyle(PressFeedback()).background(RoundedRectangle(cornerRadius: 8).fill(panel))
                     if appearanceState.expanded { appearanceSettings }
                     speakerSizeSettings
+                    speakerEQSettings
+                    speakerVoiceSettings
                     advancedSettings
                     aboutSettings
                 }.padding(2)
@@ -3864,7 +3872,7 @@ struct ContentView: View {
             }.buttonStyle(PressFeedback()).background(RoundedRectangle(cornerRadius: 8).fill(panel))
             if appearanceState.advancedExpanded || (captureMode && captureArg("--page") == "settings-advanced") {
                 bluetoothSettings
-                mobileProtocolSettings
+                speakerInformationSettings
                 diagnosticsSettings
             }
         }
@@ -4040,49 +4048,84 @@ struct ContentView: View {
             Text(L("Tự xác minh địa chỉ loa từ gói BLE đã biết, không chọn thiết bị ngẫu nhiên.", "Verify the selected speaker from a known BLE packet layout; never guess a radio.")).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
         }.font(.system(size: 12)).controlSize(.regular).card().fixedSize(horizontal: false, vertical: true)
     }
-    private var mobileProtocolSettings: some View {
+    private var speakerInformationSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
-            heading(L("Thông tin loa và giao thức", "Speaker information and protocol"), "info.circle")
-            ForEach(["Name","Model","Color","Serial","Production","Firmware","Revision","Volume","EQ","Bands","Standby","PartyUp"], id: \.self) { key in
+            heading(L("Thông tin loa", "Speaker information"), "info.circle")
+            ForEach(["Name","Model","Color","Serial","Production","Firmware","Revision"], id: \.self) { key in
                 if let value = model.mobileInfo[key] {
-                    HStack {
-                        Text(["Name":L("Tên loa","Name"),"Model":"Model","Color":L("Màu","Color"),"Serial":"Serial","Production":L("Sản xuất","Manufactured"),"Firmware":"Firmware","Revision":L("Phiên bản phần cứng","Hardware revision"),"Volume":L("Âm lượng","Volume"),"EQ":"EQ","Bands":L("5 dải EQ","EQ bands"),"Standby":"Standby","PartyUp":"PartyUp"][key] ?? key)
-                        Spacer(); Text(value).textSelection(.enabled).multilineTextAlignment(.trailing)
-                    }
+                    HStack { Text(key); Spacer(); Text(value).textSelection(.enabled).multilineTextAlignment(.trailing) }
                 }
             }
-            HStack {
-                Button(L("Đọc thông tin loa", "Read speaker information")) { model.readMobileInfo() }
-                Button(L("Đọc âm lượng 16/32", "Read 16/32 volume")) { model.readMobileVolume() }
-            }
+            Button(L("Đọc thông tin loa", "Read speaker information")) { model.readMobileInfo() }
+        }.font(.system(size: 12)).disabled(model.working || !model.confirmedConnected).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
+    }
+    private var speakerEQSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            heading(L("EQ của loa","Speaker EQ"), "slider.horizontal.3")
             HStack {
                 Button(L("Đọc preset EQ", "Read EQ preset")) { model.readMobileEQ(false) }
                 Button(L("Đọc EQ 5 dải", "Read five EQ bands")) { model.readMobileEQ(true) }
             }
+            if let value = model.mobileInfo["EQ"] { Text(value).foregroundStyle(muted) }
+            if let bands = model.mobileInfo["Bands"] { Text(bands).font(.caption).foregroundStyle(muted) }
             if model.mobileEQWritable {
-                Menu(L("Preset EQ thử nghiệm", "Experimental EQ preset")) {
+                Menu(L("Preset EQ", "EQ preset")) {
                     ForEach(0..<4, id: \.self) { i in
                         Button(["Out Loud","Vocal","Intimate","Bass Boost"][i]) { model.setMobilePreset(UInt8(i)) }
                     }
                 }
+                MacCustomEQPanel(model: model).id(model.classicSelected)
             }
-            if model.mobileEQWritable { MacCustomEQPanel(model: model).id(model.classicSelected) }
-            if model.mobileVoiceWritable {
-                HStack {
-                    Button(L("Đọc ngôn ngữ loa","Read speaker language")) { model.readMobileVoice() }
-                    Menu(L("Ngôn ngữ loa","Speaker language")) {
-                        ForEach(model.mobileVoiceChoices, id: \.self) { index in
-                            Button(MobileLegacyPlan.languages[index] + (model.mobileInfo["VoiceLanguage"] == String(index) ? " ✓" : "")) {
-                                model.setMobileVoice(index)
+        }.font(.system(size: 12)).disabled(model.working || !model.confirmedConnected).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
+    }
+    private var speakerVoiceSettings: some View {
+        HStack {
+            Label(L("Ngôn ngữ loa","Speaker language"), systemImage: "speaker.wave.2")
+            Spacer()
+            Button {
+                model.mobileVoicePickerOpen = true
+                model.readMobileVoice()
+            } label: {
+                HStack(spacing: 4) {
+                    Text(model.currentMobileVoiceName)
+                    Image(systemName: "chevron.right").font(.system(size: 9))
+                }.foregroundStyle(violet)
+            }.buttonStyle(PressFeedback())
+                .disabled(!model.mobileVoiceWritable || model.working || !model.confirmedConnected)
+                .popover(isPresented: $model.mobileVoicePickerOpen) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L("Ngôn ngữ loa","Speaker language")).font(.headline)
+                        if model.working { ProgressView().controlSize(.small) }
+                        else if model.mobileVoiceChoices.isEmpty {
+                            Text(L("Chưa đọc được ngôn ngữ loa","Speaker language unavailable")).font(.caption)
+                            Button(L("Đọc lại","Retry")) { model.readMobileVoice() }
+                        } else {
+                            ForEach(model.mobileVoiceChoices, id: \.self) { index in
+                                Button {
+                                    model.mobileVoicePickerOpen = false
+                                    model.setMobileVoice(index)
+                                } label: {
+                                    HStack {
+                                        Text(MobileLegacyPlan.languages[index]); Spacer()
+                                        if model.mobileInfo["VoiceLanguage"] == String(index) { Image(systemName: "checkmark") }
+                                    }
+                                }.buttonStyle(.plain)
                             }
                         }
-                    }.disabled(model.mobileVoiceChoices.isEmpty)
+                    }.padding(14).frame(width: 220)
                 }
+        }.font(.system(size: 12)).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
+        .task(id: model.classicSelected) {
+            guard !captureMode else { return }
+            for _ in 0..<20 {
+                guard !Task.isCancelled else { return }
+                if model.mobileVoiceWritable && model.confirmedConnected && !model.working && !model.scanning && !model.actionCooling {
+                    model.readMobileVoice()
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 500_000_000)
             }
-            if model.mobileInfo["Model"] == "BOOM 2" && model.mobileInfo["Firmware"] == "2.4.7" { Button("Bluetooth Standby") { model.readMobileStandby() } }
-            if model.mobileInfo["Model"] == "MEGABOOM 3" && model.mobileInfo["Firmware"] == "1.6.45" { Button(L("Đọc PartyUp", "Read PartyUp")) { model.readMobileGroup() } }
-            if let status = model.mobileInfo["Status"] { Text(status).font(.caption2).foregroundStyle(muted).textSelection(.enabled) }
-        }.font(.system(size: 12)).disabled(model.working || !model.confirmedConnected).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
+        }
     }
     private var diagnosticsSettings: some View {
         VStack(alignment: .leading, spacing: 9) {
