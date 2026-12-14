@@ -652,9 +652,9 @@ class MainActivity : Activity() {
                 if(capacity!=null){
                     if(percent!=null)body.addBlock(label("Dung lượng còn lại: "+(capacity*percent/100.0).roundToInt()+" mAh",13f,Color.WHITE,true),4)
                     val raw=BatteryTelemetryPoll.latestCurrent(data,now)
-                    val currentText=raw?.let{"Dòng hiện tại: "+it.currentRaw+" mA (quy đổi)"} ?: "Dòng hiện tại: chưa có mẫu mới"
+                    val currentText=raw?.let{"Dòng hiện tại: "+it.currentRaw+" mA"} ?: "Dòng hiện tại: chưa có mẫu mới"
                     body.addBlock(label(currentText,13f,Color.WHITE,true),4)
-                    currentWindow?.let{body.addBlock(label(String.format(java.util.Locale.US,"Trung bình xả 5 phút: %.0f mA (quy đổi)",it.rawAverage),11f,accent),3)}
+                    currentWindow?.let{body.addBlock(label(String.format(java.util.Locale.US,"Trung bình xả 5 phút: %.0f mA",it.rawAverage),11f,accent),3)}
                     val telemetryAt=data.lastOrNull{it.voltageMv!=null}?.at
                     val time=telemetryAt?.let{java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date(it))}
                     body.addBlock(label(listOfNotNull(time?.let{"Điện áp/dòng: $it"},telemetryState).joinToString(" · ").ifBlank{"Đang chờ phản hồi SPP"},11f,0xffb6c7ca.toInt()),3)
