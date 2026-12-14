@@ -12,6 +12,7 @@ jobs:
     if: github.ref == 'refs/heads/experiment/macos-mobile-sync'
     runs-on: macos-15
     env:
+      GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
       SOURCE: 5ee57dc3ab9b8879da4593a74c83b71eebf25dc9
     steps:
