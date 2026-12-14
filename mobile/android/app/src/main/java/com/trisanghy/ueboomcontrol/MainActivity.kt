@@ -461,6 +461,9 @@ class MainActivity : Activity() {
         if(foreground && powerLoading())main.postDelayed(wakeUiPoll,350)
     }
     private fun powerReady()=!ScheduleService.running && activePower==null && queuedPower==null && scanDialog==null && scanCallback==null && !waitingForWake() && !waitingForOff() && SystemClock.elapsedRealtime()>=powerCooldownUntil
+    private fun canInterruptWakeForOff()=PowerPolicy.interruptWakeForOff(wakeRequestedAt,SystemClock.elapsedRealtime(),
+        activePower!=null || queuedPower!=null,waitingForOff(),scanDialog!=null || scanCallback!=null,ScheduleService.running)
+    private fun userPowerReady()=powerReady() || canInterruptWakeForOff()
     private fun expirePowerEvidence(){
         val now=SystemClock.elapsedRealtime()
         if(wakeRequestedAt!=0L){
@@ -5023,7 +5026,7 @@ class MainActivity : Activity() {
             powerButton.text=ui(when(transition){true->"Đang bật…";false->"Đang tắt…";null->if(loading)"Đang chờ kết nối…" else if(wantsOff())"Tắt loa" else "Bật loa"})
         }
         powerButton.contentDescription=if(turningOff)"Đang tắt loa, chờ ngắt kết nối" else if(loading)"Đang bật loa, chờ xác nhận kết nối" else if(wantsOff())"Tắt loa" else "Bật loa"
-        powerButton.isEnabled=powerReady()
+        powerButton.isEnabled=userPowerReady()
         scheduleWakeUi()
         speakerArt.isEnabled=true
     }
@@ -5547,11 +5550,11 @@ class MainActivity : Activity() {
         }
     }
     private fun speakerPowerGesture(on:Boolean){
-        if(!powerReady()){feedback("Loa đang xử lý lệnh nguồn.");return}
+        if(!(powerReady() || !on && canInterruptWakeForOff())){feedback("Loa đang xử lý lệnh nguồn.");return}
         if(classic==null){if(on)choose() else feedback("Chưa chọn loa.");return}
         if(on && wantsOff()){feedback("Loa đang bật.");return}
         if(!on && powerRequestedOff){feedback("Đã gửi lệnh tắt loa.");return}
-        if(!on && !wantsOff() && !routedToSpeaker() && linkedBle()==null){feedback("Chưa xác định loa đang bật.");return}
+        if(!on && !wantsOff() && !routedToSpeaker() && linkedBle()==null && !canInterruptWakeForOff()){feedback("Chưa xác định loa đang bật.");return}
         feedback(if(on)"Đang gửi lệnh bật loa…" else "Đang gửi lệnh tắt loa…")
         requestPower(on)
     }
@@ -5703,7 +5706,7 @@ class MainActivity : Activity() {
         lastBatteryAttempt=now;connectBle(d,BleTask.BATTERY)
         return gattBusy
     }
-    private fun toggleSpeakerPower(){if(powerReady()){if(wakeReconnectNeeded && !wantsOff())wakeReconnectMenu() else requestPower(!wantsOff())}}
+    private fun toggleSpeakerPower(){if(canInterruptWakeForOff()){requestPower(false);return};if(powerReady()){if(wakeReconnectNeeded && !wantsOff())wakeReconnectMenu() else requestPower(!wantsOff())}}
     private fun requestPower(on:Boolean){
         if(LabLedService.inFlight){main.postDelayed({if(!destroyed && foreground)requestPower(on)},120L);return}
         stopMagic()
@@ -5712,6 +5715,10 @@ class MainActivity : Activity() {
         bleTrace("Power request: "+(if(on)"WAKE" else "OFF"))
         if(classic==null && !autoSelectClassic(true)){bleTrace("Power blocked: no Classic selection");choose();return}
         if(activePower!=null || scanDialog!=null || waitingForOff())return
+        if(!on && wakeRequestedAt!=0L){
+            bleTrace("OFF preempts passive wake recovery")
+            powerEpoch++;wakeRequestedAt=0;wakeReconnectNeeded=false;cancelWakeProbe()
+        }
         if(on){offRouteSeen=false;offDisconnectedAt=0;offSettled=false}else offRouteSeen=offRouteSeen || routedToSpeaker()
         if(gattBusy && bleTask==BleTask.BATTERY){bleTrace("Power priority: cancel passive battery");closeGatt();pendingBattery=false}
         if(busy || gattBusy){queuedPower=on;if(passiveVolumeSocket)runCatching{socket?.close()};desiredVolume.set(-1);main.removeCallbacks(liveStart);liveScheduled=false;stopHolds();bleTrace("Power queued: Classic/GATT busy");note("Đã xếp lệnh nguồn.");sync();return}
@@ -6018,9 +6025,9 @@ class MainActivity : Activity() {
         scan(forBattery=true)
     }
     private fun powerDialog(){
-        if(!powerReady())return
+        if(!userPowerReady())return
         if(classic==null){choose();return}
-        showChoices("Nguồn loa",choices=listOf(Choice("Bật loa"){requestPower(true)},Choice("Tắt loa"){requestPower(false)}))
+        showChoices("Nguồn loa",choices=listOf(Choice("Bật loa",enabled=powerReady()){requestPower(true)},Choice("Tắt loa"){requestPower(false)}))
     }
     private fun wake() = withPermission {
         if(classic==null && !autoSelectClassic(true)){chooseClassic();return@withPermission}

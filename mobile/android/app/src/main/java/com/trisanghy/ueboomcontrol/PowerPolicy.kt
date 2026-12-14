@@ -12,6 +12,9 @@ internal object PowerPolicy {
     fun confirmedConnected(offRequested:Boolean,connected:Boolean)=!offRequested && connected
     fun reconnectedAfterOff(offRequested:Boolean,settled:Boolean,routeSeen:Boolean,disconnectedAt:Long,connected:Boolean)=
         offRequested && settled && routeSeen && disconnectedAt>0 && connected
+    // An explicit OFF may preempt passive wake recovery, not an active BLE write.
+    fun interruptWakeForOff(wakeAt:Long,now:Long,commandBusy:Boolean,offPending:Boolean,scanBusy:Boolean,scheduled:Boolean)=
+        fresh(wakeAt,now) && !commandBusy && !offPending && !scanBusy && !scheduled
     const val WAKE_READ_LIMIT=5
     // Mac 0.4.45 opens Classic first at 1.5s, with 3s between attempts.
     const val MAC_FIRST_LIMIT=3
