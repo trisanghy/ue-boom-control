@@ -10,7 +10,7 @@ cert=99a1c5761361183489f60ad953f987de3144a00187da1f3a64df967bd4e7a53f
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 (cd dist/android && sha256sum -c SHA256SUMS.txt)
-"$tools/aapt" dump badging "dist/android/$apk" | head -n 1 > "$tmp/package"
+"$tools/aapt" dump badging "dist/android/$apk" > "$tmp/package"
 python3 - "$tmp/package" "$version" <<'PY'
 import re,sys,pathlib
 s=pathlib.Path(sys.argv[1]).read_text()
@@ -56,7 +56,7 @@ if candidates: print(max(candidates)[1])
 PY
 if [ -s "$tmp/previous" ]; then
   public_get "$(cat "$tmp/previous")" "$tmp/previous.apk"
-  "$tools/aapt" dump badging "$tmp/previous.apk" | head -n 1 > "$tmp/previous-package"
+  "$tools/aapt" dump badging "$tmp/previous.apk" > "$tmp/previous-package"
   "$tools/apksigner" verify --print-certs "$tmp/previous.apk" > "$tmp/previous-signing"
   python3 - "$tmp/package" "$tmp/previous-package" "$tmp/previous-signing" "$cert" <<'PY'
 import pathlib,re,sys
