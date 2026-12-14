@@ -115,25 +115,15 @@ jobs:
           cp "../../dist/android/BOOM-Control-$version.apk" app/build/outputs/apk/debug/app-debug.apk
           cd ../../dist/android
           sha256sum *.apk > SHA256SUMS.txt
-      - name: Publish verified Android update
+      - name: Publish verified Android update (legacy and mobile channels)
         if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+          VERSION: ${{ steps.android-package.outputs.version }}
         run: |
-          set -eu
+          set -euo pipefail
           cd "$(git rev-parse --show-toplevel)"
-          version=$(python3 -c 'import re; print(re.search(r"versionName\s*=\s*\"([^\"]+)\"",open("mobile/android/app/build.gradle.kts").read()).group(1))')
-          test -n "$version"
-          tag="mobile-preview-android-v$version"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Version already published; verify its checksum before allowing a rerun"
-            tmp=$(mktemp -d)
-            gh release download "$tag" --pattern SHA256SUMS.txt --dir "$tmp"
-            cmp "$tmp/SHA256SUMS.txt" dist/android/SHA256SUMS.txt
-            exit 0
-          fi
-          gh release create "$tag" "dist/android/BOOM-Control-$version.apk" dist/android/SHA256SUMS.txt dist/android/SIGNING.txt --target "$GITHUB_SHA" --title "BOOM Control Android $version" --notes "Verified Android CI build from $GITHUB_SHA" --prerelease
+          bash mobile/ci/publish-android-update.sh "$VERSION" "$GITHUB_SHA" "$ANDROID_HOME/build-tools/35.0.0"
       # Publish the release first so older in-app updaters do not race an incomplete release.
       # Keep the downloadable CI archive flat, with only the exact files expected by older clients.
       - name: Stage legacy-compatible Android update

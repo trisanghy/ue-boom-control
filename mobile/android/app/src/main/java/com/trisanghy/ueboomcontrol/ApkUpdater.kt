@@ -23,7 +23,7 @@ internal object ApkUpdater{
     private fun connection(url:String,cancellation:UpdateCancellation):HttpURLConnection {
         cancellation.check()
         require(url.startsWith("https://"))
-        return cancellation.track((URL(url).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=20000;setRequestProperty("User-Agent","BOOM-Control-Android");setRequestProperty("Accept","application/vnd.github+json")})
+        return cancellation.track((URL(url).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=20000;useCaches=false;setRequestProperty("Cache-Control","no-cache");setRequestProperty("User-Agent","BOOM-Control-Android");setRequestProperty("Accept","application/vnd.github+json")})
     }
     private fun text(url:String,limit:Int,cancellation:UpdateCancellation):String{
         val c=connection(url,cancellation)
@@ -61,6 +61,8 @@ internal object ApkUpdater{
         var checksumUrl:String?=null
         var apkName:String?=null
         var foundMobile=false
+        var newestIncomplete:String?=null
+        var completeIndex=false
         // Public immutable release assets: no GitHub login or temporary Actions URLs.
         for(page in 1..5){
             val releases=JSONArray(text("$api/releases?per_page=100&page=$page",8*1024*1024,cancellation))
@@ -73,7 +75,7 @@ internal object ApkUpdater{
                 val name=MobileUpdatePolicy.apkName(candidate)
                 val expectedApk=MobileUpdatePolicy.assetUrl(tag,name)
                 val expectedHash=MobileUpdatePolicy.assetUrl(tag,"SHA256SUMS.txt")
-                val assets=release.optJSONArray("assets") ?: continue
+                val assets=release.optJSONArray("assets") ?: JSONArray()
                 var hasApk=false;var hasHash=false
                 for(j in 0 until assets.length()){
                     val asset=assets.getJSONObject(j)
@@ -82,16 +84,22 @@ internal object ApkUpdater{
                     if(asset.optString("name")==name && url==expectedApk)hasApk=true
                     if(asset.optString("name")=="SHA256SUMS.txt" && url==expectedHash)hasHash=true
                 }
-                if(!hasApk || !hasHash)continue
+                if(!hasApk || !hasHash){
+                    if(MobileUpdatePolicy.newer(candidate,newestIncomplete ?: current))newestIncomplete=candidate
+                    continue
+                }
                 foundMobile=true
                 if(MobileUpdatePolicy.newer(candidate,bestVersion)){
                     bestVersion=candidate;apkName=name;apkUrl=expectedApk;checksumUrl=expectedHash
                 }
             }
-            if(releases.length()<100)break
+            if(releases.length()<100){completeIndex=true;break}
         }
+        require(completeIndex){"Chưa kiểm tra hết danh sách bản cập nhật. Thử lại sau."}
+        require(!MobileUpdatePolicy.hasNewerIncomplete(newestIncomplete,bestVersion)){"Có phiên bản mới nhưng chưa phát hành đủ APK. Thử lại sau."}
         val url=apkUrl ?: run{
             if(!foundMobile)error("Chưa có bản cập nhật Mobile công khai.")
+            require(bestVersion==current){"Chưa xác nhận được phiên bản mới nhất."}
             return null
         }
         val hashText=text(checksumUrl!!,65536,cancellation)
