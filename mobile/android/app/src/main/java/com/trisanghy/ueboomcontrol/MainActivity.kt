@@ -2824,7 +2824,17 @@ class MainActivity : Activity() {
         var alive=true
         val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(18))}
         val header=label("",20f,Color.WHITE,true).apply{gravity=Gravity.CENTER}
-        box.addBlock(header,4)
+        val confirmed=label("✓",20f,accent,true).apply{
+            gravity=Gravity.CENTER;visibility=View.INVISIBLE
+            contentDescription="Loa đã xác nhận EQ"
+        }
+        val headerRow=LinearLayout(this).apply{
+            orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER
+            addView(View(this@MainActivity),LinearLayout.LayoutParams(dp(32),dp(32)))
+            addView(header,LinearLayout.LayoutParams(-2,-2))
+            addView(confirmed,LinearLayout.LayoutParams(dp(32),dp(32)))
+        }
+        box.addBlock(headerRow,4)
         val dots=label("",13f,Color.WHITE).apply{gravity=Gravity.CENTER}
         val status=label("Đang đọc EQ…",12f,0xffb6c7ca.toInt()).apply{gravity=Gravity.CENTER}
         fun bandsFor(target:Int,fallback:List<Int>):List<Int> =
@@ -2834,11 +2844,31 @@ class MainActivity : Activity() {
         val dialog=AlertDialog.Builder(this).setTitle("EQ của loa").setView(box).create()
         dialog.setCanceledOnTouchOutside(true)
         lateinit var graph:LabEqGraph
-        fun renderPage(){
-            header.text=(if(page<4)LabEqScale.labels[LabEqScale.pagePresets[page]] else "CUSTOM "+(page-3))+
-                (if(confirmedRevision==revision)"  ✓" else "")
+        fun renderPage(animateCurve:Boolean=false,animateConfirmed:Boolean=false){
+            val name=if(page<4)LabEqScale.labels[LabEqScale.pagePresets[page]] else "CUSTOM "+(page-3)
+            val changedTitle=header.text.toString()!=name
+            header.text=name
             dots.text=(0..7).joinToString("  "){if(it==page)"●" else "○"}
-            graph.setBands(shown)
+            val motion=android.animation.ValueAnimator.areAnimatorsEnabled()
+            if(animateCurve && changedTitle && motion){
+                header.animate().cancel();header.alpha=0.55f
+                header.animate().alpha(1f).setDuration(200L).start()
+            }
+            val verified=confirmedRevision==revision
+            if(!verified){
+                confirmed.animate().cancel()
+                confirmed.visibility=View.INVISIBLE
+                confirmed.alpha=1f;confirmed.scaleX=1f;confirmed.scaleY=1f
+            }else if(confirmed.visibility!=View.VISIBLE){
+                confirmed.visibility=View.VISIBLE
+                if(animateConfirmed && motion){
+                    confirmed.alpha=0f;confirmed.scaleX=0.45f;confirmed.scaleY=0.45f
+                    confirmed.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(1.5f))
+                        .setDuration(300L).start()
+                }
+            }
+            graph.setBands(shown,animateCurve)
         }
         fun saveSlot(){
             if(page<4)return
@@ -2848,12 +2878,12 @@ class MainActivity : Activity() {
         fun valid()=alive && !destroyed && foreground && classic==device
         lateinit var pump:Runnable
         fun schedule(){main.removeCallbacks(pump);main.post(pump)}
-        fun submit(){
+        fun submit(animateCurve:Boolean=false){
             revision++;confirmedRevision=-1
             pending=page to shown.toList()
             deadline=SystemClock.elapsedRealtime()+20000L
             status.text="Đang áp dụng…"
-            renderPage();schedule()
+            renderPage(animateCurve=animateCurve);schedule()
         }
         graph=LabEqGraph(this,shown,accent,true,changed={values->
             page=LabEqScale.customPage(page,lastSlot)
@@ -2862,7 +2892,7 @@ class MainActivity : Activity() {
             page=LabEqScale.nextPage(page,direction)
             shown=bandsFor(page,shown)
             if(page>=4)saveSlot()
-            submit()
+            submit(animateCurve=true)
         })
         box.addView(graph,LinearLayout.LayoutParams(-1,dp(290)))
         box.addBlock(dots,4)
@@ -2889,7 +2919,7 @@ class MainActivity : Activity() {
                     if(rev==revision){
                         if(error!=null){confirmedRevision=-1;status.text=error}
                         else{confirmedRevision=revision;status.text="Loa đã xác nhận"}
-                        renderPage()
+                        renderPage(animateConfirmed=error==null && request!=null)
                     }
                     if(pending!=null)schedule()
                 }
@@ -2909,47 +2939,19 @@ class MainActivity : Activity() {
                 }else{
                     val targetPage=request.first
                     val target=request.second
-                    var enteredCapturedWrite=false
-                    var rejected=false
-                    fun accept(actual:List<Int>){
+                    labUniversalRun(device,{s,fresh->
+                        require(fresh.eqWrite){"Firmware chưa hỗ trợ ghi EQ"}
+                        if(targetPage<4){
+                            s.setPreset(fresh,LabEqScale.pagePresets[targetPage])
+                            target
+                        }else s.applyCustom(fresh,target)
+                    },onFailure={reason->finish(reason)}){actual->
                         if(valid() && rev==revision){
                             shown=actual
                             prefs.edit().putInt(pageKey,targetPage).apply()
                         }
                         finish(null)
                     }
-                    labUniversalRun(device,{s,fresh->
-                        require(fresh.eqWrite){"Firmware chưa hỗ trợ ghi EQ"}
-                        enteredCapturedWrite=fresh.capturedBoom3
-                        try{
-                            if(targetPage<4){
-                                val preset=LabEqScale.pagePresets[targetPage]
-                                if(fresh.capturedBoom3)s.applyCapturedPreset(fresh,preset) else s.setPreset(fresh,preset)
-                                target
-                            }else if(fresh.capturedBoom3)s.applyCapturedCustom(fresh,target) else s.applyCustom(fresh,target)
-                        }catch(e:LabUniversalProtocol.Rejected){rejected=true;throw e}
-                    },onFailure={reason->
-                        // A disconnect may lose ACK after a successful write.
-                        // Reconnect only to read back; never replay 0179/018A.
-                        if(!enteredCapturedWrite || rejected || !valid() || rev!=revision){
-                            finish(reason)
-                        }else{
-                            status.text="Mất phản hồi ghi · đang đọc lại từ loa, không gửi lại lệnh…"
-                            main.postDelayed({
-                                if(!valid() || rev!=revision){finish(reason)}
-                                else labUniversalRun(device,{s,fresh->
-                                    require(fresh.capturedBoom3){"Model hoặc firmware đã thay đổi"}
-                                    val actual=s.preset(fresh)
-                                    actual to if(actual==4)s.bands(fresh) else emptyList<Int>()
-                                },onFailure={verifyError->finish(reason+" · Đọc lại: "+verifyError)}){actual->
-                                    val matches=if(targetPage<4)actual.first==LabEqScale.pagePresets[targetPage]
-                                        else actual.first==4 && actual.second==target
-                                    if(matches)accept(if(targetPage<4)target else actual.second)
-                                    else finish("Loa chưa lưu EQ yêu cầu · không tự ghi lại")
-                                }
-                            },350L)
-                        }
-                    }){actual->accept(actual)}
                 }
             }
         }
@@ -2957,6 +2959,7 @@ class MainActivity : Activity() {
         renderPage()
         showThemedDialog(dialog){
             alive=false;main.removeCallbacks(pump)
+            header.animate().cancel();confirmed.animate().cancel()
             if(labEqDialog===dialog)labEqDialog=null
         }
         schedule()

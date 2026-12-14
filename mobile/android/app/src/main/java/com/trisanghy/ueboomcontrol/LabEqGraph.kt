@@ -1,6 +1,8 @@
 package com.trisanghy.ueboomcontrol
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.view.animation.DecelerateInterpolator
 import android.graphics.*
 import android.view.MotionEvent
 import android.view.View
@@ -9,7 +11,11 @@ import kotlin.math.abs
 internal class LabEqGraph(context:Context,initial:List<Int>,private val tint:Int,
     private val editable:Boolean,private val changed:(List<Int>)->Unit={},
     private val swiped:(Int)->Unit={}):View(context){
+    // Integer raw values remain the source of truth for gestures and writes.
+    // Only the drawing coordinates interpolate; no animation callback sends commands.
     private val values=initial.toMutableList()
+    private val displayDb=FloatArray(5){LabEqScale.db(initial[it])}
+    private var curveAnimator:ValueAnimator?=null
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     private val path=Path()
     private var active=-1
@@ -20,10 +26,43 @@ internal class LabEqGraph(context:Context,initial:List<Int>,private val tint:Int
     private val slop=android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val density=resources.displayMetrics.density
     fun bands()=values.toList()
-    fun setBands(bands:List<Int>){
+    fun setBands(bands:List<Int>,animate:Boolean=false){
         require(bands.size==5 && bands.all{it in -128..127})
+        if(values==bands)return
+        val from=displayDb.copyOf()
+        cancelCurve()
         for(i in 0..4)values[i]=bands[i]
-        updateDescription();invalidate()
+        val to=FloatArray(5){LabEqScale.db(bands[it])}
+        updateDescription()
+        if(animate && active<0 && isAttachedToWindow && ValueAnimator.areAnimatorsEnabled()){
+            curveAnimator=ValueAnimator.ofFloat(0f,1f).apply{
+                duration=240L
+                interpolator=DecelerateInterpolator()
+                addUpdateListener{animation->
+                    val f=animation.animatedValue as Float
+                    for(i in 0..4)displayDb[i]=from[i]+(to[i]-from[i])*f
+                    invalidate()
+                }
+                start()
+            }
+        }else{
+            for(i in 0..4)displayDb[i]=to[i]
+            invalidate()
+        }
+    }
+    private fun cancelCurve(){
+        curveAnimator?.removeAllUpdateListeners()
+        curveAnimator?.cancel()
+        curveAnimator=null
+    }
+    private fun snapCurve(){
+        cancelCurve()
+        for(i in 0..4)displayDb[i]=LabEqScale.db(values[i])
+        invalidate()
+    }
+    override fun onDetachedFromWindow(){
+        snapCurve()
+        super.onDetachedFromWindow()
     }
     private fun updateDescription(){contentDescription="EQ 5 dải: "+values.joinToString { LabEqScale.format(it) }}
     init{require(values.size==5 && values.all{it in -128..127});isFocusable=editable
@@ -32,7 +71,7 @@ internal class LabEqGraph(context:Context,initial:List<Int>,private val tint:Int
     private fun top()=40*density
     private fun bottom()=(height-36*density).coerceAtLeast(top()+1)
     private fun x(i:Int)=left()+(width-2*left()).coerceAtLeast(1f)*i/4f
-    private fun y(i:Int)=top()+(15f-LabEqScale.db(values[i]))/30f*(bottom()-top())
+    private fun y(i:Int)=top()+(15f-displayDb[i])/30f*(bottom()-top())
     override fun onDraw(c:Canvas){
         super.onDraw(c)
         paint.style=Paint.Style.FILL;paint.textAlign=Paint.Align.CENTER;paint.textSize=11*density
@@ -58,6 +97,7 @@ internal class LabEqGraph(context:Context,initial:List<Int>,private val tint:Int
         if(!editable)return false
         when(event.actionMasked){
             MotionEvent.ACTION_DOWN->{
+                snapCurve()
                 startX=event.x;startY=event.y;original=values.toList()
                 gesture=LabEqScale.Gesture.WAIT
                 active=(0..4).minByOrNull{abs(x(it)-event.x)} ?: 0
@@ -94,6 +134,7 @@ internal class LabEqGraph(context:Context,initial:List<Int>,private val tint:Int
     private fun update(y:Float){
         if(active<0)return
         values[active]=LabEqScale.raw(15f-30f*((y-top())/(bottom()-top())).coerceIn(0f,1f))
+        displayDb[active]=LabEqScale.db(values[active])
         updateDescription();invalidate()
     }
     override fun performClick():Boolean{super.performClick();return true}
