@@ -1062,7 +1062,7 @@ class MainActivity : Activity() {
                 val value=address?.let{labCachedInfo(it,key)}
                 if(value!=null && value.isNotBlank())append("\n"+label+": "+value)
                 else if(key in listOf("serial","firmware"))append("\n"+label+": Chưa đọc")
-                if(key=="serial")SpeakerProductionDate.monthYear(value,model)?.let{append("\nSản xuất: "+it)}
+                if(key=="serial")SpeakerProductionDate.monthYear(value)?.let{append("\nSản xuất: "+it)}
             }
             append("\nBluetooth: "+(address ?: "Chưa chọn"))
         }
