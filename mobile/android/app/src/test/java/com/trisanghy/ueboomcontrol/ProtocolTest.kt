@@ -36,6 +36,20 @@ class ProtocolTest {
         org.junit.Assert.assertArrayEquals(byteArrayOf(0,0,0,0,0,0,1),Protocol.automaticPower(true))
         org.junit.Assert.assertArrayEquals(byteArrayOf(0,0,0,0,0,0,2),Protocol.automaticPower(false))
     }
+    @Test fun learnedWakeHostIsExplicitAndInvalidHostFallsBack(){
+        val raw=byteArrayOf(0x28,0x9d.toByte(),0x12,0x34,0x56,0x78)
+        val host=Protocol.sourceHost(raw)
+        assertEquals("28:9D:12:34:56:78",host)
+        assertArrayEquals(raw+byteArrayOf(1),Protocol.wakePayload(host))
+        assertNull(Protocol.sourceHost(ByteArray(6)))
+        assertNull(Protocol.sourceHost(byteArrayOf(2,0,0,0,0,0)))
+        assertNull(Protocol.sourceHost(ByteArray(5)))
+        assertArrayEquals(Protocol.automaticPower(true),Protocol.wakePayload(null))
+        assertArrayEquals(Protocol.automaticPower(true),Protocol.wakePayload("02:00:00:00:00:00"))
+        val tx=ByteArrayOutputStream()
+        assertEquals(host,Protocol.readSourceHost(ByteArrayInputStream(byteArrayOf(8,1,0xad.toByte())+raw),tx))
+        assertArrayEquals(byteArrayOf(2,1,0xac.toByte()),tx.toByteArray())
+    }
     @Test fun readsVolumeWithUnrelatedFrame() {
         val rx=ByteArrayInputStream(byteArrayOf(2,1,0x75,3,1,0x8f.toByte(),17))
         val tx=ByteArrayOutputStream()
