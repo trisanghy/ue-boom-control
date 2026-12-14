@@ -818,6 +818,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if captureMode {
             let sample = ClassicSpeaker(id: "02-00-00-00-00-01", name: "UE BOOM 3", connected: !captureDisconnected)
             classic = [sample]; classicSelected = sample.id; ready = true; battery = captureDisconnected ? nil : 78
+            if !captureDisconnected && captureArg("--page") != "speaker-language-unknown" {
+                mobileInfo = ["Name":"UE BOOM 3","Model":"BOOM 3","Color":"0x0113","Firmware":"1.4.38","VoiceLanguage":"0","VoiceMask":"15","EQ":"Custom","Bands":"42 · 20 · 0 · -12 · 26"]
+            }
             status = L("Dữ liệu minh họa CI · không kết nối Bluetooth", "CI sample data · no Bluetooth connection")
             schedules = [ScheduledJob(id: UUID(), action: .volumeSet, due: Date().addingTimeInterval(3600), target: sample.id, targetName: sample.name, days: [2,3,4,5,6], hour: 20, minute: 0, amount: 40, enabled: true)]
             return
@@ -3849,7 +3852,7 @@ struct ContentView: View {
                     advancedSettings
                     aboutSettings
                 }.padding(2)
-            }.frame(height: 480)
+            }.frame(height: captureMode && captureArg("--page") == "settings-full" ? 1000 : 480)
         }.padding(16).frame(width: 460)
             .background {
                 // A lightweight fixed gradient avoids recompositing a large
@@ -4093,26 +4096,7 @@ struct ContentView: View {
             }.buttonStyle(PressFeedback())
                 .disabled(!model.mobileVoiceWritable || model.working || !model.confirmedConnected)
                 .popover(isPresented: $model.mobileVoicePickerOpen) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(L("Ngôn ngữ loa","Speaker language")).font(.headline)
-                        if model.working { ProgressView().controlSize(.small) }
-                        else if model.mobileVoiceChoices.isEmpty {
-                            Text(L("Chưa đọc được ngôn ngữ loa","Speaker language unavailable")).font(.caption)
-                            Button(L("Đọc lại","Retry")) { model.readMobileVoice() }
-                        } else {
-                            ForEach(model.mobileVoiceChoices, id: \.self) { index in
-                                Button {
-                                    model.mobileVoicePickerOpen = false
-                                    model.setMobileVoice(index)
-                                } label: {
-                                    HStack {
-                                        Text(MobileLegacyPlan.languages[index]); Spacer()
-                                        if model.mobileInfo["VoiceLanguage"] == String(index) { Image(systemName: "checkmark") }
-                                    }
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }.padding(14).frame(width: 220)
+                    speakerVoicePickerContent
                 }
         }.font(.system(size: 12)).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
         .task(id: model.classicSelected) {
@@ -4126,6 +4110,28 @@ struct ContentView: View {
                 try? await Task.sleep(nanoseconds: 500_000_000)
             }
         }
+    }
+    private var speakerVoicePickerContent: some View {
+    VStack(alignment: .leading, spacing: 10) {
+        Text(L("Ngôn ngữ loa","Speaker language")).font(.headline)
+        if model.working { ProgressView().controlSize(.small) }
+        else if model.mobileVoiceChoices.isEmpty {
+            Text(L("Chưa đọc được ngôn ngữ loa","Speaker language unavailable")).font(.caption)
+            Button(L("Đọc lại","Retry")) { model.readMobileVoice() }
+        } else {
+            ForEach(model.mobileVoiceChoices, id: \.self) { index in
+                Button {
+                    model.mobileVoicePickerOpen = false
+                    model.setMobileVoice(index)
+                } label: {
+                    HStack {
+                        Text(MobileLegacyPlan.languages[index]); Spacer()
+                        if model.mobileInfo["VoiceLanguage"] == String(index) { Image(systemName: "checkmark") }
+                    }
+                }.buttonStyle(.plain)
+            }
+        }
+    }.padding(14).frame(width: 220)
     }
     private var diagnosticsSettings: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -4261,7 +4267,12 @@ struct ContentView: View {
     }
     @ViewBuilder private var captureContent: some View {
         switch captureArg("--page") ?? "main" {
-        case "settings", "settings-advanced": settingsPanel
+        case "settings", "settings-advanced", "settings-full": settingsPanel
+        case "speaker-eq": speakerEQSettings.frame(width: 460).padding(16)
+        case "eq-custom-name": MacCustomEQPanel(model: model).frame(width: 420).padding(20)
+        case "speaker-language", "speaker-language-unknown": speakerVoiceSettings.frame(width: 460).padding(16)
+        case "speaker-language-picker": speakerVoicePickerContent
+        case "speaker-info": speakerInformationSettings.frame(width: 460).padding(16)
         case "appearance": appearanceSettings.frame(width: 460)
         case "schedule": schedulePanel
         case "speaker": speakerPanel.frame(width: 347, height: speakerPanelHeight)
@@ -4435,14 +4446,15 @@ struct UEBoomControlApp: App {
 
 private final class MacCustomEQDraft: ObservableObject {
     @Published var slot = 1
-    @Published var name = "CUSTOM 1"
-    @Published var bands = [0,0,0,0,0]
+    @Published var name = captureMode ? L("Bass buổi tối", "Evening bass") : "CUSTOM 1"
+    @Published var bands = captureMode ? [42,20,0,-12,26] : [0,0,0,0,0]
 }
 private struct MacCustomEQPanel: View {
     @ObservedObject var model: Controller
     @StateObject private var draft = MacCustomEQDraft()
     private func key(_ kind: String) -> String { "mobile.eq." + model.classicSelected + "." + String(draft.slot) + "." + kind }
     private func load() {
+        guard !captureMode else { return }
         draft.name = UserDefaults.standard.string(forKey:key("name")) ?? "CUSTOM " + String(draft.slot)
         let values = UserDefaults.standard.array(forKey:key("bands")) as? [Int] ?? []
         draft.bands = values.count == 5 && values.allSatisfy { (-128...127).contains($0) } ? values : [0,0,0,0,0]
