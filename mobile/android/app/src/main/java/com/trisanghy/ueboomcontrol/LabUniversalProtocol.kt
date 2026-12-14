@@ -76,8 +76,8 @@ internal object LabUniversalProtocol {
         fun preset(p:Profile):Int {require(p.eqRead);return one(0x0177,0x0178,0..4)}
         fun bands(p:Profile):List<Int> {
             require(p.eqRead);val b=query(0x0188,0x0189)
-            if(b.size!=5)throw IOException("Chưa xác minh định dạng EQ 5 dải")
-            return b.map{it.toInt()}
+            if(b.size<5)throw IOException("EQ 5 dải trả về "+b.size+" byte, cần ít nhất 5")
+            return b.take(5).map{it.toInt()}
         }
         fun eq(p:Profile)=Eq(preset(p),bands(p))
         fun setPreset(p:Profile,target:Int):Int {
@@ -87,12 +87,12 @@ internal object LabUniversalProtocol {
             val actual=preset(p);if(actual!=target)throw IOException("EQ đọc lại không khớp; không gửi lại")
             return actual
         }
-        fun setBands(p:Profile,target:List<Int>):Eq {
+        fun setBands(p:Profile,target:List<Int>):List<Int> {
             require(p.eqWrite && target.size==5 && target.all{it in -128..127})
-            val current=eq(p)
-            if(current.bands==target)return current
+            val current=bands(p)
+            if(current==target)return current
             write(0x018a,target.map{it.toByte()}.toByteArray())
-            val actual=eq(p);if(actual.bands!=target)throw IOException("Dải EQ đọc lại không khớp; không gửi lại")
+            val actual=bands(p);if(actual!=target)throw IOException("Dải EQ đọc lại không khớp; không gửi lại")
             return actual
         }
         fun standby(p:Profile):Boolean {require(p.standbyWrite);return one(0x01b7,0x01b8,0..1)==1}
