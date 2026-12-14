@@ -12,9 +12,13 @@ internal object PowerPolicy {
     fun confirmedConnected(offRequested:Boolean,connected:Boolean)=!offRequested && connected
     fun reconnectedAfterOff(offRequested:Boolean,settled:Boolean,routeSeen:Boolean,disconnectedAt:Long,connected:Boolean)=
         offRequested && settled && routeSeen && disconnectedAt>0 && connected
+    const val WAKE_READ_LIMIT=5
+    fun wakeRetryDelay(attempts:Int)=when(attempts){0->1200L;1->1800L;2->2500L;3->3500L;else->4500L}
+    // Audio routing is evidence of power, not of the control channel.
+    fun wakeControlConfirmed(volumeRead:Boolean)=volumeRead
     enum class WakeProbe { STOP, WAIT, READ }
     fun wakeProbe(at:Long,now:Long,confirmed:Boolean,foreground:Boolean,attempts:Int,blocked:Boolean):WakeProbe=when{
-        !foreground || confirmed || !fresh(at,now) || attempts !in 0..2 -> WakeProbe.STOP
+        !foreground || confirmed || !fresh(at,now) || attempts !in 0 until WAKE_READ_LIMIT -> WakeProbe.STOP
         blocked -> WakeProbe.WAIT
         else -> WakeProbe.READ
     }

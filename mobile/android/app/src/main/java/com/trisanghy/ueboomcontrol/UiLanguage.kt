@@ -8,6 +8,14 @@ internal object UiLanguage {
     val choices=ExtraUiLanguage.choices
     fun normalize(code:String?)=choices.firstOrNull{it.first==code}?.first ?: "en"
     private val exact=mapOf(
+        "Kết nối lại loa" to "Reconnect speaker",
+        "Sau khi chuyển loa sang máy khác" to "After switching to another device",
+        "Thử lại điều khiển" to "Retry control connection",
+        "Kết nối âm thanh Bluetooth" to "Connect Bluetooth audio",
+        "● Đã nối âm thanh · đang nối điều khiển" to "● Audio connected · restoring control",
+        "● Đã nối âm thanh · chạm để nối điều khiển" to "● Audio connected · tap to restore control",
+        "○ Chạm để kết nối lại loa" to "○ Tap to reconnect speaker",
+        "● Đã nối âm thanh" to "● Audio connected",
         "Tắt đèn" to "Off",
         "Sáng liên tục" to "Solid",
         "Nháy chậm" to "Slow blink",
