@@ -89,7 +89,7 @@ final class BoomVoicePack: NSObject, AVAudioPlayerDelegate {
     }
     // Python zipfile emits local headers with explicit lengths. Reject descriptors,
     // unexpected names, oversize entries and any incomplete or duplicate set.
-    private static func unpack(_ data: Data, to directory: URL) throws {
+    static func unpack(_ data: Data, to directory: URL) throws {
         let b = [UInt8](data)
         func u16(_ i: Int) -> Int { Int(b[i]) | Int(b[i+1]) << 8 }
         func u32(_ i: Int) -> Int { u16(i) | u16(i+2) << 16 }

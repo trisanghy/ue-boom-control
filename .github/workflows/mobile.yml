@@ -225,6 +225,14 @@ jobs:
           git -C "$root" show FETCH_HEAD:ue-boom-control/assets/approved/v1/full/tropical.png > "$RUNNER_TEMP/boom-original.png"
           swiftc Sources/ArtworkVerification.swift Sources/OriginalArtworkCatalog.swift Sources/DashboardMetrics.swift Sources/BatteryPollPolicy.swift Sources/PowerIntent.swift Sources/IPAUpdatePolicy.swift Sources/LabBLEIdentity.swift Sources/MobileLabProtocol.swift Tests/main.swift -o "$RUNNER_TEMP/boom-artwork-test"
           "$RUNNER_TEMP/boom-artwork-test" tropical "$RUNNER_TEMP/boom-original.png"
+      - name: Verify actual V3 battery voice archive on Apple SDK
+        run: |
+          set -euo pipefail
+          base=https://github.com/trisanghy/ue-boom-control/releases/download/voice-vi-female-v3
+          curl -fsSL --retry 3 "$base/boom-voice-vi-female-v3.zip" -o "$RUNNER_TEMP/boom-voice-v3.zip"
+          curl -fsSL --retry 3 "$base/boom-voice-vi-female-v3.zip.sha256" -o "$RUNNER_TEMP/boom-voice-v3.sha256"
+          xcrun --sdk macosx swiftc -swift-version 5 Sources/BoomVoicePack.swift Tests/voice-pack/main.swift -o "$RUNNER_TEMP/boom-voice-test"
+          "$RUNNER_TEMP/boom-voice-test" "$RUNNER_TEMP/boom-voice-v3.zip" "$RUNNER_TEMP/boom-voice-v3.sha256"
       - name: Generate app project and icon
         run: |
           set -eu
