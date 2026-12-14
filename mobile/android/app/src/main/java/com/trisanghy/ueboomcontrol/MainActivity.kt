@@ -5740,12 +5740,16 @@ class MainActivity : Activity() {
             if(verified!=null){
                 connectBle(verified,BleTask.OFF)
             }else if(routedToSpeaker() || freshVolumeEvidence()){
-                activePower=false;sync()
-                direct("Tắt nguồn",completion={activePower=null;sync()}){s->
-                    Protocol.ack(s.inputStream,s.outputStream,byteArrayOf(2,1,0xb6.toByte()))
-                    main.post{if(!destroyed)recordPowerSent(false)};null
-                }
+                sendClassicOff()
             }else {note("Chưa có BLE đã xác minh hoặc Classic đang kết nối để tắt loa.");sync()}
+        }
+    }
+    private fun sendClassicOff(){
+        val target=classic ?: return
+        activePower=false;sync()
+        direct("Tắt nguồn",recoverConnect=true,onTransportFailure={reason->bleTrace("Classic OFF: "+reason)},completion={activePower=null;sync()} ){s->
+            Protocol.ack(s.inputStream,s.outputStream,byteArrayOf(2,1,0xb6.toByte()))
+            main.post{if(!destroyed && classic==target)recordPowerSent(false)};null
         }
     }
     private enum class BleTask { VERIFY, BATTERY, WAKE, OFF, IDENTITY }
@@ -5833,13 +5837,18 @@ class MainActivity : Activity() {
     }
     private fun finishBle(message:String) {
         val wasBattery=bleTask==BleTask.BATTERY
+        val fallbackOff=PowerPolicy.classicOffFallback(bleTask==BleTask.OFF,bleSubmitted,
+            LabAutoSelection.same(bleOwner,classic?.address),routedToSpeaker() || freshVolumeEvidence(),
+            foreground && !destroyed && queuedPower==null && !busy && !ScheduleService.running && !LabLedService.inFlight)
         val identityDevice=classic?.takeIf{bleTask==BleTask.IDENTITY && it.address==labIdentityTarget}
         val identityCode=labBleCode;val identityName=labBleName
         val extrasOnly=labExtrasOnly;val manualExtras=labManualExtras;val batteryProbe=labBatteryProbe && identityDevice!=null;val identityInfo=labBleInfo.toMap()
         labBatteryProbe=false
         if(identityDevice!=null)labIdentityTarget=null
         if(wasBattery && !message.startsWith("Pin loa:"))batteryRetryAfter=SystemClock.elapsedRealtime()+15000L
-        bleTrace(message);closeGatt();activePower=null;pendingWake=false;pendingBattery=false;bleSubmitted=false;sync();note(message);drainActions()
+        bleTrace(message);closeGatt();activePower=null;pendingWake=false;pendingBattery=false;bleSubmitted=false
+        if(fallbackOff){bleTrace("OFF BLE not submitted; use known Classic 01B6");sendClassicOff();return}
+        sync();note(message);drainActions()
         if(identityDevice!=null && foreground && classic==identityDevice){
             if(identityInfo.isNotEmpty()){
                 val edit=prefs.edit()
@@ -6038,9 +6047,9 @@ class MainActivity : Activity() {
         val g=gatt ?: return; val c=power ?: return
         if(!batteryIdentityConfirmed || !LabAutoSelection.same(bleOwner,classic?.address)){finishBle("Loa chưa được xác minh.");return}
         if(gattBusy || busy)return
-        val host=if(on)classic?.address?.takeIf{preferDirectVolume(it)}?.let{prefs.getString("lab.wakeHost."+it,null)} else null
-        val payload=if(on)Protocol.wakePayload(host) else Protocol.automaticPower(false)
-        if(on)bleTrace(if(host!=null && payload.take(6).any{it!=0.toByte()})"WAKE: learned local host" else "WAKE: automatic host (not learned yet)")
+        val host=classic?.address?.takeIf{preferDirectVolume(it)}?.let{prefs.getString("lab.wakeHost."+it,null)}
+        val payload=if(on)Protocol.wakePayload(host) else Protocol.offPayload(host)
+        bleTrace((if(on)"WAKE" else "OFF")+if(payload.take(6).any{it!=0.toByte()})": learned local host" else ": automatic host (not learned yet)")
         try {
             c.writeType=if(c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE!=0) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             bleTrace("GATT power write: "+(if(on)"WAKE" else "OFF")+" / 7 bytes / type="+c.writeType)
