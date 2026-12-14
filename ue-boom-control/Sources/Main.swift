@@ -667,6 +667,33 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     var pairedForVolume: [ClassicSpeaker] { pairedSnapshot }
     private var submittedPower = false
     private var wakeGeneration = UUID()
+    private var manualConnectionGeneration = UUID()
+    func openBluetoothSettings() {
+        manualConnectionGeneration = UUID()
+        guard !captureMode else { return }
+        if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+    func firstBluetoothSetup() {
+        guard !captureMode, !UserDefaults.standard.bool(forKey: "systemBluetoothSetupShown") else { return }
+        UserDefaults.standard.set(true, forKey: "systemBluetoothSetupShown")
+        guard classicSelected.isEmpty else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self = self, !self.audioConnected, NSApp.isActive else { return }
+            self.openBluetoothSettings()
+        }
+    }
+    private func armManualConnectionFallback() {
+        let token = UUID(), target = classicSelected
+        manualConnectionGeneration = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self = self, self.manualConnectionGeneration == token,
+                  self.classicSelected == target, !self.audioConnected, NSApp.isActive else { return }
+            self.say(L("Chưa kết nối âm thanh. Chọn loa trong Bluetooth.", "Audio not connected. Select your speaker in Bluetooth settings."))
+            self.openBluetoothSettings()
+        }
+    }
     @Published var autoConnect = UserDefaults.standard.object(forKey: "autoConnect") as? Bool ?? true { didSet { UserDefaults.standard.set(autoConnect, forKey: "autoConnect") } }
     @Published var schedules: [ScheduledJob] = captureMode ? [] : SchedulePolicy.load() {
         didSet { if !captureMode { SchedulePolicy.save(schedules) } }
@@ -679,7 +706,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var wakeMatches = Set<UUID>()
     @Published var classic: [ClassicSpeaker] = []
     @Published var otherAudio: [ClassicSpeaker] = []
-    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); soundRequest = nil; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
+    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { manualConnectionGeneration = UUID(); battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); soundRequest = nil; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
     @Published var classicBusy = false
     private var classicSession: ClassicCommandSession?
     private var volumeSession: DirectVolumeSession?
@@ -962,6 +989,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func togglePower() { forcePower(!wantsOff) }
     func forcePower(_ on: Bool) {
+        if on && activeClassic == nil { openBluetoothSettings(); return }
         guard powerActionReady else { return }
         if let session = volumeSession {
             queuedPower = on
@@ -974,7 +1002,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard ready, !working, !scanning, activeClassic != nil,
               beginUserAction(on ? L("Bật loa", "Power on") : L("Tắt loa", "Power off")) else { return }
         wakeSent = false; wakeGeneration = UUID(); followup?.cancel()
-        if on { wake() } else { requestOff() }
+        if on { armManualConnectionFallback(); wake() } else { manualConnectionGeneration = UUID(); requestOff() }
     }
     func requestOff() {
         guard ready, !working, activeClassic != nil else { return }
@@ -3410,7 +3438,16 @@ struct ContentView: View {
                 .font(.system(size: 20, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
             Spacer(minLength: 2)
-            powerButton
+            HStack(spacing: 6) {
+                Button { model.openBluetoothSettings() } label: {
+                    Image(systemName: "link").font(.system(size: 16, weight: .medium))
+                        .frame(width: 36, height: 35)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: chromeColor)))
+                }.buttonStyle(PressFeedback())
+                    .help(L("Kết nối loa trong Bluetooth", "Connect speaker in Bluetooth settings"))
+                    .accessibilityLabel(L("Kết nối Bluetooth", "Bluetooth connection"))
+                powerButton
+            }
         }.padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
@@ -3903,7 +3940,7 @@ struct ContentView: View {
                 Button { model.verifyLink() } label: { Text(L("Xác minh BLE", "Verify BLE")).frame(maxWidth: .infinity) }.disabled(model.working || model.selected == nil || model.activeClassic == nil || !model.ready)
                 Button { UserDefaults.standard.removeObject(forKey: "verifiedBLE." + model.classicSelected); model.selected = nil; model.battery = nil; model.say(L("Đã bỏ liên kết BLE.", "BLE link removed.")) } label: { Text(L("Bỏ liên kết", "Unlink")).frame(maxWidth: .infinity) }.disabled(model.working || model.activeClassic == nil)
             }
-            HStack { Text(L("Cài đặt hệ thống", "System Settings")); Spacer(); Button("Bluetooth macOS") { if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") { NSWorkspace.shared.open(url) } } }
+            HStack { Text(L("Cài đặt hệ thống", "System Settings")); Spacer(); Button("Bluetooth macOS") { model.openBluetoothSettings() } }
         }.buttonStyle(.bordered)
     }
 
@@ -4110,7 +4147,7 @@ struct ContentView: View {
         .onChange(of: grayscaleAppearance) { _ in refreshDockIcon() }
         .onAppear {
             guard !captureMode else { return }
-            DispatchQueue.main.async { StartupWindowPolicy.shared.apply() }
+            DispatchQueue.main.async { StartupWindowPolicy.shared.apply(); model.firstBluetoothSetup() }
             startupPreferences.refresh()
             model.pauseMediaBeforePowerOff = { [weak media = media] completion in
                 media?.pauseForSpeakerPowerOff(completion: completion) ?? false
