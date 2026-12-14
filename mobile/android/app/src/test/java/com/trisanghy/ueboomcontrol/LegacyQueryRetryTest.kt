@@ -12,6 +12,15 @@ class LegacyQueryRetryTest {
         override fun read()=if(queue.isEmpty())-1 else queue.removeFirst()
         fun add(vararg b:Int){b.forEach{queue.add(it)}}
     }
+    @Test fun ackGuardSeparatesNextCommand(){
+        val out=java.io.ByteArrayOutputStream()
+        val c=Clock()
+        LegacyQueryRetry.acknowledge(out,0x0189,c::pause)
+        check(out.toByteArray().contentEquals(byteArrayOf(5,0,0,1,0x89.toByte(),0)))
+        check(c.now()==30_000_000L)
+        out.write(byteArrayOf(2,1,0x77))
+        check(out.size()==9)
+    }
     @Test fun capturedSecondQueryReply(){
         for((command,response) in listOf(0x0003 to 0x0004,0x0163 to 0x0164,0x0188 to 0x0189,0x0177 to 0x0178,0x01be to 0x01bf)){
             val c=Clock();val input=Bytes();val sent=mutableListOf<Long>()

@@ -56,7 +56,7 @@ internal object LabUniversalProtocol {
                     if(expected==null)return byteArrayOf()
                 }else if(expected!=null && cmd==expected){
                     val payload=f.copyOfRange(2,f.size)
-                    out.write(packet(0,byteArrayOf((cmd ushr 8).toByte(),cmd.toByte(),0)));out.flush()
+                    LegacyQueryRetry.acknowledge(out,cmd)
                     return payload
                 }
                 return null

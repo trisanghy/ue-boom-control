@@ -1,6 +1,7 @@
 package com.trisanghy.ueboomcontrol
 
 import java.io.InputStream
+import java.io.OutputStream
 import java.io.IOException
 import java.net.SocketTimeoutException
 
@@ -8,6 +9,15 @@ import java.net.SocketTimeoutException
  * no matching reply. Never resend a write or a partially received frame.
  * Caller owns the socket and its overall deadline. */
 internal object LegacyQueryRetry {
+    // 11:05 HCI: 26/26 queries sharing one RFCOMM payload with a preceding
+    // response ACK needed retransmission; 38/38 separate queries did not.
+    // flush alone does not guarantee packet separation. Guard is experimental.
+    const val ACK_GUARD_MS=30L
+    fun acknowledge(out:OutputStream,code:Int,pause:(Long)->Unit={Thread.sleep(it)}){
+        out.write(byteArrayOf(5,0,0,(code shr 8).toByte(),code.toByte(),0))
+        out.flush()
+        pause(ACK_GUARD_MS)
+    }
     fun query(input:InputStream,send:()->Unit,accept:(ByteArray)->ByteArray?,
               now:()->Long=System::nanoTime,pause:(Long)->Unit={Thread.sleep(it)}):ByteArray {
         repeat(2){attempt->
