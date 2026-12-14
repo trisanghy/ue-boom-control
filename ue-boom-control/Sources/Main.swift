@@ -3638,6 +3638,66 @@ private struct UEBoomMenu: View {
     }
 }
 
+private final class MacPreviewUpdater: ObservableObject {
+    @Published private(set) var busy = false
+    @Published private(set) var message = ""
+    private var process: Process?
+    private var timer: Timer?
+    private var quitRequested = false
+
+    func start() {
+        guard !busy, !captureMode else { return }
+        guard let helper = Bundle.main.url(forResource: "preview-update", withExtension: "sh"),
+              let installer = Bundle.main.url(forResource: "install", withExtension: "sh") else {
+            message = L("Thiếu bộ cập nhật.", "Updater resources missing."); return
+        }
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent("UEBoomUpdate-" + UUID().uuidString, isDirectory: true)
+        do {
+            try fm.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            let script = work.appendingPathComponent("preview-update.sh")
+            try fm.copyItem(at: helper, to: script)
+            try fm.copyItem(at: installer, to: work.appendingPathComponent("install.sh"))
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/nohup")
+            p.arguments = ["/bin/bash", script.path, Bundle.main.bundleURL.path, work.path, String(ProcessInfo.processInfo.processIdentifier)]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            busy = true; quitRequested = false
+            message = L("Đang kiểm tra bản mới…", "Checking for updates…")
+            p.terminationHandler = { [weak self] child in
+                let code = child.terminationStatus
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    self.timer?.invalidate(); self.timer = nil; self.process = nil; self.busy = false
+                    self.message = code == 10 ? L("Đã là bản mới nhất.", "Already up to date.") :
+                        (code == 0 ? L("Đã cập nhật.", "Updated.") : L("Cập nhật thất bại. Thử lại hoặc kiểm tra quyền thư mục ứng dụng.", "Update failed. Retry or check application-folder permissions."))
+                    try? fm.removeItem(at: work)
+                }
+            }
+            try p.run(); process = p
+            timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                guard let self = self, let phase = try? String(contentsOf: work.appendingPathComponent("status"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+                switch phase {
+                case "download": self.message = L("Đang tải bản mới…", "Downloading update…")
+                case "install": self.message = L("Đang xác minh bộ cài…", "Verifying update…")
+                case "quit":
+                    self.message = L("Đang cài đặt và mở lại…", "Installing and reopening…")
+                    if !self.quitRequested {
+                        self.quitRequested = true
+                        NSApp.terminate(nil)
+                    }
+                default: break
+                }
+            }
+        } catch {
+            busy = false; process = nil; timer?.invalidate(); timer = nil
+            message = L("Không thể khởi động cập nhật.", "Could not start updater.")
+            try? fm.removeItem(at: work)
+        }
+    }
+}
+
 struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
     @AppStorage(startHiddenKey) private var startHidden = false
@@ -3648,6 +3708,7 @@ struct ContentView: View {
     private var speakerCanvas: CGSize { SpeakerImageSizing.canvas(speakerImagePercent) }
     private var speakerPanelHeight: CGFloat { SpeakerImageSizing.panelHeight(speakerImagePercent) }
     private var rightPanelHeight: CGFloat { (speakerPanelHeight - 12) / 2 }
+    @StateObject private var appUpdater = MacPreviewUpdater()
     @StateObject private var startupPreferences = StartupPreferences()
     @StateObject private var appearanceState = SpeakerAppearanceState()
     @StateObject private var model = Controller()
@@ -4119,6 +4180,7 @@ struct ContentView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    appUpdateSettings
                     Button {
                         appearanceState.expanded.toggle()
                         // Opening the picker only displays bundled small thumbnails.
@@ -4144,6 +4206,21 @@ struct ContentView: View {
             .tint(violet).environment(\.speakerAccent, violet)
             .transaction { $0.animation = nil }
             .onDisappear { appearanceState.expanded = false; appearanceState.advancedExpanded = false }
+    }
+    private var appUpdateSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { appUpdater.start() } label: {
+                HStack {
+                    Label(L("Cập nhật ứng dụng", "Update app"), systemImage: "arrow.triangle.2.circlepath")
+                    Spacer()
+                    if appUpdater.busy { ProgressView().controlSize(.small) }
+                    else { Image(systemName: "arrow.down.circle") }
+                }.padding(9)
+            }.buttonStyle(PressFeedback()).disabled(appUpdater.busy || captureMode)
+            if !appUpdater.message.isEmpty {
+                Text(appUpdater.message).font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }.background(RoundedRectangle(cornerRadius: 8).fill(panel))
     }
     private var advancedSettings: some View {
         VStack(alignment: .leading, spacing: 8) {

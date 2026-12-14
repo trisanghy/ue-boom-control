@@ -41,6 +41,9 @@ jobs:
       - name: Build and verify DMG
         run: |
           set -euo pipefail
+          # Unique build for each push and workflow retry, even without a version edit.
+          build=$((1000000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))
+          /usr/libexec/PlistBuddy -c "Set CFBundleVersion $build" Resources/Info.plist
           bash scripts/build.sh
           cd dist
           shasum -a 256 -c SHA256SUMS.txt
@@ -51,13 +54,25 @@ jobs:
           set -euo pipefail
           version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"
           (cd dist; shasum -a 256 -c SHA256SUMS.txt)
-          tag="macos-preview-v$version"
+          build="$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' Resources/Info.plist)"
+          tag="macos-preview-v$version-build$build"
+          # Do not advance the channel from a superseded source.
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/macos-mobile-sync --jq .object.sha)" = "$GITHUB_SHA"
           if gh release view "$tag" >/dev/null 2>&1; then
             tmp=$(mktemp -d)
             gh release download "$tag" --pattern SHA256SUMS.txt --dir "$tmp"
             cmp "$tmp/SHA256SUMS.txt" dist/SHA256SUMS.txt
           else
-            gh release create "$tag" dist/UE-Boom-Control-arm64.dmg dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "BOOM Control macOS $version — Tropical icon" --notes "Apple Silicon ad-hoc signed DMG; not notarized. Source $GITHUB_SHA." --prerelease --latest=false
+            gh release create "$tag" dist/UE-Boom-Control-arm64.dmg dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "BOOM Control macOS $version ($build) — Preview" --notes "Verified arm64 DMG. Source $GITHUB_SHA. Ad-hoc signed; not notarized." --prerelease --latest=false
+          fi
+          hash="$(awk '$2=="UE-Boom-Control-arm64.dmg"{print $1}' dist/SHA256SUMS.txt)"
+          [[ "$hash" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s %s %s\n' "$version" "$build" "$hash" > "$RUNNER_TEMP/UPDATE.txt"
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/macos-mobile-sync --jq .object.sha)" = "$GITHUB_SHA"
+          if gh release view macos-preview-channel >/dev/null 2>&1; then
+            gh release upload macos-preview-channel "$RUNNER_TEMP/UPDATE.txt" --clobber
+          else
+            gh release create macos-preview-channel "$RUNNER_TEMP/UPDATE.txt" --target "$GITHUB_SHA" --title "Mac preview update channel" --notes "Pointer to the last verified Mac preview; independent of stable and mobile releases." --prerelease --latest=false
           fi
       - name: Capture SwiftUI panels
         run: bash scripts/capture.sh
@@ -70,7 +85,7 @@ jobs:
       - name: Upload preview DMG, SHA256 and screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: macos-mobile-sync-0.4.60-${{ github.run_number }}
+          name: macos-mobile-sync-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
             ue-boom-control/dist/*.dmg
             ue-boom-control/dist/SHA256SUMS.txt

@@ -9,6 +9,7 @@ trap 'rm -rf "$work"' EXIT
 app="$work/UE Boom Control.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$ROOT/Resources/Info.plist" "$app/Contents/Info.plist"
+cp "$ROOT/scripts/"{install,preview-update}.sh "$app/Contents/Resources/"
 cp "$ROOT/Resources/"{SpeakerArt.png,AppIcon.icns} "$app/Contents/Resources/"
 # Copy the checked-in preview catalog. Generate only for initial bootstrap or new approved artwork.
  /bin/bash "$ROOT/scripts/prepare-thumbnails.sh"

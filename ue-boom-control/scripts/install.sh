@@ -6,7 +6,10 @@ major="$(sw_vers -productVersion | cut -d. -f1)"
 (( major >= 13 )) || { echo 'macOS 13 or newer required.' >&2; exit 1; }
 REPO=trisanghy/ue-boom-control
 work="$(mktemp -d)"; mount="$work/mount"; mkdir "$mount"
-DEST="$HOME/Applications/UE Boom Control.app"
+DEST="${UE_BOOM_INSTALL_DEST:-$HOME/Applications/UE Boom Control.app}"
+case "$DEST" in "$HOME/Applications/UE Boom Control.app"|"/Applications/UE Boom Control.app") ;; *) echo 'Unsupported install location'; exit 1;; esac
+[[ -w "$(dirname "$DEST")" || ! -d "$(dirname "$DEST")" ]] || { echo 'Application directory not writable'; exit 1; }
+quit_requested=0
 BACKUP=""; STAGED=""; mounted=0; installed=0
 cleanup() {
   local rc=$?
@@ -21,6 +24,7 @@ cleanup() {
       echo "New app still running; previous version kept at $BACKUP" >&2
     fi
   fi
+  if (( rc != 0 && quit_requested == 1 )) && [[ -d "$DEST" ]] && ! pgrep -x UEBoomControl >/dev/null; then open "$DEST" || true; fi
   (( mounted == 0 )) || hdiutil detach "$mount" >/dev/null 2>&1 || true
   [[ -z "$STAGED" ]] || rm -rf "$STAGED"
   rm -rf "$work"
@@ -65,22 +69,36 @@ mounted=1
 SRC="$mount/UE Boom Control.app"
 [[ -d "$SRC" && "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$SRC/Contents/Info.plist")" == local.ueboom.control ]]
 /usr/bin/codesign --verify --strict "$SRC"
+if [[ -n "${UE_BOOM_EXPECT_VERSION:-}" ]]; then
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$SRC/Contents/Info.plist")" == "$UE_BOOM_EXPECT_VERSION" ]]
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$SRC/Contents/Info.plist")" == "$UE_BOOM_EXPECT_BUILD" ]]
+fi
 app_bytes="$(find "$SRC" -type f -exec stat -f %z {} + | awk '{n+=$1} END {printf "%.0f\n", n}')"
 [[ "$app_bytes" -le 15000000 ]] || { echo "App exceeds 15 MB budget: $app_bytes bytes" >&2; exit 1; }
 echo "App: $app_bytes bytes"
 mkdir -p "$HOME/Applications"
 [[ ! -L "$DEST" ]] || { echo 'Refusing to replace symlink'; exit 1; }
-STAGED="$(mktemp -d "$HOME/Applications/.ue-stage.XXXXXX")"
+STAGED="$(mktemp -d "$(dirname "$DEST")/.ue-stage.XXXXXX")"
 ditto "$SRC" "$STAGED/UE Boom Control.app"
 /usr/bin/codesign --verify --strict "$STAGED/UE Boom Control.app"
 # Targeted removal only for this verified user-requested ad-hoc signed app; never disable Gatekeeper globally.
 /usr/bin/xattr -dr com.apple.quarantine "$STAGED/UE Boom Control.app" 2>/dev/null || true
 if [[ -e "$DEST" ]]; then
   [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$DEST/Contents/Info.plist")" == local.ueboom.control ]] || { echo 'Different application at destination'; exit 1; }
-  /usr/bin/osascript -e 'if application id "local.ueboom.control" is running then tell application id "local.ueboom.control" to quit' >/dev/null 2>&1 || true
-  for i in {1..10}; do pgrep -x UEBoomControl >/dev/null || break; sleep 1; done
+  if [[ -n "${UE_BOOM_UPDATE_QUIT_PID:-}" ]]; then
+    [[ "$UE_BOOM_UPDATE_QUIT_PID" =~ ^[0-9]+$ && -n "${UE_BOOM_UPDATE_STATUS:-}" ]]
+    # The running app quits itself, only after the replacement is verified and staged.
+    quit_requested=1
+    printf 'quit\n' > "$UE_BOOM_UPDATE_STATUS.tmp"
+    mv "$UE_BOOM_UPDATE_STATUS.tmp" "$UE_BOOM_UPDATE_STATUS"
+    for i in {1..30}; do kill -0 "$UE_BOOM_UPDATE_QUIT_PID" 2>/dev/null || break; sleep 1; done
+    if kill -0 "$UE_BOOM_UPDATE_QUIT_PID" 2>/dev/null; then echo 'App did not quit; leaving old bundle unchanged.'; exit 1; fi
+  else
+    /usr/bin/osascript -e 'if application id "local.ueboom.control" is running then tell application id "local.ueboom.control" to quit' >/dev/null 2>&1 || true
+    for i in {1..10}; do pgrep -x UEBoomControl >/dev/null || break; sleep 1; done
+  fi
   if pgrep -x UEBoomControl >/dev/null; then echo 'Quit the running UE Boom Control first.'; exit 1; fi
-  BACKUP="$HOME/Applications/UE Boom Control.backup-$(date +%Y%m%d-%H%M%S)-$$.app"
+  BACKUP="$(dirname "$DEST")/UE Boom Control.backup-$(date +%Y%m%d-%H%M%S)-$.app"
   mv "$DEST" "$BACKUP"
 fi
 installed=1
@@ -91,7 +109,7 @@ sleep 5
 pgrep -x UEBoomControl >/dev/null || { echo 'New app did not remain open.'; exit 1; }
 installed=0
 # Clean only this project's backups after a launch check; preferences stay intact.
-for old in "$HOME/Applications"/"UE Boom Control.backup-"*.app; do
+for old in "$(dirname "$DEST")"/"UE Boom Control.backup-"*.app; do
   [[ -d "$old" && ! -L "$old" ]] || continue
   [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$old/Contents/Info.plist" 2>/dev/null || true)" == local.ueboom.control ]] || continue
   rm -rf "$old"

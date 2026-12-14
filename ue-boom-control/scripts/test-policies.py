@@ -110,6 +110,19 @@ for required in ['static let all: [SpeakerFinish]', 'ApprovedSpeakerArt.ids.map 
 assert src.count('group: "studio")') == 6
 # Standalone macOS 27 SDK uses a State macro plugin not shipped in some CLT installs.
 assert '@State ' not in src
+assert 'appUpdater.start()' in src
+assert 'NSApp.terminate(nil)' in src
+import subprocess
+updater = Path(__file__).resolve().parent / 'preview-update.sh'
+for args, expected in [
+    (['0.4.64','1001001','0.4.64','66'], 0),
+    (['0.4.65','1','0.4.64','9999999'], 0),
+    (['0.4.64','66','0.4.64','66'], 1),
+    (['0.4.63','9999999','0.4.64','66'], 1),
+    (['0.4.64','65','0.4.64','66'], 1),
+    (['bad','1','0.4.64','66'], 2),
+]:
+    assert subprocess.run(['bash',str(updater),'--compare',*args]).returncode == expected, args
 assert 'linkedID ?? legacyWakeLinkedID()' in src
 assert 'c == .on && !verifyOnly && legacyWakeLinkedID() == id' in src
 assert 'allowsLegacyWake(peripheral.identifier, command)' in src
