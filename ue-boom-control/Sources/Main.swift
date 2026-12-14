@@ -3657,7 +3657,7 @@ struct ContentView: View {
             Divider()
             HStack {
                 Text(L("Ngôn ngữ", "Language")); Spacer()
-                Picker("Language", selection: $language) { Text("English").tag("en"); Text("Tiếng Việt").tag("vi") }.labelsHidden().frame(width: 150)
+                Picker(L("Ngôn ngữ", "Language"), selection: $language) { Text("Tiếng Việt").tag("vi"); Text("English").tag("en") }.labelsHidden().frame(width: 150)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {

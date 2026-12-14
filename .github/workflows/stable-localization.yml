@@ -1,0 +1,61 @@
+name: Stable localization candidate (no release promotion)
+on:
+  push:
+    branches: [experiment/stable-localization]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stable-localization-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Prepare artwork and SDK
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          python3 -m venv /tmp/boom-art-venv
+          /tmp/boom-art-venv/bin/pip install Pillow==11.3.0
+          /tmp/boom-art-venv/bin/python mobile/prepare-artwork.py
+      - name: Test localization and assemble candidate
+        working-directory: mobile/android
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stable-android-localization-test-only
+          path: mobile/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+  macos:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ue-boom-control
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and build
+        run: |
+          set -euo pipefail
+          bash scripts/prepare-thumbnails.sh
+          python3 scripts/test-policies.py
+          bash scripts/build.sh
+          (cd dist; shasum -a 256 -c SHA256SUMS.txt)
+      - name: Capture both languages
+        run: bash scripts/capture.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stable-macos-localization-preview
+          path: |
+            ue-boom-control/dist/*.dmg
+            ue-boom-control/dist/SHA256SUMS.txt
+            ue-boom-control/screenshots/
+          if-no-files-found: error
