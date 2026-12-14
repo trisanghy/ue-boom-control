@@ -126,6 +126,8 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         if powerInFlight == true || queuedPower == true { return "Đang bật loa…" }
         if retryPending { return "Đang kết nối lại BLE…" }
         if matchedAudioRoute { return selectedVerified ? "Âm thanh + BLE" : "Âm thanh • BLE chưa xác minh" }
+        if writing { return selectedVerified ? "BLE • Đang đọc dữ liệu" : "Đang kết nối BLE" }
+        if audioSpeaker != nil && !selectedVerified { return "Âm thanh • BLE chưa xác minh" }
         if selectedVerified { return "BLE • Chọn đầu ra âm thanh" }
         return status
     }
@@ -250,6 +252,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private var autoProbeScheduled = false
     private var autoProbeUsed = false
     private var pendingServices = Set<ObjectIdentifier>()
+    private var serviceQueue: [CBService] = []
     private var discoveryComplete = false
     private var scanToken = UUID()
     private var operationToken = UUID()
@@ -339,7 +342,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard central.state == .poweredOn else { scan(); return }
         recoverKnownDevices()
         if savedID != nil {
-            if savedDevice() == nil { scan(force: true) }
+            if !selectedVerified && !retryPending { scan(force: true) }
             else { note = "Chạm loa đã lưu để kết nối lại BLE." }
             return
         }
@@ -354,9 +357,15 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             scan(force: true)
         }
     }
+    func cancelReadOnlyOperation() {
+        cancelRetry()
+        guard writing, !submitted else { return }
+        if case .power = task { return }
+        finish("Đã hủy xác minh BLE.")
+    }
     func scan(force: Bool = false) {
         guard !scanning || force else { return }
-        if force { cancelRetry() }
+        if force { cancelReadOnlyOperation() }
         guard !retryPending else { return }
         scanRequested = true
         guard foreground, central.state == .poweredOn else { note = bluetoothInfo + " • Sẽ quét khi sẵn sàng."; return }
@@ -444,7 +453,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         target = p; submitted = false; writing = true
         identityReads = []; identityReading = nil; identityCode = nil
         if case .power(let on) = task { powerInFlight = on } else { powerInFlight = nil }
-        power = nil; batteryChar = nil; deviceNameChar = nil; readingDeviceName = false; pendingServices = []; discoveryComplete = false
+        power = nil; batteryChar = nil; deviceNameChar = nil; readingDeviceName = false; pendingServices = []; serviceQueue.removeAll(); discoveryComplete = false
         if let old = retainedPeripheral, old !== p { releaseRetained() }
         ownsConnection = p.state != .connected || (retainedPeripheral === p && retainedOwned)
         p.delegate = self
@@ -452,16 +461,20 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         note = "Đang xác minh dịch vụ 61FE…"
         trace("Connect \(p.identifier.uuidString.suffix(6)) attempt=\(attempt)")
         let token = UUID(); operationToken = token
-        if p.state == .connected { p.discoverServices(nil) }
+        if p.state == .connected { discoverServices(p) }
         else { central.connect(p, options: nil) }
-        let timeout: TimeInterval = { switch task { case .battery, .wakeRead: return 9; case .probe, .power: return 12; default: return 22 } }()
+        let timeout: TimeInterval = { switch task { case .battery, .wakeRead: return 10; case .probe, .power, .verify: return 12; case .identity: return 22 } }()
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
             guard let self = self, self.operationToken == token, self.writing else { return }
             let oldTask = self.task
             let mayRetry = !self.submitted && self.attempt == 0 && self.queuedPower == nil
             if self.submitted, case .power(let on) = oldTask { self.recordPower(on) }
             self.finish(self.submitted ? "Đã gửi lệnh; chưa xác nhận nguồn." : "Hết thời gian BLE. Thử lại khi loa ở gần.")
-            if mayRetry { self.retryConnection(p, task: oldTask) }
+            if case .verify = oldTask {
+                // A saved UUID may be stale after reinstall or a BLE identity change.
+                // Discover candidates again; never write to a replacement automatically.
+                self.scan(force: true)
+            } else if mayRetry { self.retryConnection(p, task: oldTask) }
         }
     }
     private func finish(_ message: String, retain: Bool = false) {
@@ -478,7 +491,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         }
         target = nil; ownsConnection = false; submitted = false; writing = false; powerInFlight = nil
         identityReads = []; identityReading = nil; identityCode = nil
-        power = nil; batteryChar = nil; deviceNameChar = nil; readingDeviceName = false; pendingServices = []; discoveryComplete = false
+        power = nil; batteryChar = nil; deviceNameChar = nil; readingDeviceName = false; pendingServices = []; serviceQueue.removeAll(); discoveryComplete = false
         ready = central.state == .poweredOn && savedID != nil
         status = ready ? (selectedVerified ? "BLE đã xác minh" : "Loa đã lưu") : (audioSpeaker != nil ? "Đã kết nối âm thanh • chưa xác minh BLE" : "Chưa chọn loa")
         note = message; trace(message)
@@ -499,6 +512,11 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard writing, target === peripheral else { return }
+        discoverServices(peripheral)
+    }
+    private func discoverServices(_ peripheral: CBPeripheral) {
+        note = "Đã nối BLE • Đang tìm dịch vụ GATT…"
+        trace("Connected; discovering services")
         peripheral.discoverServices(nil)
     }
     private func retryConnection(_ peripheral: CBPeripheral, task: Task) {
@@ -520,7 +538,8 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         let oldTask = task
         let retry = attempt == 0 && !submitted && queuedPower == nil && foreground
         finish("Kết nối thất bại: \(error?.localizedDescription ?? "không rõ")")
-        if retry { retryConnection(peripheral, task: oldTask) }
+        if case .verify = oldTask { scan(force: true) }
+        else if retry { retryConnection(peripheral, task: oldTask) }
     }
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         if retainedPeripheral === peripheral { retainedPeripheral = nil; retainedOwned = false }
@@ -531,12 +550,31 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         finish(submitted ? "BLE ngắt sau khi gửi lệnh; kiểm tra nguồn thực tế." : "BLE đã ngắt: \(error?.localizedDescription ?? "không rõ")")
     }
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        guard target === peripheral else { return }
-        guard error == nil, let services = peripheral.services, !services.isEmpty else { finish("Không tìm thấy dịch vụ BLE."); return }
+        guard writing, target === peripheral else { return }
+        guard error == nil, let services = peripheral.services, !services.isEmpty else {
+            let wasVerify: Bool = { if case .verify = task { return true }; return false }()
+            finish("Không tìm thấy dịch vụ BLE.")
+            if wasVerify { scan(force: true) }
+            return
+        }
         trace("Services: " + services.map { $0.uuid.uuidString }.joined(separator: ", "))
-        guard !discoveryComplete, pendingServices.isEmpty else { return }
-        pendingServices = Set(services.map { ObjectIdentifier($0) })
-        for service in services { peripheral.discoverCharacteristics(nil, for: service) }
+        guard !discoveryComplete, pendingServices.isEmpty, serviceQueue.isEmpty else { return }
+        func priority(_ service: CBService) -> Int {
+            let id = service.uuid
+            if id == CBUUID(string: "61FE") || id == CBUUID(string: "FE61") { return 0 }
+            if id == CBUUID(string: "180F") { return 1 }
+            return 2
+        }
+        serviceQueue = services.sorted { priority($0) < priority($1) }
+        discoverNextService(peripheral)
+    }
+    private func discoverNextService(_ peripheral: CBPeripheral) {
+        guard writing, target === peripheral, let service = serviceQueue.first else { return }
+        serviceQueue.removeFirst()
+        pendingServices = [ObjectIdentifier(service)]
+        note = "Đang đọc GATT " + service.uuid.uuidString
+        trace("Discover characteristics: " + service.uuid.uuidString)
+        peripheral.discoverCharacteristics(nil, for: service)
     }
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard writing, target === peripheral, !discoveryComplete, pendingServices.remove(ObjectIdentifier(service)) != nil else { return }
@@ -552,6 +590,16 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             }
         }
         guard pendingServices.isEmpty else { return }
+        // Verify and power need only the proven writable UE characteristic.
+        // Optional identity reads must not hold the connection UI hostage.
+        let enough: Bool
+        switch task {
+        case .verify, .probe, .power: enough = power != nil
+        case .battery, .wakeRead: enough = power != nil && batteryChar != nil
+        case .identity: enough = false
+        }
+        if !enough && !serviceQueue.isEmpty { discoverNextService(peripheral); return }
+        serviceQueue.removeAll()
         discoveryComplete = true
         let verified = power != nil
         if case .probe = task {
@@ -567,7 +615,12 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         }
         if case .battery = task {
             guard verified || (savedID == peripheral.identifier && batteryChar != nil) else { finish("Không xác minh được loa UE."); return }
-        } else if !verified { finish("Không có GATT nguồn UE."); return }
+        } else if !verified {
+            let wasVerify: Bool = { if case .verify = task { return true }; return false }()
+            finish("Không có GATT nguồn UE.")
+            if wasVerify { scan(force: true) }
+            return
+        }
         if verified {
             if savedID != peripheral.identifier { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); intent.reset(); matchedAudioRoute = false }
             let same = savedID == peripheral.identifier
@@ -582,7 +635,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         }
         switch task {
         case .probe: return
-        case .verify, .identity:
+        case .verify:
+            if batteryChar != nil { readVerifiedBattery(peripheral) }
+            else { finish("BLE đã xác minh", retain: true) }
+        case .identity:
             identityReads.sort { ($0.uuid == labColor4 ? 0 : $0.uuid == labColor3 ? 1 : 2) < ($1.uuid == labColor4 ? 0 : $1.uuid == labColor3 ? 1 : 2) }
             if let c = deviceNameChar { readingDeviceName = true; peripheral.readValue(for: c) }
             else { nextIdentityRead(peripheral) }
@@ -980,23 +1036,24 @@ struct Home: View {
     }
     private func expandedDashboard(width: CGFloat, height: CGFloat) -> some View {
         let canvas = DashboardMetrics.canvasWidth(available: max(0, min(width, 510) - 32), percent: size, expanded: true)
-        let artHeight = max(120, height - (ble.matchedAudioRoute ? 300 : 340))
+        let artHeight = max(100, height - (ble.matchedAudioRoute ? 350 : 400))
         return VStack(spacing: 8) {
             header
-            speaker(width: canvas, height: artHeight).frame(maxHeight: .infinity)
+            speaker(width: canvas, height: artHeight)
             HStack(spacing: 8) {
                 if swapMainButtons { powerButton } else { dashboardRoutePicker }
                 Button { openDevices() } label: {
-                    Text(ble.name).font(.system(size: 21, weight: .bold)).foregroundStyle(.white).lineLimit(1).frame(maxWidth: .infinity)
+                    Text(ble.audioSpeaker ?? ble.name).font(.system(size: 21, weight: .bold)).foregroundStyle(.white).lineLimit(1).frame(maxWidth: .infinity)
                 }.buttonStyle(PressFeedback()).accessibilityLabel(tr("Chọn loa"))
                 if swapMainButtons { dashboardRoutePicker } else { powerButton }
             }
             expandedAudio
             if !ble.matchedAudioRoute {
                 HStack {
-                    Text(tr(ble.currentBluetoothRoute == nil ? "Chọn đầu ra Bluetooth" : "Xác nhận đầu ra âm thanh")).font(.caption)
+                    Text(tr(ble.currentBluetoothRoute == nil ? "Chọn đầu ra Bluetooth" : ble.canBindAudioRoute ? "Xác nhận đầu ra âm thanh" : "Âm thanh đã nối • Chọn BLE")).font(.caption)
                     Spacer()
                     if ble.canBindAudioRoute { Button(tr("Dùng loa này")) { ble.bindCurrentAudioRoute() }.font(.caption.weight(.semibold)) }
+                    else if ble.currentBluetoothRoute != nil { Button(tr("Chọn loa")) { openDevices() }.font(.caption.weight(.semibold)) }
                     else { RoutePicker().frame(width:32,height:32) }
                 }.foregroundStyle(tint)
             }
@@ -1135,8 +1192,10 @@ struct Home: View {
                 if !ble.hasSelection { Text(tr("Chọn loa UE đã nhận diện để kết nối điều khiển.")).font(.caption).foregroundStyle(.secondary) }
             } else if !route.isEmpty { Text(tr("Đầu ra âm thanh: " + route)).font(.caption).foregroundStyle(tint) }
             if ble.scanning { ProgressView("Đang tìm loa… \(ble.scanCount) BLE") }
-            if ble.writing { ProgressView(tr("Đang xác minh GATT…")) }
-            if ble.retryPending { ProgressView(tr("Đang kết nối lại BLE…")) }
+            if ble.writing || ble.retryPending {
+                ProgressView(tr(ble.retryPending ? "Đang kết nối lại BLE…" : "Đang xác minh GATT…"))
+                action("Hủy xác minh BLE") { ble.cancelReadOnlyOperation() }
+            }
             if ble.devices.isEmpty && !ble.writing && !ble.hasSelection { Text(tr("Chưa nhận diện BLE điều khiển. Có thể kiểm tra các ứng viên gần nhất bên dưới, không gửi lệnh nguồn.")).font(.caption).foregroundStyle(.secondary) }
             ForEach(ble.devices, id: \.identifier) { p in
                 action(ble.isSaved(p) ? "Kết nối lại: " + ble.name : ble.candidateLabel(p), detail: ble.details[p.identifier] ?? "BLE đã lưu / kết nối") { ble.connect(p) }.disabled(ble.writing || ble.draining != nil)
@@ -1160,7 +1219,7 @@ struct Home: View {
             }
             if ble.canBindAudioRoute { action("Dùng đầu ra âm thanh này", detail: ble.currentBluetoothRoute ?? "") { ble.bindCurrentAudioRoute() } }
             action("Kết nối Bluetooth") { bluetoothHelp = true }
-            action("Quét lại") { ble.scan(force: true) }.disabled(ble.writing)
+            action("Quét lại") { ble.scan(force: true) }.disabled(ble.powerBusy)
             action("Sao chép nhật ký BLE") { UIPasteboard.general.string = ble.diagnosticText }
             if ble.hasSelection { Text(tr("Loa đã lưu: " + ble.name)).font(.caption).foregroundStyle(tint) }
             if ble.hasSelection { action("Xóa loa đã lưu") { ble.disconnect(); sheet = nil } }
@@ -1208,8 +1267,9 @@ struct Home: View {
             GeometryReader { geo in
                 if expanded {
                     Group {
-                        if geo.size.height < 440 { ScrollView { expandedDashboard(width: geo.size.width, height: 440) } }
-                        else { expandedDashboard(width: geo.size.width, height: geo.size.height) }
+                        ScrollView {
+                            expandedDashboard(width: geo.size.width, height: max(510, geo.size.height))
+                        }
                     }.transition(.opacity)
                 } else {
                     ScrollView { legacyDashboard(width: geo.size.width) }.transition(.opacity)

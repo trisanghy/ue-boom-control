@@ -17,6 +17,11 @@ enum AppLanguage {
         return result.replacingOccurrences(of: "  ·  ĐỔI MÀU", with: "  ·  CHANGE COLOR")
     }
     private static let exact: [String: String] = [
+        "Đã hủy xác minh BLE.": "BLE verification cancelled.",
+        "Hủy xác minh BLE": "Cancel BLE verification",
+        "Đã nối BLE • Đang tìm dịch vụ GATT…": "BLE connected • Discovering GATT services…",
+        "BLE • Đang đọc dữ liệu": "BLE • Reading data",
+        "Âm thanh đã nối • Chọn BLE": "Audio connected • Choose BLE",
         "Âm thanh + BLE": "Audio + BLE",
         "Âm thanh • BLE chưa xác minh": "Audio • BLE unverified",
         "BLE • Chọn đầu ra âm thanh": "BLE • Choose audio output",
