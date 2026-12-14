@@ -1,21 +1,59 @@
 import Foundation
 
-struct PowerIntent {
+struct PowerIntent: Equatable {
     private(set) var on: Bool?
     private(set) var sentAt: TimeInterval?
-    mutating func record(_ value: Bool, now: TimeInterval) { on = value; sentAt = now }
-    mutating func reset() { on = nil; sentAt = nil }
+    private(set) var lastRouteOn = false
+    private(set) var bleReadback = false
+    private(set) var waitingExpired = false
+    private var offSawRouteLoss = false
+    private var probeAttempts = 0
+    private var lastProbeAt: TimeInterval?
+
+    // Submission is intent, not a physical power acknowledgement. Keep the
+    // last requested action even when the short verification window expires.
+    mutating func record(_ value: Bool, now: TimeInterval, matchedRoute: Bool = false) {
+        on = value; sentAt = now; lastRouteOn = matchedRoute
+        bleReadback = false; waitingExpired = false; offSawRouteLoss = false
+        probeAttempts = 0; lastProbeAt = nil
+    }
+    mutating func reset() { self = PowerIntent() }
+    mutating func observeRoute(_ matched: Bool, wasMatched: Bool, now: TimeInterval) {
+        if on == false {
+            if wasMatched && !matched { offSawRouteLoss = true }
+            if matched && !wasMatched && offSawRouteLoss { reset() }
+            else if matched && !fresh(now: now) { reset() }
+        }
+        if matched && on != false { lastRouteOn = true }
+    }
+    mutating func advance(now: TimeInterval, matchedRoute: Bool) {
+        if on == true && !waiting(now: now, matchedRoute: matchedRoute) { waitingExpired = true }
+        if !fresh(now: now) { bleReadback = false }
+        if on == false && matchedRoute && !fresh(now: now) {
+            reset(); lastRouteOn = true
+        }
+    }
+    func wakeProbeDue(now: TimeInterval, matchedRoute: Bool) -> Bool {
+        guard on == true, !matchedRoute, !lastRouteOn, !bleReadback, fresh(now: now),
+              probeAttempts < 3, let at = sentAt, now - at >= 1.2 else { return false }
+        return lastProbeAt.map { now - $0 >= 2 } ?? true
+    }
+    mutating func markWakeProbe(now: TimeInterval) { probeAttempts += 1; lastProbeAt = now }
+    mutating func markBLEReadback(now: TimeInterval) {
+        if on == true && fresh(now: now) { bleReadback = true }
+    }
     func fresh(now: TimeInterval) -> Bool {
         guard let at = sentAt else { return false }
         return now >= at && now - at < 45
     }
     func waiting(now: TimeInterval, matchedRoute: Bool) -> Bool {
-        guard on == true, !matchedRoute, let at = sentAt else { return false }
+        guard on == true, !matchedRoute, !waitingExpired, let at = sentAt else { return false }
         return now >= at && now - at < 12
     }
     func wantsOn(now: TimeInterval, matchedRoute: Bool) -> Bool {
-        if fresh(now: now), let on = on { return !on }
-        return !matchedRoute
+        if on == true { return false }
+        if on == false { return fresh(now: now) || !matchedRoute }
+        return !matchedRoute && !lastRouteOn
     }
     static func matchesRoute(name: String, outputs: [String]) -> Bool {
         func normalized(_ value: String) -> String {
