@@ -2822,6 +2822,8 @@ class MainActivity : Activity() {
     }
     private var labEqDialog:AlertDialog?=null
     private fun labEqSlot(device:BluetoothDevice,slot:Int)="lab.eq."+device.address+"."+slot
+    private fun labEqNameKey(device:BluetoothDevice,slot:Int)="lab.eq.name."+device.address+"."+slot
+    private fun labEqName(device:BluetoothDevice,slot:Int)=prefs.getString(labEqNameKey(device,slot),null)?.takeIf{it.isNotBlank()} ?: "CUSTOM "+slot
     private fun labUniversalEq(device:BluetoothDevice){
         if(destroyed || !foreground || classic!=device)return
         labEqDialog?.dismiss()
@@ -2859,7 +2861,7 @@ class MainActivity : Activity() {
         dialog.setCanceledOnTouchOutside(true)
         lateinit var graph:LabEqGraph
         fun renderPage(animateCurve:Boolean=false,animateConfirmed:Boolean=false){
-            val name=if(page<4)LabEqScale.labels[LabEqScale.pagePresets[page]] else "CUSTOM "+(page-3)
+            val name=if(page<4)LabEqScale.labels[LabEqScale.pagePresets[page]] else labEqName(device,page-3)
             val changedTitle=header.text.toString()!=name
             header.text=name
             dots.text=(0..7).joinToString("  "){if(it==page)"●" else "○"}
@@ -2910,6 +2912,23 @@ class MainActivity : Activity() {
         })
         box.addView(graph,LinearLayout.LayoutParams(-1,dp(290)))
         box.addBlock(dots,4)
+        box.addBlock(button("Đổi tên Custom"){
+            if(page<4){feedback("Vuốt đến một EQ Custom để đổi tên.");return@button}
+            val slot=page-3
+            val input=EditText(this).apply{
+                setSingleLine(true);setText(labEqName(device,slot));selectAll()
+                filters=arrayOf(android.text.InputFilter.LengthFilter(40))
+            }
+            AlertDialog.Builder(this).setTitle(ui("Đổi tên Custom")).setView(input)
+                .setNegativeButton(ui("Hủy"),null).setPositiveButton(ui("Lưu")){_,_->
+                    if(alive && classic==device){
+                        val name=input.text.toString().trim()
+                        if(name.isEmpty())prefs.edit().remove(labEqNameKey(device,slot)).apply()
+                        else if(name.none{it.isISOControl()})prefs.edit().putString(labEqNameKey(device,slot),name).apply()
+                        renderPage()
+                    }
+                }.show()
+        },4)
         box.addBlock(status,6)
         box.addBlock(label("Vuốt ngang đổi EQ · kéo điểm để tự lưu Custom",11f,0xffb6c7ca.toInt()).apply{gravity=Gravity.CENTER},5)
         box.addBlock(label("±15 dB quy đổi",10f,0xffb6c7ca.toInt()).apply{gravity=Gravity.CENTER},3)
@@ -2980,14 +2999,11 @@ class MainActivity : Activity() {
     }
     private fun labLanguageMenu(device:BluetoothDevice){
         labUniversalRun(device,{s,p->s.language(p)}){state->
-            showChoices("Ngôn ngữ loa","Đọc trực tiếp từ loa · chọn ngôn ngữ rồi nghe thử giọng đọc pin.",LabUniversalProtocol.languages.mapIndexed{index,name->
+            showChoices("Ngôn ngữ loa","Chọn ngôn ngữ; loa tự đọc pin bằng giọng vừa chọn.",LabUniversalProtocol.languages.mapIndexed{index,name->
                 Choice(name,"",index==state.selected,index in state.supported){
-                    if(index!=state.selected)labUniversalRun(device,{s,p->s.setLanguage(p,index)}){actual->
-                        showChoices("Đã xác nhận ngôn ngữ",LabUniversalProtocol.languages[actual.selected],listOf(
-                            Choice("Nghe thử giọng đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)},
-                            Choice("Đổi ngôn ngữ khác"){labLanguageMenu(device)}
-                        ))
-                    } else showChoices("Ngôn ngữ hiện tại",name,listOf(Choice("Nghe thử giọng đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)}))
+                    labUniversalRun(device,{s,p->s.setLanguageAndAnnounce(p,index)}){result->
+                        feedback(LabUniversalProtocol.languages[result.first.selected]+if(result.second)" · Đã gửi lệnh đọc pin" else " · Đã đổi ngôn ngữ; chưa xác nhận đọc pin")
+                    }
                 }
             })
         }

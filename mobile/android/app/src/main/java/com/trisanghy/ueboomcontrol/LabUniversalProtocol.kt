@@ -156,6 +156,11 @@ internal object LabUniversalProtocol {
             if(actual.selected!=target)throw IOException("Đọc lại ngôn ngữ không khớp; không gửi lại")
             return actual
         }
+        fun setLanguageAndAnnounce(p:Profile,target:Int):Pair<Language,Boolean>{
+            val actual=setLanguage(p,target)
+            val spoken=try{write(0x016b,byteArrayOf());true}catch(_:IOException){false}
+            return actual to spoken
+        }
         fun xup(p:Profile):Boolean {require(p.capturedBoom3);return one(0x042a,0x042b,0..1)==1}
         // Official APK 7.22.0.355 classes4.dex: LEDState OFF=0, SOLID=1,
         // SLOW=2, FAST=3; LegacySPPDevice.setLEDState packs code as one byte.
