@@ -586,6 +586,28 @@ class MainActivity : Activity() {
     private data class ConnectionSample(val owner:String,val at:Long,val proof:LabPassiveBeacon.Observation?,val flags:Int?)
     private var connectionSample:ConnectionSample?=null
     private var observationProfileOwner:String?=null
+    // Keep a bounded, local report history. Raw payloads only for the selected
+    // or verified speaker; never collect nearby unrelated device identifiers.
+    private val connectionReports=ArrayDeque<String>()
+    private fun addConnectionReport(report:String){
+        if(connectionReports.size>=8)connectionReports.removeFirst()
+        connectionReports.addLast(report)
+    }
+    private fun copyConnectionReport(){
+        val report=(listOf("BOOM Control LAB 0.4.35-lab.121 | Connection observation",observationComparison())+connectionReports.toList()).joinToString("\n\n")
+        val clipboard=getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("BOOM LAB connection log",report))
+        Toast.makeText(this,ui("Đã sao chép log đầy đủ."),Toast.LENGTH_SHORT).show()
+    }
+    private fun observationError(message:String,manual:Boolean){
+        if(!manual)return
+        addConnectionReport("Time: "+System.currentTimeMillis()+"\n"+message)
+        showChoices("Kiểm tra kết nối loa",message,listOf(
+            Choice("Sao chép log đầy đủ"){copyConnectionReport()},
+            Choice("Thử kiểm tra lại"){withPermission{queueConnectionObservation()}},
+            Choice("Mở Bluetooth hệ thống"){openSystemBluetooth()}
+        ))
+    }
     private var observationLocal:LabConnectionObservation.Profile?=null
     private var observationRemote:LabConnectionObservation.Profile?=null
     private var observationIdle:LabConnectionObservation.Profile?=null
@@ -649,7 +671,7 @@ class MainActivity : Activity() {
         }
         if(SystemClock.elapsedRealtime()-pending.started>=20000L){
             pendingConnectionObservation=null
-            feedback("Chưa thể kiểm tra: thao tác Bluetooth chưa kết thúc. Không gửi lệnh nguồn.")
+            observationError("Chưa thể kiểm tra: thao tác Bluetooth chưa kết thúc. Không gửi lệnh nguồn. busy=$busy gattBusy=$gattBusy activePower=$activePower queuedPower=$queuedPower liveVolume=$liveVolume schedule="+ScheduleService.running+" led="+LabLedService.inFlight+" magic="+(magicSession!=null)+" scan="+(scanCallback!=null)+" stress="+(labControlStress!=null),true)
             return
         }
         main.postDelayed({pollConnectionObservation(pending)},250L)
@@ -677,17 +699,25 @@ class MainActivity : Activity() {
         }
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED))return
         if(Build.VERSION.SDK_INT<31 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return
-        val sc=runCatching{adapter.bluetoothLeScanner}.getOrNull() ?: return
+        val sc=runCatching{adapter.bluetoothLeScanner}.getOrNull() ?: run{observationError("Không có Bluetooth LE scanner.",manual);return}
         val model=labCachedCode(selected.address)?.let{LabIdentity.lookup(it)?.model}
         val bound=linkedBle()?.address
         val flagsSeen=linkedSetOf<Int>()
         val rawLayouts=linkedSetOf<String>()
         val profile=LabConnectionObservation.Profile()
+        val started=SystemClock.elapsedRealtime()
+        val wallTime=System.currentTimeMillis()
+        val packets=mutableListOf<String>()
+        val unknownLayouts=linkedMapOf<String,Int>()
+        var totalPackets=0
+        var unmatchedFe61=0
+        var omittedPackets=0
+        val a2dpStart=runCatching{a2dpProfile?.getConnectionState(selected)}.getOrNull()
         val localAtStart=routedToSpeaker()
         var routeChangedDuringScan=false
         connectionSample=null
         if(observationProfileOwner!=selected.address){
-            observationProfileOwner=selected.address;observationLocal=null;observationRemote=null;observationIdle=null
+            observationProfileOwner=selected.address;observationLocal=null;observationRemote=null;observationIdle=null;connectionReports.clear()
         }
         var seen=0
         var verifiedCount=0
@@ -696,14 +726,28 @@ class MainActivity : Activity() {
         val cb=object:ScanCallback(){
             override fun onScanResult(type:Int,result:ScanResult){main.post{
                 if(connectionScan!==this || destroyed || !foreground || classic!=selected)return@post
+                totalPackets++
                 val rec=result.scanRecord ?: return@post
                 val fe61=rec.serviceUuids.orEmpty().any{it.uuid.toString().equals("0000fe61-0000-1000-8000-00805f9b34fb",true)}
                 val data=rec.getManufacturerSpecificData(0x0003)
                 val proof=LabPassiveBeacon.decode(data,fe61,selected.address,model)
                 val flags=LabConnectionObservation.boom3Flags(data,fe61,selected.address,model)
                 val exact=LabAutoSelection.same(result.device.address,selected.address) || LabAutoSelection.same(result.device.address,bound)
-                if(!exact && proof==null && flags==null)return@post
+                if(!exact && proof==null && flags==null){
+                    if(fe61){
+                        unmatchedFe61++
+                        val layout="FE61=true, manufacturer0003_len="+(data?.size ?: 0)
+                        if(unknownLayouts.containsKey(layout) || unknownLayouts.size<16)unknownLayouts[layout]=(unknownLayouts[layout] ?: 0)+1
+                    }
+                    return@post
+                }
                 seen++
+                if(manual){
+                    if(packets.size<160){
+                        val hex=data?.joinToString(" "){String.format(java.util.Locale.US,"%02X",it.toInt() and 255)} ?: "—"
+                        packets.add("t="+(SystemClock.elapsedRealtime()-started)+"ms RSSI="+result.rssi+" connectable="+result.isConnectable+" FE61="+fe61+" exact="+exact+" len="+(data?.size ?: 0)+" manufacturer0003="+hex)
+                    }else omittedPackets++
+                }
                 if(routedToSpeaker()!=localAtStart)routeChangedDuringScan=true
                 if(manual && exact && model=="BOOM 3" && fe61 && data?.size==32)profile.add(data)
                 // Diagnostic only: matching known radio, no raw identifiers or full payloads.
@@ -719,19 +763,20 @@ class MainActivity : Activity() {
                 if(connectionScan!==this)return@post
                 stopConnectionObservation()
                 bleTrace("Connection observation scan failed: "+code)
-                if(manual)feedback("Không đọc được quảng bá BLE ("+code+").")
+                observationError("Scan failed: "+code+"; total="+totalPackets+" matched="+seen+" unmatched_FE61="+unmatchedFe61,manual)
             }}
         }
         connectionScan=cb;connectionScanner=sc
         try{sc.startScan(null,ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).setReportDelay(0).build(),cb)}
-        catch(_:Exception){stopConnectionObservation();if(manual)feedback("Không quét được BLE.");return}
+        catch(e:Exception){stopConnectionObservation();observationError("Không quét được BLE: "+e.javaClass.simpleName,manual);return}
         main.postDelayed({
             if(connectionScan!==cb)return@postDelayed
             stopConnectionObservation()
             if(destroyed || !foreground || classic!=selected)return@postDelayed
             val raw=flagsSeen.joinToString(","){String.format(java.util.Locale.US,"0x%02X",it)}
             val state=observedConnection()
-            val diagnostics="Model: "+(model ?: "chưa xác định")+" · "+seen+" gói BLE · cờ: "+raw.ifBlank{"chưa có"}+" · 0x0003: "+rawLayouts.joinToString(" / ").ifBlank{"chưa thấy"}
+            val a2dpEnd=runCatching{a2dpProfile?.getConnectionState(selected)}.getOrNull()
+            val diagnostics="Model: "+(model ?: "chưa xác định")+" · "+seen+"/"+totalPackets+" gói BLE khớp · FE61 chưa khớp: "+unmatchedFe61+" · cờ: "+raw.ifBlank{"chưa có"}+" · 0x0003: "+rawLayouts.joinToString(" / ").ifBlank{"chưa thấy"}
             bleTrace("Connection observation: model="+(model ?: "unknown")+" packets="+seen+" verified="+verifiedCount+" flags="+raw+" local="+routedToSpeaker()+" state="+state)
             if(manual){
                 val message=when(state){
@@ -745,14 +790,22 @@ class MainActivity : Activity() {
                 feedback(message,8000L)
                 val usable=profile.count>=3 && !routeChangedDuringScan && localAtStart==routedToSpeaker()
                 if(usable && localAtStart)observationLocal=profile
+                addConnectionReport("Time="+wallTime+" duration_ms="+(SystemClock.elapsedRealtime()-started)+" firmware="+(labCachedInfo(selected.address,"firmware") ?: "unknown")+
+                    "\n"+diagnostics+"\nstate="+state+" local_start="+localAtStart+" local_end="+routedToSpeaker()+" A2DP_start="+a2dpStart+" A2DP_end="+a2dpEnd+" changed="+routeChangedDuringScan+
+                    "\nmatched_32="+profile.count+" verified="+verifiedCount+" unknown_FE61_layouts="+unknownLayouts+" omitted="+omittedPackets+
+                    "\n"+packets.joinToString("\n"))
                 fun results(){
                     if(destroyed || !foreground || classic!=selected)return
-                    val choices=mutableListOf(Choice("Mở Bluetooth hệ thống"){openSystemBluetooth()})
+                    val choices=mutableListOf(
+                        Choice("Sao chép log đầy đủ"){copyConnectionReport();results()},
+                        Choice("Thử kiểm tra lại"){withPermission{queueConnectionObservation()}},
+                        Choice("Mở Bluetooth hệ thống"){openSystemBluetooth()}
+                    )
                     if(usable && !localAtStart && !routedToSpeaker()){
-                        choices.add(Choice("Lưu mẫu: loa đang nối máy khác"){observationRemote=profile;results()})
-                        choices.add(Choice("Lưu mẫu: loa bật, không nối máy nào"){observationIdle=profile;results()})
+                        choices.add(Choice("Lưu mẫu: loa đang nối máy khác"){observationRemote=profile;addConnectionReport("User label: OTHER, scan="+wallTime);results()})
+                        choices.add(Choice("Lưu mẫu: loa bật, không nối máy nào"){observationIdle=profile;addConnectionReport("User label: IDLE, scan="+wallTime);results()})
                     }
-                    choices.add(Choice("Xóa mẫu đối chiếu"){observationLocal=null;observationRemote=null;observationIdle=null;feedback("Đã xóa mẫu đối chiếu.")})
+                    choices.add(Choice("Xóa mẫu đối chiếu"){observationLocal=null;observationRemote=null;observationIdle=null;connectionReports.clear();feedback("Đã xóa mẫu đối chiếu.")})
                     showChoices("Kiểm tra kết nối loa",message+"\n"+diagnostics+"\n"+observationComparison()+
                         (if(routeChangedDuringScan)"\nKết nối đổi giữa lúc đo; không lưu mẫu." else ""),choices)
                 }
@@ -6308,7 +6361,8 @@ class MainActivity : Activity() {
             Choice("Bật loa",enabled=selected && !observationPriority() && powerReady()){if(classic!=null && powerReady())requestPower(true)},
             Choice("Tắt loa",enabled=selected && !observationPriority() && userPowerReady()){if(classic!=null && userPowerReady())requestPower(false)},
             Choice("Mở Bluetooth hệ thống"){openSystemBluetooth()},
-            Choice(if(observationPriority())"Dừng kiểm tra kết nối (LAB)" else "Kiểm tra kết nối loa (LAB)",enabled=selected){if(observationPriority()){stopConnectionObservation();sync()}else withPermission{queueConnectionObservation()}}
+            Choice(if(observationPriority())"Dừng kiểm tra kết nối (LAB)" else "Kiểm tra kết nối loa (LAB)",enabled=selected){if(observationPriority()){stopConnectionObservation();sync()}else withPermission{queueConnectionObservation()}},
+            Choice("Sao chép log kết nối (LAB)",enabled=connectionReports.isNotEmpty()){copyConnectionReport()}
         ))
     }
     private fun wake() = withPermission {
