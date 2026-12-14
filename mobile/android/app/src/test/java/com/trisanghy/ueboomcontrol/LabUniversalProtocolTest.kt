@@ -79,6 +79,21 @@ class LabUniversalProtocolTest {
         check(o.toByteArray().contentEquals(b(2,1,0x60,5,0,0,1,0x61,0,2,1,0x96,5,0,0,1,0x97,0)))
         check(runCatching{session(b(),ByteArrayOutputStream()).setLanguage(LabUniversalProtocol.Profile(9,"1.6.45"),0)}.isFailure)
     }
+    @Test fun officialApkLedModes(){
+        for((mode,code) in LabUniversalProtocol.LedMode.entries.zip(0..3)){
+            val out=ByteArrayOutputStream()
+            session(b(5,0,0,4,0x41,0),out).setMagicLed(p,mode)
+            check(out.toByteArray().contentEquals(b(3,4,0x41,code)))
+        }
+    }
+    @Test fun ledRejectAndWrongProfileNeverReplay(){
+        val out=ByteArrayOutputStream()
+        check(runCatching{session(b(5,0,0,4,0x41,9),out).setMagicLed(p,LabUniversalProtocol.LedMode.FAST)}.isFailure)
+        check(out.toByteArray().contentEquals(b(3,4,0x41,3)))
+        val wrong=ByteArrayOutputStream()
+        check(runCatching{session(b(),wrong).setMagicLed(LabUniversalProtocol.Profile(9,"1.6.45"),LabUniversalProtocol.LedMode.SOLID)}.isFailure)
+        check(wrong.size()==0)
+    }
     @Test fun capturedMagicLedAndGroup(){
         val o=ByteArrayOutputStream()
         val s=session(b(5,0,0,4,0x41,0,4,4,0x15,0,0,3,4,0x2b,1),o)

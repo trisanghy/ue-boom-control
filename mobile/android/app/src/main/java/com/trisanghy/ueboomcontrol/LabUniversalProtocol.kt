@@ -21,6 +21,9 @@ internal object LabUniversalProtocol {
     }
     data class Level(val raw:Int,val maximum:Int)
     data class Eq(val preset:Int,val bands:List<Int>)
+    enum class LedMode(val code:Int,val title:String){
+        OFF(0,"Tắt đèn"), SOLID(1,"Sáng liên tục"), SLOW(2,"Nháy chậm"), FAST(3,"Nháy nhanh")
+    }
     data class Group(val state:Int,val audioOption:Int)
     data class Language(val selected:Int,val supported:List<Int>)
     // Label mapping inferred from the official menu order and the 00/01/02/03 capture.
@@ -154,7 +157,13 @@ internal object LabUniversalProtocol {
             return actual
         }
         fun xup(p:Profile):Boolean {require(p.capturedBoom3);return one(0x042a,0x042b,0..1)==1}
-        fun clearMagicLed(p:Profile){require(p.capturedBoom3);write(0x0441,byteArrayOf(0))}
+        // Official APK 7.22.0.355 classes4.dex: LEDState OFF=0, SOLID=1,
+        // SLOW=2, FAST=3; LegacySPPDevice.setLEDState packs code as one byte.
+        fun setMagicLed(p:Profile,mode:LedMode){
+            require(p.capturedBoom3)
+            write(0x0441,byteArrayOf(mode.code.toByte()))
+        }
+        fun clearMagicLed(p:Profile)=setMagicLed(p,LedMode.OFF)
         fun standby(p:Profile):Boolean {require(p.standbyWrite || p.capturedBoom3);return one(0x01b7,0x01b8,0..1)==1}
         fun setStandby(p:Profile,on:Boolean):Boolean {
             require(p.standbyWrite || (p.capturedBoom3 && on))

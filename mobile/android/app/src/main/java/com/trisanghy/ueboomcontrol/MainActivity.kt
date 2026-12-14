@@ -3053,12 +3053,29 @@ class MainActivity : Activity() {
         val panel=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
         val indicator=label("LED · xem trước trên màn hình",18f,Color.WHITE,true).apply{gravity=Gravity.CENTER;minHeight=dp(70)}
         panel.addBlock(indicator,0)
-        panel.addBlock(label("Chỉ 0441 00 đã có ACK trên BOOM 3. Không gửi mã bật/nháy chưa xác minh.",12f,0xffb6c7ca.toInt()),6)
+        panel.addBlock(label("4 chế độ LED gốc trong APK hãng. Tắt đèn đã kiểm chứng trên loa; 3 chế độ còn lại cần kiểm tra bằng mắt. Nhấn Tắt đèn để dừng.",12f,0xffb6c7ca.toInt()),6)
         val dialog=AlertDialog.Builder(this).setTitle(ui("Đèn Magic · LAB")).setView(panel).setNegativeButton(ui("Đóng"),null).create()
-        panel.addBlock(button("Tắt LED trên loa",false){
-            dialog.dismiss()
-            labUniversalRun(device,{s,p->s.clearMagicLed(p);true}){showUpdateResult("LED","Loa đã ACK 0441 00. Kiểm tra đèn thật trên loa.")}
-        },8)
+        var ledBusy=false
+        val modeButtons=mutableListOf<Button>()
+        val ledResult=label("Chưa gửi lệnh trong phiên này",12f,Color.WHITE)
+        panel.addBlock(ledResult,6)
+        fun setMode(mode:LabUniversalProtocol.LedMode){
+            if(ledBusy || classic!=device || !dialog.isShowing)return
+            ledBusy=true;modeButtons.forEach{it.isEnabled=false}
+            val hex=String.format(java.util.Locale.US,"0441 %02X",mode.code)
+            ledResult.text="Đang gửi "+hex+"…"
+            fun completed(message:String){
+                ledBusy=false
+                if(dialog.isShowing){ledResult.text=message;modeButtons.forEach{it.isEnabled=true}}
+            }
+            labUniversalRun(device,{s,p->s.setMagicLed(p,mode);true},onFailure={reason->
+                completed("Chưa xác nhận "+hex+": "+reason)
+            }){completed("Loa đã ACK "+hex+" · "+mode.title+". Kiểm tra đèn thật trên loa.")}
+        }
+        for(mode in LabUniversalProtocol.LedMode.entries){
+            val b=button(mode.title+" trên loa",false){setMode(mode)}
+            modeButtons.add(b);panel.addBlock(b,6)
+        }
         panel.addBlock(button("Nháy thử trên màn hình",false){
             indicator.alpha=1f;indicator.setTextColor(accent)
             indicator.animate().alpha(0.35f).setDuration(220).withEndAction{indicator.animate().alpha(1f).setDuration(220).start()}.start()
@@ -5438,7 +5455,7 @@ class MainActivity : Activity() {
         settingAction(speaker,"Ngôn ngữ loa","English · Français · Español · Deutsch"){classic?.let{labLanguageMenu(it)} ?: feedback("Kết nối loa trước.")}
         settingAction(speaker,"Magic Button (thử nghiệm)",magicAction().label){magicMenu()}
         settingAction(speaker,"Spotify · 4 preset","Lưu preset và gán Magic"){classic?.let{labSpotifyMenu(it)} ?: feedback("Kết nối loa trước.")}
-        settingAction(speaker,"Đèn Magic · LAB","Tắt LED thật · xem trước nhịp nhạc"){classic?.let{labLedMenu(it)} ?: feedback("Kết nối loa trước.")}
+        settingAction(speaker,"Đèn Magic · LAB","Bật, tắt, nháy chậm/nhanh · LAB"){classic?.let{labLedMenu(it)} ?: feedback("Kết nối loa trước.")}
         settingAction(speaker,"Nghe lệnh Bluetooth và sao chép log","HCI · lọc EQ, Magic, ngôn ngữ, PartyUp của loa đang chọn"){labHciMenu()}
         settingToggle(speaker,"Loa đọc pin khi còn 15%","voiceLowBattery",false)
         settingAction(speaker,"Tự tắt khi ngừng nhạc","Chỉ khi ứng dụng đang mở"){
