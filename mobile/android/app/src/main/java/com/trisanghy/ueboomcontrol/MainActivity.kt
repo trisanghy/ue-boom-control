@@ -323,6 +323,17 @@ class MainActivity : Activity() {
         a2dpRequestedAt=now
         runCatching{adapter?.takeIf{it.isEnabled}?.getProfileProxy(this,a2dpListener,BluetoothProfile.A2DP)}
     }
+    private var a2dpReceiverRegistered=false
+    private val a2dpReceiver=object:BroadcastReceiver(){
+        override fun onReceive(context:Context?,intent:Intent?){
+            if(intent?.action!=BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)return
+            val device=intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+            if(!LabAutoSelection.same(device?.address,classic?.address))return
+            bleTrace("A2DP state="+intent.getIntExtra(BluetoothProfile.EXTRA_STATE,-1))
+            routeCheckedAt=0L
+            routeChanged()
+        }
+    }
     private var routeCheckedAt=0L
     private var routeAddress:String?=null
     private var routeConnected=false
@@ -428,7 +439,7 @@ class MainActivity : Activity() {
             if(classic==null)autoSelectClassic()
             val connected=routedToSpeaker()
             if(wasConnected && !connected){invalidateSoundState();volumeVerified=false;lastVolumeEvidenceAt=0;resetVolumeRecovery()}
-            if(connected && !recoveryRoute){volumeVerified=false;resetVolumeRecovery();lastBatteryAttempt=0;batteryRetryAfter=0;if(wakeRequestedAt!=0L){if(!busy && !gattBusy)scheduleWakeRead(powerEpoch,700L)}else main.postDelayed({if(!autoBattery())autoVolumeRecovery()},200L)}
+            if(connected && !recoveryRoute){if(wakeRequestedAt==0L)volumeVerified=false;resetVolumeRecovery();lastBatteryAttempt=0;batteryRetryAfter=0;if(wakeRequestedAt!=0L){if(!busy && !gattBusy)scheduleWakeRead(powerEpoch,700L)}else main.postDelayed({autoVolumeRecovery();if(!busy && !gattBusy)autoBattery()},200L)}
             if(micState!=0 && !connected)stopMic("Đã mất kết nối loa.")
             sync();QuickControls.refresh(this)
         }
@@ -436,7 +447,7 @@ class MainActivity : Activity() {
 
     private fun freshVolumeEvidence()=volumeVerified && PowerPolicy.fresh(lastVolumeEvidenceAt,SystemClock.elapsedRealtime())
     private fun wantsOff()=PowerPolicy.confirmedConnected(powerRequestedOff,routedToSpeaker() || freshVolumeEvidence())
-    private fun waitingForWake()=PowerPolicy.awaitingWake(wakeRequestedAt,SystemClock.elapsedRealtime(),routedToSpeaker() || freshVolumeEvidence())
+    private fun waitingForWake()=PowerPolicy.awaitingWake(wakeRequestedAt,SystemClock.elapsedRealtime(),PowerPolicy.wakeComplete(routedToSpeaker(),freshVolumeEvidence()))
     private var offRouteSeen=false
     private var offDisconnectedAt=0L
     private var offSettled=false
@@ -453,11 +464,11 @@ class MainActivity : Activity() {
     private fun expirePowerEvidence(){
         val now=SystemClock.elapsedRealtime()
         if(wakeRequestedAt!=0L){
-            if(PowerPolicy.wakeControlConfirmed(freshVolumeEvidence())){wakeRequestedAt=0;wakeReconnectNeeded=false;cancelWakeProbe();feedback("Đã khôi phục kết nối điều khiển loa.")}
+            if(PowerPolicy.wakeComplete(routedToSpeaker(),freshVolumeEvidence())){wakeRequestedAt=0;wakeReconnectNeeded=false;cancelWakeProbe();feedback("Đã kết nối âm thanh và điều khiển loa.")}
             else if(!PowerPolicy.fresh(wakeRequestedAt,now) || wakeProbeAttempts>=PowerPolicy.WAKE_READ_LIMIT && !busy && !gattBusy){
                 wakeRequestedAt=0;cancelWakeProbe();wakeReconnectNeeded=true
                 bleTrace("Wake recovery exhausted; audio="+routedToSpeaker())
-                feedback(if(routedToSpeaker())"Đã kết nối âm thanh · chưa kết nối điều khiển." else "Đã gửi bật · chạm trạng thái để kết nối lại Bluetooth.",8000L)
+                feedback(if(routedToSpeaker())"Đã kết nối âm thanh · chưa kết nối điều khiển." else if(freshVolumeEvidence())"Đã nối điều khiển · chưa nối âm thanh Bluetooth." else "Đã gửi bật · chạm trạng thái để kết nối lại Bluetooth.",8000L)
             }
         }
         if(PowerPolicy.reconnectedAfterOff(powerRequestedOff,offSettled,offRouteSeen,offDisconnectedAt,routedToSpeaker())){
@@ -493,7 +504,7 @@ class MainActivity : Activity() {
         main.postDelayed({if(!destroyed && powerEpoch==token)sync()},1600)
         main.postDelayed({if(!destroyed && powerEpoch==token)sync()},12100)
         main.postDelayed({if(!destroyed && powerEpoch==token){expirePowerEvidence();sync()}},45100)
-        if(on)scheduleWakeRead(token,1200L)
+        if(on)scheduleWakeRead(token,PowerPolicy.wakeRetryDelay(0))
     }
     private var wakeProbeAttempts=0
     private var wakeReconnectNeeded=false
@@ -502,7 +513,7 @@ class MainActivity : Activity() {
         wakeProbeTask?.let{main.removeCallbacks(it)}
         wakeProbeTask=null
     }
-    private fun scheduleWakeRead(token:Int,delay:Long=1200L){
+    private fun scheduleWakeRead(token:Int,delay:Long=PowerPolicy.wakeRetryDelay(0)){
         cancelWakeProbe()
         if(destroyed || !foreground || token!=powerEpoch || wakeProbeAttempts>=PowerPolicy.WAKE_READ_LIMIT || !PowerPolicy.fresh(wakeRequestedAt,SystemClock.elapsedRealtime()))return
         val selected=classic ?: return
@@ -510,7 +521,7 @@ class MainActivity : Activity() {
             wakeProbeTask=null
             if(destroyed || classic!=selected || token!=powerEpoch)return@Runnable
             val blocked=busy || gattBusy || activePower!=null || queuedPower!=null || scanDialog!=null || scanCallback!=null || ScheduleService.running || LabLedService.inFlight || labHciCapture
-            when(PowerPolicy.wakeProbe(wakeRequestedAt,SystemClock.elapsedRealtime(),PowerPolicy.wakeControlConfirmed(freshVolumeEvidence()),foreground,wakeProbeAttempts,blocked)){
+            when(PowerPolicy.wakeProbe(wakeRequestedAt,SystemClock.elapsedRealtime(),PowerPolicy.wakeComplete(routedToSpeaker(),freshVolumeEvidence()),foreground,wakeProbeAttempts,blocked)){
                 PowerPolicy.WakeProbe.STOP->return@Runnable
                 PowerPolicy.WakeProbe.WAIT->{scheduleWakeRead(token,700L);return@Runnable}
                 PowerPolicy.WakeProbe.READ->Unit
@@ -518,13 +529,30 @@ class MainActivity : Activity() {
             val permitted=if(Build.VERSION.SDK_INT>=31)checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED && checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)==PackageManager.PERMISSION_GRANTED else checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
             if(!permitted || adapter?.isEnabled!=true)return@Runnable
             wakeProbeAttempts++
-            // Read only, one bounded socket attempt. No repeat power writes.
-            bleTrace("Wake control read "+wakeProbeAttempts+"/"+PowerPolicy.WAKE_READ_LIMIT+" audio="+routedToSpeaker())
-            direct("Đọc âm lượng",passive=true,testTimeoutSeconds=6,onTransportFailure={reason->bleTrace("Wake control: "+reason)},completion={result->
-                if(result==null && !destroyed && classic==selected && token==powerEpoch){
-                    scheduleWakeRead(token,PowerPolicy.wakeRetryDelay(wakeProbeAttempts))
+            // Android 16 cannot request all Classic profiles like macOS openConnection().
+            // Mac-first approximation: explicitly open the bonded SPP socket and keep
+            // the Classic link briefly alive for OS audio auto-reconnection.
+            // Only then use the existing LAB.104 bounded readback fallback.
+            val macFirst=PowerPolicy.wakeClassicFirst(wakeProbeAttempts)
+            val profile=a2dpProfile
+            val epoch=recoveryEpoch
+            bleTrace("Wake "+(if(macFirst)"Classic-first" else "readback fallback")+" "+wakeProbeAttempts+"/"+PowerPolicy.WAKE_READ_LIMIT+" audio="+routedToSpeaker())
+            direct("Đọc âm lượng",passive=true,testTimeoutSeconds=if(macFirst)8 else 5,onTransportFailure={reason->bleTrace("Wake control: "+reason)},completion={
+                if(!destroyed && classic==selected && token==powerEpoch && wakeRequestedAt!=0L){
+                    routeCheckedAt=0L
+                    if(!PowerPolicy.wakeComplete(routedToSpeaker(),freshVolumeEvidence()))scheduleWakeRead(token,PowerPolicy.wakeRetryDelay(wakeProbeAttempts))
                 }
-            }){readVolume(it)}
+            }){socket->
+                val result=readVolume(socket)
+                if(macFirst){
+                    val until=SystemClock.elapsedRealtime()+2200L
+                    while(epoch==recoveryEpoch && SystemClock.elapsedRealtime()<until &&
+                        runCatching{profile?.getConnectionState(selected)!=BluetoothProfile.STATE_CONNECTED}.getOrDefault(false)){
+                        Thread.sleep(150L)
+                    }
+                }
+                result
+            }
         }
         wakeProbeTask=work;main.postDelayed(work,delay)
     }
@@ -4736,6 +4764,11 @@ class MainActivity : Activity() {
         render()
         android.util.Log.i("BOOM","Dashboard rendered")
         runCatching{audio.registerAudioDeviceCallback(routeCallback,main)}.onFailure{android.util.Log.e("BOOM","Audio callback",it)}
+        runCatching{
+            val filter=IntentFilter(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            if(Build.VERSION.SDK_INT>=33)registerReceiver(a2dpReceiver,filter,Context.RECEIVER_EXPORTED) else registerReceiver(a2dpReceiver,filter)
+            a2dpReceiverRegistered=true
+        }
         if(Build.VERSION.SDK_INT<31 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED) {
             try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; labRestoreAppearance();render();sync() } catch(_:Exception){}
         }
@@ -4949,10 +4982,10 @@ class MainActivity : Activity() {
         ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume
         expirePowerEvidence()
         setTextIfChanged(title,displayName())
-        setTextIfChanged(status,when { activePower==true || queuedPower==true -> "● Đang bật loa";activePower==false || queuedPower==false -> "● Đang tắt loa";waitingForOff() -> "● Đang chờ loa ngắt kết nối";powerRequestedOff -> if(offSettled && offRouteSeen && !routedToSpeaker())"○ Loa đã ngắt kết nối" else "○ Đã gửi tắt · chưa xác nhận";freshVolumeEvidence() -> "● Loa đã kết nối";wakeRequestedAt>0 -> if(routedToSpeaker())"● Đã nối âm thanh · đang nối điều khiển" else "● Đã gửi bật · chờ kết nối";wakeReconnectNeeded -> if(routedToSpeaker())"● Đã nối âm thanh · chạm để nối điều khiển" else "○ Chạm để kết nối lại loa";routedToSpeaker() -> "● Đã nối âm thanh";busy || gattBusy -> "● Đang đồng bộ";classic!=null -> "○ Chưa rõ nguồn";else -> "○ Chưa chọn loa" })
+        setTextIfChanged(status,when { activePower==true || queuedPower==true -> "● Đang bật loa";activePower==false || queuedPower==false -> "● Đang tắt loa";waitingForOff() -> "● Đang chờ loa ngắt kết nối";powerRequestedOff -> if(offSettled && offRouteSeen && !routedToSpeaker())"○ Loa đã ngắt kết nối" else "○ Đã gửi tắt · chưa xác nhận";wakeRequestedAt>0 -> if(routedToSpeaker())"● Đã nối âm thanh · đang nối điều khiển" else if(freshVolumeEvidence())"● Đã nối điều khiển · đang nối âm thanh" else "● Đã gửi bật · chờ kết nối";wakeReconnectNeeded -> if(routedToSpeaker())"● Đã nối âm thanh · chạm để nối điều khiển" else if(freshVolumeEvidence())"● Đã nối điều khiển · chạm để nối âm thanh" else "○ Chạm để kết nối lại loa";freshVolumeEvidence() -> if(routedToSpeaker())"● Loa đã kết nối" else "● Đã nối điều khiển";routedToSpeaker() -> "● Đã nối âm thanh";busy || gattBusy -> "● Đang đồng bộ";classic!=null -> "○ Chưa rõ nguồn";else -> "○ Chưa chọn loa" })
         status.setOnClickListener(if(wakeReconnectNeeded) View.OnClickListener{wakeReconnectMenu()} else null)
         status.isClickable=wakeReconnectNeeded
-        status.visibility=if(wakeReconnectNeeded || wakeRequestedAt>0 || (routedToSpeaker() && !freshVolumeEvidence()))View.VISIBLE else View.GONE
+        status.visibility=if(wakeReconnectNeeded || wakeRequestedAt>0 || routedToSpeaker()!=freshVolumeEvidence())View.VISIBLE else View.GONE
         pin.setTextColor(if(batteryValue!=null)accent else 0xffa6afc3.toInt());batteryIcon(pin,if(batteryValue!=null)accent else 0xffa6afc3.toInt())
         val dimmed=!wantsOff() || activePower==false
         updateBackdrop(dimmed)
@@ -5268,7 +5301,8 @@ class MainActivity : Activity() {
                         if(passive && epoch!=recoveryEpoch)result=null
                         if(classic==device){
                             if(result!=null){
-                                volume=result;volumeVerified=true;lastVolumeEvidenceAt=SystemClock.elapsedRealtime();powerRequestedOff=false;offRequestedAt=0;wakeRequestedAt=0;wakeReconnectNeeded=false;cancelWakeProbe()
+                                volume=result;volumeVerified=true;lastVolumeEvidenceAt=SystemClock.elapsedRealtime();powerRequestedOff=false;offRequestedAt=0
+                                if(wakeRequestedAt==0L && routedToSpeaker()){wakeReconnectNeeded=false;cancelWakeProbe()}
                                 recoveryFailures=0;recoveryDueAt=0
                                 if(result!!>0 && desiredVolume.get()!=0){lastNonzero=result;rememberVolume(result!!)}
                             }else if(volumeOperation || action=="Tắt nguồn" || action=="Chỉnh âm lượng" || action=="Đổi trạng thái tắt tiếng"){
@@ -6244,7 +6278,7 @@ class MainActivity : Activity() {
         labProbeStop()
         stopMagic()
         updateCancellation?.cancel()
-        destroyed=true;labVoiceStop?.invoke();labVoiceWorker.shutdownNow();ScheduleService.uiForeground=false;ScheduleService.uiBusy=busy || gattBusy || liveVolume;Handler(Looper.getMainLooper()).postDelayed({if(!ScheduleService.uiForeground)ScheduleService.uiBusy=false},1500);stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);runCatching{audio.unregisterAudioDeviceCallback(routeCallback)};a2dpProfile?.let{runCatching{adapter?.closeProfileProxy(BluetoothProfile.A2DP,it)}};a2dpProfile=null;artworkWorker.shutdownNow();mediaWorker.shutdownNow();mediaCommands.shutdownNow();maintenanceWorker.shutdownNow();labUploadWorker.shutdownNow();batteryWorker.execute{batteryHistory.close()};batteryWorker.shutdown();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
+        destroyed=true;labVoiceStop?.invoke();labVoiceWorker.shutdownNow();ScheduleService.uiForeground=false;ScheduleService.uiBusy=busy || gattBusy || liveVolume;Handler(Looper.getMainLooper()).postDelayed({if(!ScheduleService.uiForeground)ScheduleService.uiBusy=false},1500);stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);runCatching{audio.unregisterAudioDeviceCallback(routeCallback)};if(a2dpReceiverRegistered)runCatching{unregisterReceiver(a2dpReceiver)};a2dpProfile?.let{runCatching{adapter?.closeProfileProxy(BluetoothProfile.A2DP,it)}};a2dpProfile=null;artworkWorker.shutdownNow();mediaWorker.shutdownNow();mediaCommands.shutdownNow();maintenanceWorker.shutdownNow();labUploadWorker.shutdownNow();batteryWorker.execute{batteryHistory.close()};batteryWorker.shutdown();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
     }
     private fun appearance(){
         val scroll=ScrollView(this)

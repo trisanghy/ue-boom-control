@@ -13,7 +13,11 @@ internal object PowerPolicy {
     fun reconnectedAfterOff(offRequested:Boolean,settled:Boolean,routeSeen:Boolean,disconnectedAt:Long,connected:Boolean)=
         offRequested && settled && routeSeen && disconnectedAt>0 && connected
     const val WAKE_READ_LIMIT=5
-    fun wakeRetryDelay(attempts:Int)=when(attempts){0->1200L;1->1800L;2->2500L;3->3500L;else->4500L}
+    // Mac 0.4.45 opens Classic first at 1.5s, with 3s between attempts.
+    const val MAC_FIRST_LIMIT=3
+    fun wakeClassicFirst(attempt:Int)=attempt in 1..MAC_FIRST_LIMIT
+    fun wakeRetryDelay(attempts:Int)=when(attempts){0->1500L;1,2->3000L;3->1800L;else->2500L}
+    fun wakeComplete(audioConnected:Boolean,controlConfirmed:Boolean)=audioConnected && controlConfirmed
     // Audio routing is evidence of power, not of the control channel.
     fun wakeControlConfirmed(volumeRead:Boolean)=volumeRead
     enum class WakeProbe { STOP, WAIT, READ }

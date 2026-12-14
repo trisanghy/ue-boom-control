@@ -1,0 +1,6 @@
+# LAB.105 — Mac-first reconnect then LAB.104 fallback
+
+Reference: exact Mac 0.4.45 build 47 at 2a2821085adf8925fae73e7dfc9716873cf2d639; Mac 0.4.61 at d50ece0481ac8c09594868d973c8b9988bebfdb9; Mac 0.4.63 restoration b7e4daf46bcbc8bcca7ae46ed100336c0d82d234.
+User confirmed LAB.104 lights both LEDs but media still needs manual connection; control resumes once media is connected.
+Mac uses targeted BLE wake, then IOBluetoothDevice.openConnection at 1.5s and retries at 3s. Android 16 has no equivalent public all-profile connect API; BluetoothDevice.connect is documented for API 37 with privileged permission or companion association. No reflection into hidden APIs, no forced pairing or extra power writes.
+LAB.105 retains the learned host payload, opens existing verified bonded RFCOMM transport first for three attempts and briefly holds the socket following readback to allow OS audio reconnection. Then two bounded existing readback attempts. Separates A2DP from control; A2DP state broadcast and route callbacks resync. No claim that SPP forces A2DP. Audio and control must both confirm for full success; user can tap recovery status if media remains missing. Physical handoff still requires testing.
