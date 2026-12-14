@@ -23,7 +23,7 @@ struct IOSCustomEQDraft: View {
             Picker("Custom EQ", selection: $slot) {
                 ForEach(1...4, id: \.self) { Text("Custom " + String($0)).tag($0) }
             }.pickerStyle(.segmented)
-            TextField(language == "vi" ? "Tên EQ" : "EQ name", text: $name).textFieldStyle(.roundedBorder)
+            TextField(language == "vi" ? "Tên EQ" : ExtraUILanguage.text("EQ name", language), text: $name).textFieldStyle(.roundedBorder)
             ForEach(0..<5, id: \.self) { i in
                 HStack {
                     Text(["Bass","Low Mid","Mid","High Mid","Treble"][i]).font(.caption).frame(width: 64, alignment: .leading)
@@ -31,7 +31,7 @@ struct IOSCustomEQDraft: View {
                     Text(String(format: "%+.1f", MobileLabProtocol.eqDisplay(bands[i]) ?? 0)).font(.caption.monospacedDigit()).frame(width: 42)
                 }
             }
-            Button(language == "vi" ? "Lưu tên và EQ trên iPhone" : "Save name and EQ on iPhone") { save() }.buttonStyle(.bordered)
+            Button(language == "vi" ? "Lưu tên và EQ trên iPhone" : ExtraUILanguage.text("Save name and EQ on iPhone", language)) { save() }.buttonStyle(.bordered)
         }.onAppear { load() }.onChange(of: slot) { _ in load() }
     }
 }

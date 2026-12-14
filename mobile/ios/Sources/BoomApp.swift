@@ -872,18 +872,18 @@ struct Home: View {
                 if let id = ble.selectedEQStorageID {
                     IOSCustomEQDraft(speakerID: id, language: appLanguage).id(id)
                 } else {
-                    Text(appLanguage == "vi" ? "Chọn loa để lưu EQ Custom." : "Select a speaker to save custom EQ.").font(.caption)
+                    Text(appLanguage == "vi" ? "Chọn loa để lưu EQ Custom." : ExtraUILanguage.text("Select a speaker to save custom EQ.", appLanguage)).font(.caption)
                 }
-                Text(appLanguage == "vi" ? "Chỉ lưu trong ứng dụng; chưa thể áp dụng lên loa." : "Saved on this device only; speaker writes are not available.").font(.caption).foregroundStyle(.secondary)
+                Text(appLanguage == "vi" ? "Chỉ lưu trong ứng dụng; chưa thể áp dụng lên loa." : ExtraUILanguage.text("Saved on this device only; speaker writes are not available.", appLanguage)).font(.caption).foregroundStyle(.secondary)
             }
             section("Ngôn ngữ loa")
             card {
                 HStack {
-                    Text(appLanguage == "vi" ? "Ngôn ngữ hiện tại" : "Current language")
+                    Text(appLanguage == "vi" ? "Ngôn ngữ hiện tại" : ExtraUILanguage.text("Current language", appLanguage))
                     Spacer()
-                    Text(appLanguage == "vi" ? "Chưa đọc được" : "Unavailable").foregroundStyle(.secondary)
+                    Text(appLanguage == "vi" ? "Chưa đọc được" : ExtraUILanguage.text("Unavailable", appLanguage)).foregroundStyle(.secondary)
                 }.font(.caption)
-                Text(appLanguage == "vi" ? "iOS chưa có kênh điều khiển giọng loa đã xác minh." : "No verified iOS transport for speaker voice.").font(.caption2).foregroundStyle(.secondary)
+                Text(appLanguage == "vi" ? "iOS chưa có kênh điều khiển giọng loa đã xác minh." : ExtraUILanguage.text("No verified iOS transport for speaker voice.", appLanguage)).font(.caption2).foregroundStyle(.secondary)
             }
             section("Cập nhật ứng dụng")
             card {

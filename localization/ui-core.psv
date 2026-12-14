@@ -118,3 +118,58 @@ Grant Bluetooth permission first.|Autorisez d’abord le Bluetooth.|Concede prim
 Not verified|Non vérifié|Sin verificar|Nicht verifiziert|未確認|未验证
 BLE verified|BLE vérifié|BLE verificado|BLE verifiziert|BLE 確認済み|BLE 已验证
 UI screenshot · CI sample data|Capture d’écran · données CI fictives|Captura · datos de ejemplo de CI|Screenshot · CI-Beispieldaten|画面キャプチャ · CI サンプルデータ|界面截图 · CI 示例数据
+Not identified|Non identifié|Sin identificar|Nicht identifiziert|未識別|未识别
+Compatible speakers|Enceintes compatibles|Altavoces compatibles|Kompatible Lautsprecher|対応スピーカー|兼容音箱
+Change appearance|Modifier l’apparence|Cambiar aspecto|Design ändern|外観を変更|更改外观
+Artwork matched to speaker color|Image assortie à la couleur de l’enceinte|Imagen del color del altavoz|Bild passend zur Lautsprecherfarbe|スピーカーの色に合わせた画像|与音箱颜色匹配的图片
+Hide status and navigation bars|Masquer les barres système|Ocultar barras del sistema|Status- und Navigationsleisten ausblenden|システムバーを非表示|隐藏状态栏和导航栏
+Spectrum (experimental)|Spectre (expérimental)|Espectro (experimental)|Spektrum (experimentell)|スペクトル（実験的）|频谱（实验功能）
+Spectrum style|Style du spectre|Estilo del espectro|Spektrumstil|スペクトルのスタイル|频谱样式
+Album artwork background|Fond avec pochette d’album|Fondo con portada|Albumcover als Hintergrund|アルバムアートの背景|专辑封面背景
+Blur current cover; disable to use speaker color|Flouter la pochette ; désactiver pour utiliser la couleur de l’enceinte|Difuminar portada; desactivar para usar el color del altavoz|Cover weichzeichnen; deaktivieren für Lautsprecherfarbe|カバーをぼかす・オフでスピーカー色を使用|模糊封面；关闭后使用音箱颜色
+Swap microphone and power buttons|Permuter les boutons micro et marche|Intercambiar botones de micrófono y encendido|Mikrofon- und Einschalttaste tauschen|マイクと電源ボタンを入れ替える|交换麦克风和电源按钮
+Power and microphone button size|Taille des boutons marche et micro|Tamaño de botones de encendido y micrófono|Größe der Ein- und Mikrofontasten|電源とマイクボタンのサイズ|电源和麦克风按钮大小
+Button size|Taille des boutons|Tamaño de botones|Tastengröße|ボタンのサイズ|按钮大小
+Announce battery at 15%|Annoncer la batterie à 15 %|Anunciar batería al 15 %|Akkustand bei 15 % ansagen|残量15%で読み上げ|电量15%时播报
+Auto power off when music stops|Arrêt automatique à la fin de la musique|Apagado automático al detener la música|Automatisch ausschalten, wenn Musik stoppt|音楽停止時に自動電源オフ|音乐停止时自动关机
+Only while the app is open|Uniquement lorsque l’application est ouverte|Solo con la aplicación abierta|Nur bei geöffneter App|アプリ起動中のみ|仅应用打开时
+Never auto power off|Ne jamais éteindre automatiquement|Nunca apagar automáticamente|Nie automatisch ausschalten|自動電源オフなし|从不自动关机
+Allow background schedules|Autoriser les programmations en arrière-plan|Permitir horarios en segundo plano|Zeitpläne im Hintergrund erlauben|バックグラウンドのスケジュールを許可|允许后台定时任务
+Android battery and alarm permissions|Autorisations de batterie et d’alarmes Android|Permisos de batería y alarmas de Android|Android-Akku- und Alarmberechtigungen|Android のバッテリーとアラーム権限|Android 电池和闹钟权限
+Background permissions|Autorisations en arrière-plan|Permisos en segundo plano|Hintergrundberechtigungen|バックグラウンド権限|后台权限
+Disable battery optimization|Désactiver l’optimisation de la batterie|Desactivar optimización de batería|Akkuoptimierung deaktivieren|バッテリー最適化を無効にする|关闭电池优化
+Allow exact alarms|Autoriser les alarmes exactes|Permitir alarmas exactas|Exakte Alarme erlauben|正確なアラームを許可|允许精确闹钟
+Android already supports exact alarms.|Android prend déjà en charge les alarmes exactes.|Android ya admite alarmas exactas.|Android unterstützt bereits exakte Alarme.|Android は正確なアラームに対応済みです。|Android 已支持精确闹钟。
+Chart, voltage and battery life|Graphique, tension et autonomie|Gráfico, voltaje y autonomía|Diagramm, Spannung und Akkulaufzeit|グラフ・電圧・駆動時間|图表、电压和续航
+Connect a speaker first.|Connectez d’abord une enceinte.|Conecta un altavoz primero.|Zuerst einen Lautsprecher verbinden.|先にスピーカーを接続してください。|请先连接音箱。
+Media access|Accès aux médias|Acceso multimedia|Medienzugriff|メディアアクセス|媒体访问权限
+Granted|Autorisé|Concedido|Erteilt|許可済み|已授权
+Not granted|Non autorisé|No concedido|Nicht erteilt|未許可|未授权
+Check and download update|Vérifier et télécharger la mise à jour|Buscar y descargar actualización|Update suchen und herunterladen|更新を確認してダウンロード|检查并下载更新
+Project links|Liens du projet|Enlaces del proyecto|Projektlinks|プロジェクトのリンク|项目链接
+Contribute / Pull request|Contribuer / Pull request|Contribuir / Pull request|Mitwirken / Pull Request|貢献 / プルリクエスト|贡献 / 拉取请求
+Share app|Partager l’application|Compartir aplicación|App teilen|アプリを共有|分享应用
+Independent Ultimate Ears speaker controller. Not an official Logitech app.|Contrôleur indépendant pour enceintes Ultimate Ears. Application non officielle de Logitech.|Controlador independiente para altavoces Ultimate Ears. No es una aplicación oficial de Logitech.|Unabhängige Ultimate-Ears-Lautsprechersteuerung. Keine offizielle Logitech-App.|Ultimate Ears スピーカー用の独立した操作アプリです。Logitech 公式アプリではありません。|独立的 Ultimate Ears 音箱控制器，非 Logitech 官方应用。
+Battery health|État de santé de la batterie|Salud de batería|Akkuzustand|バッテリーの状態|电池健康
+Charger status|État du chargeur|Estado del cargador|Ladegerätstatus|充電器の状態|充电器状态
+Reading EQ…|Lecture de l’EQ…|Leyendo EQ…|EQ wird gelesen…|EQ を読み取り中…|正在读取均衡器…
+Swipe to change EQ · drag points to save Custom|Balayez pour changer d’EQ · faites glisser les points pour enregistrer le profil|Desliza para cambiar EQ · arrastra puntos para guardar perfil|Wischen für EQ-Wechsel · Punkte ziehen zum Speichern|スワイプで EQ 切替・点をドラッグして保存|滑动切换均衡器 · 拖动节点保存自定义
+Language confirmed|Langue confirmée|Idioma confirmado|Sprache bestätigt|言語を確認済み|语言已确认
+Test battery announcement|Tester l’annonce de batterie|Probar anuncio de batería|Akkuansage testen|バッテリー読み上げを試す|测试电量播报
+Choose another language|Choisir une autre langue|Elegir otro idioma|Andere Sprache wählen|別の言語を選択|选择其他语言
+Select a speaker first.|Sélectionnez d’abord une enceinte.|Selecciona un altavoz primero.|Zuerst einen Lautsprecher auswählen.|先にスピーカーを選択してください。|请先选择音箱。
+Rename|Renommer|Renombrar|Umbenennen|名前を変更|重命名
+Check|Vérifier|Comprobar|Prüfen|確認|检查
+Confirm changes|Confirmer les modifications|Confirmar cambios|Änderungen bestätigen|変更を確認|确认更改
+Date and time|Date et heure|Fecha y hora|Datum und Uhrzeit|日時|日期和时间
+Select action|Choisir une action|Elegir acción|Aktion auswählen|操作を選択|选择操作
+Speaker volume unavailable.|Volume de l’enceinte indisponible.|Volumen del altavoz no disponible.|Lautsprecherlautstärke nicht verfügbar.|スピーカー音量を取得できません。|无法读取音箱音量。
+Speaker not ready.|Enceinte non prête.|Altavoz no listo.|Lautsprecher nicht bereit.|スピーカーの準備ができていません。|音箱尚未就绪。
+Bluetooth busy. Try again later.|Bluetooth occupé. Réessayez plus tard.|Bluetooth ocupado. Inténtalo más tarde.|Bluetooth beschäftigt. Später erneut versuchen.|Bluetooth は使用中です。後で再試行してください。|蓝牙忙，请稍后重试。
+No speaker selected.|Aucune enceinte sélectionnée.|Ningún altavoz seleccionado.|Kein Lautsprecher ausgewählt.|スピーカーが選択されていません。|未选择音箱。
+No paired UE speakers found.|Aucune enceinte UE associée trouvée.|No se encontraron altavoces UE vinculados.|Keine gekoppelten UE-Lautsprecher gefunden.|ペアリング済みの UE スピーカーがありません。|未找到已配对的 UE 音箱。
+Read model, color and firmware|Lire le modèle, la couleur et le micrologiciel|Leer modelo, color y firmware|Modell, Farbe und Firmware lesen|モデル・色・ファームウェアを取得|读取型号、颜色和固件
+Select a speaker to save custom EQ.|Sélectionnez une enceinte pour enregistrer un EQ personnalisé.|Selecciona un altavoz para guardar un EQ personalizado.|Lautsprecher wählen, um benutzerdefinierten EQ zu speichern.|カスタム EQ を保存するスピーカーを選択してください。|请选择音箱以保存自定义均衡器。
+Saved on this device only; speaker writes are not available.|Enregistré sur cet appareil uniquement ; écriture sur l’enceinte indisponible.|Guardado solo en este dispositivo; no se puede escribir en el altavoz.|Nur auf diesem Gerät gespeichert; Schreiben auf den Lautsprecher nicht verfügbar.|このデバイスにのみ保存されます。スピーカーへの書き込みはできません。|仅保存在本设备，无法写入音箱。
+No verified iOS transport for speaker voice.|Aucun transport iOS vérifié pour la voix de l’enceinte.|No hay transporte iOS verificado para la voz del altavoz.|Keine verifizierte iOS-Verbindung für die Lautsprecherstimme.|スピーカー音声用の iOS 通信方式は未確認です。|尚无经过验证的 iOS 音箱语音传输方式。
+Save name and EQ on iPhone|Enregistrer le nom et l’EQ sur l’iPhone|Guardar nombre y EQ en iPhone|Name und EQ auf dem iPhone speichern|名前と EQ を iPhone に保存|在 iPhone 上保存名称和均衡器
