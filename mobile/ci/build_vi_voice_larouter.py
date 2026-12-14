@@ -49,16 +49,20 @@ def synthesize(key, n, raw):
 def main():
     assert len({phrase(n) for n in range(101)}) == 101
     assert number(15) == "mười lăm" and number(21) == "hai mươi mốt"
+    odd = list(range(1, 100, 2))
+    assert len(odd) == 50
+    credits = sum(len(phrase(n)) for n in odd) * 3.168
+    assert credits <= 5000, "Odd batch exceeds estimated weekly budget"
     if "--check" in sys.argv:
-        print("101 unique phrases; estimated HD credits:", sum(len(phrase(n)) for n in range(101))*3.168)
+        print(f"50 odd phrases (1–99); estimated HD credits: {credits:.3f}")
         return
     key = os.environ.get("LAROUTER_API_KEY", "").strip()
     if not key:
         sys.exit("Missing GitHub Actions secret LAROUTER_API_KEY. No requests sent.")
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
-    asset = out / "boom-voice-vi-female-v3.zip"
+    asset = out / "boom-voice-vi-female-v3-odd.zip"
     # Start with a representative sample; never fall back to another voice.
-    order = [85] + [n for n in range(101) if n != 85]
+    order = [85] + [n for n in odd if n != 85]
     durations = []
     with zipfile.ZipFile(asset, "w", zipfile.ZIP_DEFLATED) as archive:
         for n in order:
@@ -78,14 +82,14 @@ def main():
             assert wav.stat().st_size <= 512 * 1024
             durations.append(duration)
             archive.write(wav, wav.name)
-            if n in (0, 15, 21, 85, 100):
+            if n in (1, 15, 21, 85, 99):
                 (out / f"sample-{n:03d}.wav").write_bytes(wav.read_bytes())
             wav.unlink(); raw.unlink()
             print(f"{n:03d}: {duration:.2f}s {phrase(n)}", flush=True)
     assert asset.stat().st_size <= 32 * 1024 * 1024
     (out / (asset.name + ".sha256")).write_text(hashlib.sha256(asset.read_bytes()).hexdigest() + "\n")
     (out / "VOICE-SOURCE.txt").write_text(
-        f"LaRouter {MODEL}; exact voice ID {VOICE}; atempo=0.90; 101 full phrases.\n"
+        f"LaRouter {MODEL}; exact voice ID {VOICE}; atempo=0.90; 50 odd-numbered phrases (1–99).\n"
         f"Mean duration {sum(durations)/len(durations):.2f}s.\n"
         "https://larouter.lapage.vn/vi/text-to-speech\n", encoding="utf-8")
 

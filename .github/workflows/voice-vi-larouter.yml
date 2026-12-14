@@ -1,4 +1,4 @@
-name: BOOM Vietnamese voice V3 LaRouter HD
+name: BOOM Vietnamese voice V3 LaRouter HD · odd batch
 on:
   push:
     branches: [experiment/ue-boom-lab]
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: boom-voice-vi-female-v3
+  group: boom-voice-vi-female-v3-odd
   cancel-in-progress: false
 jobs:
   voice:
@@ -32,7 +32,7 @@ jobs:
           LAROUTER_API_KEY: ${{ secrets.LAROUTER_API_KEY }}
         run: |
           set -euo pipefail
-          if gh release view voice-vi-female-v3 >/dev/null 2>&1; then
+          if gh release view voice-vi-female-v3-odd >/dev/null 2>&1; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           elif [ -z "$LAROUTER_API_KEY" ]; then
             echo "::error::Missing repository Actions secret LAROUTER_API_KEY. No API requests sent."
@@ -54,11 +54,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.gate.outputs.run == 'true'
         with:
-          name: BOOM-Voice-Vietnamese-V3
+          name: BOOM-Voice-Vietnamese-V3-ODD
           path: dist/voice/
       - name: Publish optional pack
         if: steps.gate.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create voice-vi-female-v3 dist/voice/* --target "$GITHUB_SHA" --title "BOOM Voice · LaRouter HD V3" --notes "Exact requested voice A5w1fw5x0uXded1LDvZp, larouter-tts-hd. 101 full Vietnamese battery phrases, tempo 90%, five samples. Optional app audio, not firmware." --prerelease --latest=false
+          gh release create voice-vi-female-v3-odd dist/voice/* --target "$GITHUB_SHA" --title "BOOM Voice · LaRouter HD V3 · odd batch" --notes "Exact requested voice A5w1fw5x0uXded1LDvZp, larouter-tts-hd. 50 odd Vietnamese battery phrases (1–99), tempo 90%, five samples. Partial pack for review and later assembly; not installable as the full app pack." --prerelease --latest=false
