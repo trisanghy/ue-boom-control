@@ -39,6 +39,20 @@ class MainActivity : Activity() {
     private val batteryId = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
     private val batteryService = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
     private val prefs by lazy { getSharedPreferences("boom",MODE_PRIVATE) }
+    private fun languageCode()=UiLanguage.normalize(prefs.getString(UiLanguage.key,null))
+    private fun ui(value:String)=UiLanguage.text(value,languageCode())
+    private fun languageMenu(){
+        showChoices("Ngôn ngữ ứng dụng",choices=UiLanguage.choices.map{(code,name)->
+            Choice(name,selected=languageCode()==code){
+                if(languageCode()!=code){
+                    prefs.edit().putString(UiLanguage.key,code).apply()
+                    val offset=settingsScroll?.scrollY ?: 0
+                    settingsDialog?.dismiss()
+                    render();settings(offset)
+                }
+            }
+        })
+    }
     private val adapter get() = getSystemService(BluetoothManager::class.java).adapter
     private val audio get() = getSystemService(AudioManager::class.java)
     private data class Finish(val id:String,val name:String,val fabric:Int,val cap:Int)
@@ -3338,7 +3352,7 @@ class MainActivity : Activity() {
     private fun dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
     private fun bg(color: Int, radius: Int=24) = GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat() }
     private fun label(text: String, size: Float, color: Int=Color.WHITE, bold: Boolean=false) = TextView(this).apply {
-        this.text=text; textSize=size; setTextColor(color); if(bold) typeface=Typeface.create("sans-serif-medium",Typeface.BOLD)
+        this.text=ui(text); textSize=size; setTextColor(color); if(bold) typeface=Typeface.create("sans-serif-medium",Typeface.BOLD)
     }
     private class SmoothCircle(color:Int):android.graphics.drawable.Drawable(){
         private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{this.color=color}
@@ -3462,7 +3476,7 @@ class MainActivity : Activity() {
         setOnClickListener{tapHaptic(this);batteryDashboard()};installPressFeedback(this)
     }
     private fun button(text: String, primary: Boolean=false, click: () -> Unit):Button = VectorButton().apply {
-        this.text=text; isAllCaps=false; textSize=13f; minHeight=dp(44); minimumHeight=dp(44); setPadding(dp(8),0,dp(8),0);stateListAnimator=null
+        this.text=ui(text); isAllCaps=false; textSize=13f; minHeight=dp(44); minimumHeight=dp(44); setPadding(dp(8),0,dp(8),0);stateListAnimator=null
         setTextColor(if(primary) 0xff092321.toInt() else Color.WHITE)
         background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg(if(primary) accent else controlColor,12),null); setOnClickListener { tapHaptic(this);click() };installPressFeedback(this)
     }
@@ -3692,7 +3706,7 @@ class MainActivity : Activity() {
         }
         return super.dispatchTouchEvent(ev)
     }
-    private fun setTextIfChanged(view:TextView,value:String){if(view.text.toString()!=value)view.text=value}
+    private fun setTextIfChanged(view:TextView,value:String){val translated=ui(value);if(view.text.toString()!=translated)view.text=translated}
     private fun sync() {
         if(destroyed) return
         ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume
@@ -3740,7 +3754,7 @@ class MainActivity : Activity() {
         speakerArt.isEnabled=true
     }
     private var feedbackGeneration=0
-    private fun feedback(message:String,duration:Long=3800L){if(destroyed)return;lastDetail=message;if(::detail.isInitialized)detail.text=message;val token=++feedbackGeneration;if(immersive && micState==0){micStateLabel?.text=message;main.postDelayed({if(!destroyed && feedbackGeneration==token && micState==0)micStateLabel?.text=""},duration)}}
+    private fun feedback(message:String,duration:Long=3800L){if(destroyed)return;lastDetail=message;if(::detail.isInitialized)detail.text=ui(message);val token=++feedbackGeneration;if(immersive && micState==0){micStateLabel?.text=ui(message);main.postDelayed({if(!destroyed && feedbackGeneration==token && micState==0)micStateLabel?.text=""},duration)}}
     private fun note(s: String) {
         lastDetail=s
         if(!destroyed && ::detail.isInitialized)detail.text=s
@@ -3790,7 +3804,7 @@ class MainActivity : Activity() {
     private fun showChoices(heading:String,description:String="",choices:List<Choice>){
         val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
         val scroll=ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(box)}
-        val dialog=AlertDialog.Builder(this).setTitle(heading).setView(scroll).setNegativeButton("Đóng",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui(heading)).setView(scroll).setNegativeButton(ui("Đóng"),null).create()
         if(description.isNotEmpty())box.addBlock(label(description,12f,0xffb6c7ca.toInt()),0)
         for(choice in choices)box.addBlock(choiceRow(choice.copy(action={dialog.dismiss();choice.action()})),8)
         showThemedDialog(dialog)
@@ -4655,6 +4669,8 @@ class MainActivity : Activity() {
         stopMagic()
         val box=column().apply{setPadding(dp(14),0,dp(14),dp(14))}
         val scroll=ScrollView(this).apply{addView(box);isVerticalScrollBarEnabled=false}
+        val language=settingsSection(box,"Ngôn ngữ ứng dụng")
+        settingAction(language,"Ngôn ngữ",UiLanguage.choices.first{it.first==languageCode()}.second){languageMenu()}
         val connection=settingsSection(box,"Kết nối")
         settingAction(connection,"Chọn loa",if(classic!=null)displayName() else "Chưa chọn loa"){choose()}
         val detected=classic?.address?.let{labCachedCode(it)}?.let{LabIdentity.lookup(it)}
@@ -4733,7 +4749,7 @@ class MainActivity : Activity() {
                 }
             ))
         }
-        val dialog=AlertDialog.Builder(this).setTitle("Cài đặt").setView(scroll).setPositiveButton("Xong",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Cài đặt")).setView(scroll).setPositiveButton(ui("Xong"),null).create()
         settingsDialog=dialog;settingsScroll=scroll
         showThemedDialog(dialog){if(settingsDialog===dialog){settingsDialog=null;settingsScroll=null;settingsScheduleRow=null}}
         scroll.post{scroll.scrollTo(0,scrollOffset)}
