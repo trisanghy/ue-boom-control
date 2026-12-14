@@ -9,6 +9,17 @@ class LabUniversalProtocolTest {
     private fun b(vararg a:Int)=a.map{it.toByte()}.toByteArray()
     private fun session(input:ByteArray,out:ByteArrayOutputStream)=LabUniversalProtocol.Session(ByteArrayInputStream(input),out)
     private val p=LabUniversalProtocol.Profile(8,"1.4.38")
+    @Test fun eqMenuSurvivesColdStart(){
+        check(LabUniversalProtocol.eqMenuAvailable("BOOM 3"))
+        check(LabUniversalProtocol.eqMenuAvailable("MEGABOOM 3"))
+        check(!LabUniversalProtocol.eqMenuAvailable("BOOM 4"))
+        check(!LabUniversalProtocol.eqMenuAvailable(null))
+        check(LabUniversalProtocol.menuHint("BOOM 3","1.4.38")==p)
+        check(LabUniversalProtocol.menuHint("BOOM 3",null)?.eqWrite==false)
+        check(LabUniversalProtocol.menuHint("BOOM 3","1.4.39")?.eqWrite==false)
+        check(LabUniversalProtocol.menuHint("BOOM 3","unknown")?.firmware==null)
+        check(LabUniversalProtocol.menuHint("BOOM 4","1.4.38")==null)
+    }
     @Test fun legacyIdentity(){val o=ByteArrayOutputStream();check(session(b(4,1,0xbf,1,0x13,5,0,4,1,4,38),o).identify("BOOM 3")==p);check(o.toByteArray().contentEquals(b(2,1,0xbe,2,0,3)))}
     @Test fun actualHardwareRevisionIgnored(){val o=ByteArrayOutputStream();check(session(b(6,1,0x71,0,0x13,255,255,4,1,0xbf,1,0x13,5,0,4,1,4,38),o).identify("BOOM 3")==p)}
     @Test fun cppStops(){val o=ByteArrayOutputStream();check(runCatching{session(b(4,1,0xbf,4,0x6a),o).identify()}.isFailure);check(o.size()==3)}

@@ -2558,9 +2558,20 @@ class MainActivity : Activity() {
     // Fresh full-width finish identity + live firmware gate every new control; hardware revision is not a model ID.
     private val labUniversalProfiles=mutableMapOf<String,LabUniversalProtocol.Profile>()
     private fun labUniversalCandidate(device:BluetoothDevice)=LabUniversalProtocol.candidate(labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model})
+    // Cached identification is for opening menus and local drafts only.
+    // Every actual command still calls Session.identify on the live socket.
+    private fun labUniversalMenuProfile(device:BluetoothDevice):LabUniversalProtocol.Profile? =
+        labUniversalProfiles[device.address] ?: LabUniversalProtocol.menuHint(
+            labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model},
+            labCachedInfo(device.address,"firmware"))
     private fun <T:Any> labUniversalRun(device:BluetoothDevice,operation:(LabUniversalProtocol.Session,LabUniversalProtocol.Profile)->T,onFailure:(String)->Unit={},done:(T)->Unit){
         if(destroyed || !foreground || classic!=device || !labUniversalCandidate(device)){val reason="Cần kết nối loa Legacy đã nhận diện.";feedback(reason);onFailure(reason);return}
-        if(connectionBusy() || labQueuedAction!=null || waitingForOff() || scanDialog!=null || scanCallback!=null || powerRequestedOff){val reason="Bluetooth chưa sẵn sàng. Thử lại khi loa đang bật và rảnh.";feedback(reason);onFailure(reason);return}
+        if(powerRequestedOff){val reason="Bật loa trước khi điều khiển EQ.";feedback(reason);onFailure(reason);return}
+        if(labQueuedAction!=null){val reason="Đang có lệnh LAB chờ xử lý.";feedback(reason);onFailure(reason);return}
+        if(connectionBusy() || waitingForOff() || scanDialog!=null || scanCallback!=null){
+            labWhenReady(device){labUniversalRun(device,operation,onFailure,done)}
+            return
+        }
         val expectedModel=labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model}
         var result:T?=null
         var profile:LabUniversalProtocol.Profile?=null
@@ -2568,7 +2579,11 @@ class MainActivity : Activity() {
         direct("Đọc thông tin bổ sung",completion={
             if(!destroyed && foreground && classic==device){
                 val verified=profile
-                if(verified!=null)labUniversalProfiles[device.address]=verified else labUniversalProfiles.remove(device.address)
+                if(verified!=null){
+                    labUniversalProfiles[device.address]=verified
+                    verified.firmware?.let{prefs.edit().putString("lab.info.firmware."+device.address,it).putLong("lab.infoAt.firmware."+device.address,System.currentTimeMillis()).apply()}
+                }
+                // A transient socket failure must not erase the last verified menu profile.
                 val value=result
                 if(value!=null)done(value) else {val reason=failure ?: "Chưa xác minh được thao tác; không tự gửi lại.";feedback(reason);onFailure(reason)}
             }
@@ -2585,22 +2600,22 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun labUniversalMenu(autoProbe:Boolean=true){
+    private fun labUniversalMenu(failure:String?=null){
         val device=classic ?: run{feedback("Chọn loa trước.");return}
+        val model=labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model}
         val candidate=labUniversalCandidate(device)
-        val p=labUniversalProfiles[device.address]
-        if(autoProbe && (p==null || p.firmware==null) && candidate && foreground && !connectionBusy() && labQueuedAction==null && scanDialog==null && scanCallback==null && !powerRequestedOff && (routedToSpeaker() || freshVolumeEvidence())){
-            labUniversalRun(device,{_,fresh->fresh},onFailure={labUniversalMenu(false)}){labUniversalMenu(false)}
-            return
-        }
-        val summary=if(p==null)(labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model} ?: "Chưa nhận diện loa")+" · Chưa xác minh giao thức trực tiếp" else p.model+" · "+p.family+" · Firmware "+(p.firmware ?: "chưa đọc")
-        showChoices("Giao thức và âm thanh LAB",summary+"\nChức năng mới cần xác nhận thực tế. CPP chưa có bộ mã hoàn chỉnh.",listOf(
-            Choice("Đọc lại model và giao thức","Tự nhận diện mã loa và firmware",false,candidate){labUniversalRun(device,{_,fresh->fresh},onFailure={labUniversalMenu(false)}){labUniversalMenu(false)}},
-            Choice("Kiểm tra âm lượng 16/32 nấc","Chỉ đọc; chuyển 16 nấc khi có ACK không hỗ trợ",false,p?.family=="Legacy"){labUniversalRun(device,{s,fresh->s.level(fresh)}){v->showUpdateResult("Âm lượng firmware","Nấc "+v.raw+"/"+v.maximum+" · "+((100f*v.raw/v.maximum).roundToInt())+"%")}},
-            Choice("EQ trực tiếp trên loa","Preset và 5 dải; thử nghiệm trên firmware đủ điều kiện",false,p?.eqRead==true){labUniversalEq(device)},
-            Choice("Âm báo loa","Tự đọc trạng thái và xác minh sau khi thay đổi",false,p?.eqRead==true){readOrSetSound(device,null)},
+        val live=labUniversalProfiles[device.address]
+        val p=labUniversalMenuProfile(device)
+        val eqCandidate=LabUniversalProtocol.eqMenuAvailable(model)
+        val summary=if(p==null)(model ?: "Chưa nhận diện loa")+" · Chưa xác minh giao thức trực tiếp"
+            else p.model+" · "+p.family+" · Firmware "+(p.firmware ?: "chưa đọc")+(if(live==null)" · thông tin đã lưu" else "")
+        showChoices("Giao thức và âm thanh LAB",listOfNotNull(summary,failure,"Tự xác minh lại trước mỗi thao tác.").joinToString("\n"),listOf(
+            Choice("Đọc lại model và giao thức","Tự nhận diện mã loa và firmware",false,candidate){labUniversalRun(device,{_,fresh->fresh},onFailure={labUniversalMenu(it)}){labUniversalMenu()}},
+            Choice("Kiểm tra âm lượng 16/32 nấc","Tự xác minh rồi đọc",false,candidate){labUniversalRun(device,{s,fresh->s.level(fresh)},onFailure={labUniversalMenu(it)}){v->showUpdateResult("Âm lượng firmware","Nấc "+v.raw+"/"+v.maximum+" · "+((100f*v.raw/v.maximum).roundToInt())+"%")}},
+            Choice("EQ trực tiếp trên loa","Preset và 5 dải · tự xác minh khi mở",false,eqCandidate){labUniversalEq(device)},
+            Choice("Âm báo loa","Tự đọc trạng thái và xác minh sau khi thay đổi",false,eqCandidate){readOrSetSound(device,null)},
             Choice("Bluetooth Standby","BOOM 2 firmware 2.4.7 · có thể mất bật từ xa",false,p?.standbyWrite==true){labUniversalStandby(device)},
-            Choice("Đọc trạng thái PartyUp","MEGABOOM 3 firmware 1.6.45 · chưa điều khiển nhóm",false,p?.groupRead==true){labUniversalRun(device,{s,fresh->s.group(fresh)}){g->showUpdateResult("PartyUp","Trạng thái: "+g.state+" · chế độ âm thanh: 0x"+g.audioOption.toString(16))}},
+            Choice("Đọc trạng thái PartyUp","MEGABOOM 3 firmware 1.6.45 · chưa điều khiển nhóm",false,p?.groupRead==true){labUniversalRun(device,{s,fresh->s.group(fresh)},onFailure={labUniversalMenu(it)}){g->showUpdateResult("PartyUp","Trạng thái: "+g.state+" · chế độ âm thanh: 0x"+g.audioOption.toString(16))}},
             Choice("Thông tin pin và phần cứng","Dùng các công cụ LAB đã có"){labAdvancedMenu()},
             Choice("Cơ sở dữ liệu giao thức","165 opcode Legacy · CPP đang nghiên cứu"){openProjectLink("https://github.com/trisanghy/ue-boom-control/blob/research/ue-universal-protocol-20261213/research/ue-universal-protocol.json")}
         ))
@@ -2608,14 +2623,14 @@ class MainActivity : Activity() {
     private fun labUniversalEq(device:BluetoothDevice){
         // The preset and custom table are independent queries. Never hide the menu
         // just because one of the speaker's EQ operations is unsupported.
-        labUniversalRun(device,{s,p->p to s.preset(p)},onFailure={reason->labEqMenu(device,labUniversalProfiles[device.address],null,reason)}){pair->
+        labUniversalRun(device,{s,p->p to s.preset(p)},onFailure={reason->labEqMenu(device,labUniversalMenuProfile(device),null,reason)}){pair->
             labEqMenu(device,pair.first,pair.second,null)
         }
     }
     private fun labEqSlot(device:BluetoothDevice,slot:Int)="lab.eq."+device.address+"."+slot
     private fun labEqMenu(device:BluetoothDevice,p:LabUniversalProtocol.Profile?,preset:Int?,failure:String?){
         if(destroyed || !foreground || classic!=device)return
-        val profile=p ?: labUniversalProfiles[device.address]
+        val profile=p ?: labUniversalMenuProfile(device)
         val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
         var selected=preset?.takeIf{it in 0..4} ?: 0
         val header=label("",18f,Color.WHITE,true).apply{gravity=Gravity.CENTER}
@@ -2648,7 +2663,7 @@ class MainActivity : Activity() {
         // Replace apply handler so the old dialog cannot remain behind the result.
         nav.getChildAt(1).setOnClickListener{
             if(selected==4){feedback("Chọn Custom 1–4 để áp dụng.");return@setOnClickListener}
-            if(profile?.eqWrite!=true || preset==null){feedback("Chưa xác minh quyền ghi EQ.");return@setOnClickListener}
+            if(profile?.eqWrite!=true){feedback("Chưa xác minh quyền ghi EQ.");return@setOnClickListener}
             val target=selected;dialog.dismiss()
             labUniversalRun(device,{s,fresh->require(fresh==profile);s.setPreset(fresh,target)},onFailure={reason->labEqMenu(device,profile,null,reason)}){v->labEqMenu(device,profile,v,null)}
         }

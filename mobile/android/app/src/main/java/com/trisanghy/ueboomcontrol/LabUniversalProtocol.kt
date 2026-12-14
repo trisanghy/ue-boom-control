@@ -23,6 +23,12 @@ internal object LabUniversalProtocol {
     class Rejected(val status:Int):IOException("Loa từ chối lệnh: $status")
     val presets=listOf("Out Loud","Vocal","Intimate","Bass Boost","Custom")
     fun candidate(model:String?)=model in listOf("BOOM","BOOM 2","BOOM 3","MEGABOOM","MEGABOOM 3")
+    fun eqMenuAvailable(model:String?)=model in listOf("BOOM 3","MEGABOOM 3")
+    // Only a UI hint. Session.identify remains mandatory before every command.
+    fun menuHint(model:String?,firmware:String?):Profile?{
+        val id=when(model){"MEGABOOM"->3;"BOOM 2"->4;"BOOM 3"->8;"MEGABOOM 3"->9;else->return null}
+        return Profile(id,firmware?.takeIf{it.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+"))})
+    }
     private fun u(b:Byte)=b.toInt() and 255
     internal fun packet(code:Int,body:ByteArray=byteArrayOf()):ByteArray {
         require(code in 0..65535 && body.size<=253)
