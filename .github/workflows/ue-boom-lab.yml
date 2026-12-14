@@ -151,6 +151,13 @@ jobs:
           else
             gh release create "$tag" "dist/lab/$apk" dist/lab/SHA256SUMS.txt dist/lab/SIGNING.txt dist/lab/CERTIFICATE-SHA256.txt --target "$GITHUB_SHA" --title "BOOM Control LAB $version" --notes "Verified LAB CI from $GITHUB_SHA. Independent test app; not a stable update." --prerelease --latest=false
           fi
+      - name: Publish verified public LAB update index
+        if: success() && github.ref == 'refs/heads/experiment/ue-boom-lab'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash mobile/ci/publish-lab-update-index.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

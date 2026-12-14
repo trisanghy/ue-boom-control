@@ -9,6 +9,16 @@ class LabUpdatePolicyTest {
         assertFalse(LabUpdatePolicy.newer("0.4.36","0.4.35-lab.6"))
         assertFalse(LabUpdatePolicy.newer("0.4.35-lab.5","0.4.35-lab.6"))
     }
+    @Test fun publicIndexIsIsolated(){
+        assertEquals("0.4.35-lab.114",LabUpdatePolicy.indexVersion(1,"lab","lab-android-v0.4.35-lab.114"))
+        assertNull(LabUpdatePolicy.indexVersion(1,"stable","lab-android-v0.4.35-lab.114"))
+        assertNull(LabUpdatePolicy.indexVersion(1,"lab","android-v0.4.103"))
+        assertNull(LabUpdatePolicy.indexVersion(2,"lab","lab-android-v0.4.35-lab.114"))
+        assertTrue(LabUpdatePolicy.validAsset("a".repeat(64),123L))
+        assertFalse(LabUpdatePolicy.validAsset("a".repeat(63),123L))
+        assertFalse(LabUpdatePolicy.validAsset("a".repeat(64),0L))
+        assertFalse(LabUpdatePolicy.validAsset("a".repeat(64),81L*1024*1024))
+    }
     @Test fun isolatedChannel(){
         assertNull(LabUpdatePolicy.versionFromTag("android-v0.4.36"))
         assertEquals("0.4.35-lab.6",LabUpdatePolicy.versionFromTag("lab-android-v0.4.35-lab.6"))

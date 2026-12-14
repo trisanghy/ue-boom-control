@@ -9,8 +9,8 @@ android {
         applicationId = "com.trisanghy.ueboomcontrol.lab"
         minSdk = 26
         targetSdk = 34
-        versionCode = 175
-        versionName = "0.4.35-lab.113"
+        versionCode = 176
+        versionName = "0.4.35-lab.114"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

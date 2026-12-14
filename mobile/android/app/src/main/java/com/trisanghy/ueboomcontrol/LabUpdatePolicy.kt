@@ -2,6 +2,9 @@ package com.trisanghy.ueboomcontrol
 
 internal object LabUpdatePolicy {
     const val tagPrefix="lab-android-v"
+    const val indexUrl="https://github.com/trisanghy/ue-boom-control/releases/download/android-update-index-lab/latest.json"
+    fun indexVersion(schema:Int,channel:String,tag:String):String? = if(schema==1 && channel=="lab")versionFromTag(tag) else null
+    fun validAsset(hash:String,bytes:Long)=hash.matches(Regex("[a-f0-9]{64}")) && bytes in 1L..(80L*1024*1024)
     private val pattern=Regex("""(\d+)\.(\d+)\.(\d+)-lab\.(\d+)""")
     private fun parts(version:String):List<Int>? {
         val match=pattern.matchEntire(version) ?: return null
