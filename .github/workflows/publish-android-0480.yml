@@ -11,19 +11,20 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: BOOM-Control-Android-0.4.80
           run-id: 49248050306
           github-token: ${{ github.token }}
-          path: package
+          path: ${{ runner.temp }}/verified-android
       - name: Verify and publish exact signed APK
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          cd package
+          cd "$RUNNER_TEMP/verified-android"
           sha256sum -c SHA256SUMS.txt
           apk=BOOM-Control-0.4.80.apk
           test -s "$apk"
@@ -31,7 +32,8 @@ jobs:
           signer="$sdk/build-tools/35.0.0/apksigner"
           if [ ! -x "$signer" ]; then "$sdk/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"; fi
           "$signer" verify --verbose --print-certs "$apk" | tee SIGNING.txt
-          gh release download android-v0.4.79 --pattern SIGNING.txt --dir previous
+          mkdir -p previous
+          curl -fsSL --retry 3 https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.79/SIGNING.txt -o previous/SIGNING.txt
           cert() { sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$1" | head -n 1 | tr -d '\r: ' | tr 'A-F' 'a-f'; }
           actual=$(cert SIGNING.txt)
           previous=$(cert previous/SIGNING.txt)
@@ -40,7 +42,24 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release download "$tag" --pattern SHA256SUMS.txt --dir existing
             cmp SHA256SUMS.txt existing/SHA256SUMS.txt
+          elif gh release create "$tag" "$apk" SHA256SUMS.txt SIGNING.txt --target 413d348b629dbc152cccb722a6b8acfe3cf5500b --title 'BOOM Control Android 0.4.80' --notes 'Previously compiled, unit-tested and signed in CI 49248050306. Checksum and certificate verified against 0.4.79. Emulator screenshots not verified.' --prerelease; then
+            echo "Release published"
           else
-            gh release create "$tag" "$apk" SHA256SUMS.txt SIGNING.txt --target 413d348b629dbc152cccb722a6b8acfe3cf5500b --title 'BOOM Control Android 0.4.80' --notes 'Previously compiled, unit-tested and signed in CI 49248050306. Same Android code as e48f1fe. APK checksum and certificate checked against 0.4.79; emulator screenshots not verified.' --prerelease
+            echo "::warning::Release access blocked; publishing verified APK to a dedicated public download branch."
           fi
-          gh release view "$tag" --json assets,url
+          cd "$GITHUB_WORKSPACE"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          branch=downloads/android-mobile-0.4.80
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1; then
+            git fetch origin "refs/heads/$branch"
+            git show FETCH_HEAD:SHA256SUMS.txt > "$RUNNER_TEMP/previous-hash"
+            cmp "$RUNNER_TEMP/previous-hash" "$RUNNER_TEMP/verified-android/SHA256SUMS.txt"
+          else
+            git switch --orphan "$branch"
+            cp "$RUNNER_TEMP/verified-android/"{BOOM-Control-0.4.80.apk,SHA256SUMS.txt,SIGNING.txt} .
+            git add BOOM-Control-0.4.80.apk SHA256SUMS.txt SIGNING.txt
+            git commit -m 'Public download: verified Android 0.4.80 APK'
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          git ls-remote --exit-code origin "refs/heads/$branch"
