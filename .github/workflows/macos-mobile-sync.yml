@@ -30,6 +30,14 @@ jobs:
           xcrun swiftc Sources/MobileLegacyPlan.swift tests/mobile-legacy/main.swift -o "$RUNNER_TEMP/mobile-legacy-tests"
           "$RUNNER_TEMP/mobile-legacy-tests"
           xcrun swiftc -frontend -parse Sources/Main.swift Sources/MobileLegacyPlan.swift Sources/BoomVoicePack.swift
+      - name: Verify actual V3 battery voice archive on Apple SDK
+        run: |
+          set -euo pipefail
+          base=https://github.com/trisanghy/ue-boom-control/releases/download/voice-vi-female-v3
+          curl -fsSL --retry 3 "$base/boom-voice-vi-female-v3.zip" -o "$RUNNER_TEMP/boom-voice-v3.zip"
+          curl -fsSL --retry 3 "$base/boom-voice-vi-female-v3.zip.sha256" -o "$RUNNER_TEMP/boom-voice-v3.sha256"
+          xcrun --sdk macosx swiftc -swift-version 5 Sources/BoomVoicePack.swift tests/voice-pack/main.swift -o "$RUNNER_TEMP/boom-voice-test"
+          "$RUNNER_TEMP/boom-voice-test" "$RUNNER_TEMP/boom-voice-v3.zip" "$RUNNER_TEMP/boom-voice-v3.sha256"
       - name: Build and verify DMG
         run: |
           set -euo pipefail
