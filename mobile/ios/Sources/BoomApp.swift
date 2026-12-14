@@ -461,6 +461,8 @@ private struct PressFeedback: ButtonStyle {
 }
 struct Home: View {
     @StateObject private var ble = BoomBLE()
+    @AppStorage(AppLanguage.key) private var appLanguage = "en"
+    private func tr(_ value: String) -> String { AppLanguage.text(value,appLanguage) }
     @AppStorage("speakerFinishID") private var finishID = "tropical"
     @AppStorage("labAutoColor") private var labAutoColor = true
     @AppStorage("speakerImagePercent") private var size = 125
@@ -622,7 +624,7 @@ struct Home: View {
     private var volumePanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("ÂM LƯỢNG ĐIỆN THOẠI").font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(.secondary)
+                Text(tr("ÂM LƯỢNG ĐIỆN THOẠI")).font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(.secondary)
                 Spacer()
                 Text("\(Int((outputVolume * 100).rounded()))%").font(.system(size: 29, weight: .bold)).monospacedDigit()
             }
@@ -659,7 +661,7 @@ struct Home: View {
                 powerWide
                 HStack(spacing: 8) {
                     Button { tap(); openDevices() } label: {
-                        Text("Đổi loa").font(.system(size: 14, weight: .semibold)).foregroundStyle(tint)
+                        Text(tr("Đổi loa")).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }.buttonStyle(PressFeedback())
                     Button { switchMode(true) } label: {
@@ -674,7 +676,7 @@ struct Home: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.10)))
             utilities
             Text(ble.note).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Text("0.3.1 • BOOM Control").font(.caption2).foregroundStyle(.secondary)
+            Text(tr("0.3.1 • BOOM Control")).font(.caption2).foregroundStyle(.secondary)
         }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
             .frame(maxWidth: 510).frame(maxWidth: .infinity)
     }
@@ -683,14 +685,14 @@ struct Home: View {
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(route.isEmpty ? "Chưa kết nối đầu ra" : route).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                    Text("Đầu ra phát nhạc iOS").font(.caption).foregroundStyle(.secondary)
+                    Text(tr("Đầu ra phát nhạc iOS")).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 RoutePicker().frame(width: 44, height: 44)
             }
             HStack {
                 Image(systemName: "music.note").font(.system(size: 24)).foregroundStyle(tint)
-                Text("Điều khiển bài hát trong ứng dụng phát nhạc").font(.caption).foregroundStyle(.secondary)
+                Text(tr("Điều khiển bài hát trong ứng dụng phát nhạc")).font(.caption).foregroundStyle(.secondary)
                 Spacer()
             }.frame(minHeight: 44)
         }
@@ -717,13 +719,13 @@ struct Home: View {
             }.accessibilityElement(children: .contain)
         }.padding(.horizontal, 16).padding(.vertical, 4).frame(maxWidth: 510).frame(maxWidth: .infinity)
     }
-    private func section(_ title: String) -> some View { Text(title.uppercased()).font(.caption.weight(.semibold)).tracking(1).foregroundStyle(tint).frame(maxWidth: .infinity, alignment: .leading) }
+    private func section(_ title: String) -> some View { Text(tr(title.uppercased())).font(.caption.weight(.semibold)).tracking(1).foregroundStyle(tint).frame(maxWidth: .infinity, alignment: .leading) }
     private func action(_ title: String, detail: String = "", run: @escaping () -> Void) -> some View {
         Button { tap(); run() } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.subheadline.weight(.semibold))
-                    if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                    Text(tr(title)).font(.subheadline.weight(.semibold))
+                    if !detail.isEmpty { Text(tr(detail)).font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer(); Image(systemName: "chevron.right").font(.caption.weight(.medium)).foregroundStyle(.secondary)
             }.padding(12).frame(minHeight: 52).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
@@ -732,12 +734,18 @@ struct Home: View {
     private func open(_ url: String) { if let u = URL(string: url) { UIApplication.shared.open(u) } }
     private var settingsContent: some View {
         VStack(spacing: 12) {
+            section("Ngôn ngữ ứng dụng")
+            card {
+                Picker(tr("Ngôn ngữ"),selection:$appLanguage) {
+                    ForEach(AppLanguage.choices,id: \.self) { code in Text(ExtraUILanguage.name(code)).tag(code) }
+                }.pickerStyle(.menu)
+            }
             section("Kết nối")
             card {
                 action("Chọn loa", detail: ble.hasSelection ? ble.name : "Chưa chọn") { openDevices() }
                 action("Đọc model, màu, tên thật (LAB)", detail: ble.identityDescription) { ble.readIdentity() }
-                Toggle("Tự chọn màu loa", isOn: $labAutoColor)
-                Text("iOS chỉ đọc BLE; đổi tên SPP chưa được hỗ trợ.").font(.caption).foregroundStyle(.secondary)
+                Toggle(tr("Tự chọn màu loa"), isOn: $labAutoColor)
+                Text(tr("iOS chỉ đọc BLE; đổi tên SPP chưa được hỗ trợ.")).font(.caption).foregroundStyle(.secondary)
             }
             section("Giao diện loa")
             card {
@@ -748,24 +756,24 @@ struct Home: View {
                 } else if originalID == finish.id, let image = originalArtwork, let cg = image.cgImage {
                     Text("PNG gốc: \(cg.width) × \(cg.height) px").font(.caption).foregroundStyle(.secondary)
                 }
-                Toggle("Full màn hoàn toàn", isOn: $hideBars)
-                Toggle("% pin trong biểu tượng", isOn: $batteryInside)
-                Toggle("Rung khi ấn", isOn: $haptic)
+                Toggle(tr("Full màn hoàn toàn"), isOn: $hideBars)
+                Toggle(tr("% pin trong biểu tượng"), isOn: $batteryInside)
+                Toggle(tr("Rung khi ấn"), isOn: $haptic)
             }
             section("Điều khiển loa")
             card {
-                Toggle("Tự cập nhật pin", isOn: $autoBattery)
+                Toggle(tr("Tự cập nhật pin"), isOn: $autoBattery)
                 action("Đọc pin") { ble.refreshBattery() }
-                Text("Nguồn và pin qua BLE. Âm lượng đầu ra iOS qua điều khiển hệ thống.").font(.caption).foregroundStyle(.secondary)
+                Text(tr("Nguồn và pin qua BLE. Âm lượng đầu ra iOS qua điều khiển hệ thống.")).font(.caption).foregroundStyle(.secondary)
             }
             section("Giới thiệu")
             card {
-                Text("BOOM Control • 0.3.1").font(.headline)
-                Text("Phát triển bởi Nguyễn Trí Sang · trisanghy").font(.caption)
+                Text(tr("BOOM Control • 0.3.1")).font(.headline)
+                Text(tr("Phát triển bởi Nguyễn Trí Sang · trisanghy")).font(.caption)
                 action("Website", detail: "trisanghy.github.io") { open("https://trisanghy.github.io/") }
                 action("GitHub") { open("https://github.com/trisanghy/ue-boom-control") }
                 action("Đóng góp / Pull request") { open("https://github.com/trisanghy/ue-boom-control/pulls") }
-                ShareLink(item: URL(string: "https://github.com/trisanghy/ue-boom-control")!) { Label("Chia sẻ ứng dụng", systemImage: "square.and.arrow.up") }.padding(12)
+                ShareLink(item: URL(string: "https://github.com/trisanghy/ue-boom-control")!) { Label(tr("Chia sẻ ứng dụng"), systemImage: "square.and.arrow.up") }.padding(12)
             }
         }.padding(16)
     }
@@ -776,11 +784,11 @@ struct Home: View {
             if !route.isEmpty { Text("Đầu ra âm thanh: " + route).font(.caption).foregroundStyle(tint) }
             if ble.scanning { ProgressView("Đang tìm loa… \(ble.scanCount) BLE") }
             if ble.writing { ProgressView("Đang xác minh GATT…") }
-            if ble.devices.isEmpty && !ble.writing { Text("Chưa nhận diện loa UE. Thiết bị BLE không tên vẫn có thể là loa; chọn để kiểm tra GATT trước khi lưu.").font(.caption).foregroundStyle(.secondary) }
+            if ble.devices.isEmpty && !ble.writing { Text(tr("Chưa nhận diện loa UE. Thiết bị BLE không tên vẫn có thể là loa; chọn để kiểm tra GATT trước khi lưu.")).font(.caption).foregroundStyle(.secondary) }
             ForEach(ble.devices, id: \.identifier) { p in
                 action(p.name ?? "Ứng viên UE", detail: ble.details[p.identifier] ?? "BLE đã lưu / kết nối") { ble.connect(p) }.disabled(ble.writing)
             }
-            Toggle("Hiện tất cả BLE", isOn: $ble.showAllDevices).padding(12)
+            Toggle(tr("Hiện tất cả BLE"), isOn: $ble.showAllDevices).padding(12)
             if ble.showAllDevices {
                 ForEach(ble.nearby.filter { p in !ble.devices.contains(where: { $0.identifier == p.identifier }) }, id: \.identifier) { p in
                     action(p.name ?? "Thiết bị không tên", detail: ble.details[p.identifier] ?? "") { ble.connect(p) }.disabled(ble.writing)
@@ -813,9 +821,9 @@ struct Home: View {
             VStack(spacing: 0) {
                 HStack {
                     if panel != .settings { Button { sheet = .settings; ble.stopScan() } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.buttonStyle(PressFeedback()) }
-                    Text(panel == .settings ? "Cài đặt" : panel == .appearance ? "20 giao diện loa" : panel == .devices ? "Chọn loa" : "Kích thước hình loa").font(.headline)
+                    Text(tr(panel == .settings ? "Cài đặt" : panel == .appearance ? "20 giao diện loa" : panel == .devices ? "Chọn loa" : "Kích thước hình loa")).font(.headline)
                     Spacer()
-                    Button("Xong") { if panel == .devices { ble.stopScan() }; sheet = nil }.padding(12).buttonStyle(PressFeedback())
+                    Button(tr("Xong")) { if panel == .devices { ble.stopScan() }; sheet = nil }.padding(12).buttonStyle(PressFeedback())
                 }.padding(.horizontal, 12)
                 ScrollView {
                     switch panel {
@@ -844,6 +852,7 @@ struct Home: View {
         }
         .foregroundStyle(.white).preferredColorScheme(.dark).tint(tint)
         .statusBarHidden(expanded && hideBars)
+        .environment(\.locale, Locale(identifier: AppLanguage.normalize(appLanguage)))
         .persistentSystemOverlays(expanded && hideBars ? .hidden : .automatic)
         .allowsHitTesting(!modeSwitching || sheet != nil)
         .sheet(isPresented: Binding(get: { sheet != nil }, set: { if !$0 { sheet = nil } }), onDismiss: { ble.stopScan() }) { if let panel = sheet { popup(panel) } }
