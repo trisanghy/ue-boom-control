@@ -8,8 +8,10 @@ mkdir -p "$DEST"
 ARTWORK="$ROOT/assets/approved/v1/full"
 [[ -s "$ARTWORK/tropical.png" ]] || { echo 'Full-resolution tropical artwork is required for CI screenshots' >&2; exit 1; }
 # Do not capture an existing user's desktop or actual Bluetooth/media metadata.
-for lang in en vi; do
-  for page in main main-disconnected speaker device paired actions media schedule settings settings-advanced appearance settings-full speaker-eq eq-custom-name speaker-language speaker-language-picker speaker-language-unknown speaker-info; do
+for lang in en vi fr es de ja zh-Hans; do
+  pages="main settings"
+  if [[ "$lang" == en || "$lang" == vi ]]; then pages="main main-disconnected speaker device paired actions media schedule settings settings-advanced appearance settings-full speaker-eq eq-custom-name speaker-language speaker-language-picker speaker-language-unknown speaker-info"; fi
+  for page in $pages; do
     out="$DEST/$page-$lang.png"
     rm -f "$out"
     "$BIN" --capture-ui --language "$lang" --page "$page" --finish tropical --speaker-size 100 --artwork-dir "$ARTWORK" --output "$out" > "$DEST/capture-$page-$lang.log" 2>&1 &
