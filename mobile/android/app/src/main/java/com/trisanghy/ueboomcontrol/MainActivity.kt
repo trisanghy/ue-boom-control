@@ -3034,7 +3034,7 @@ class MainActivity : Activity() {
                 }
             }
             showChoices("Ngôn ngữ loa","Tiếng Việt phát qua điện thoại và Bluetooth, không ghi vào firmware. Các ngôn ngữ hãng vẫn đọc trực tiếp từ loa.",
-                listOf(Choice("Tiếng Việt · giọng nữ","Tải gói 101 mức pin từ GitHub khi chọn",vi,true){labSelectVietnamese(device)})+native)
+                listOf(Choice("Tiếng Việt · giọng nữ","Giọng nữ mới · chọn lại để tải gói v2 từ GitHub",vi,true){labSelectVietnamese(device)})+native)
         }
     }
     private fun labSelectVietnamese(device:BluetoothDevice){
