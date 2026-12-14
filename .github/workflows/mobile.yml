@@ -223,7 +223,7 @@ jobs:
           python3 prepare-original-metadata.py
           root="$(git rev-parse --show-toplevel)"
           git -C "$root" show FETCH_HEAD:ue-boom-control/assets/approved/v1/full/tropical.png > "$RUNNER_TEMP/boom-original.png"
-          swiftc Sources/ArtworkVerification.swift Sources/OriginalArtworkCatalog.swift Sources/DashboardMetrics.swift Sources/BatteryPollPolicy.swift Sources/PowerIntent.swift Sources/IPAUpdatePolicy.swift Tests/main.swift -o "$RUNNER_TEMP/boom-artwork-test"
+          swiftc Sources/ArtworkVerification.swift Sources/OriginalArtworkCatalog.swift Sources/DashboardMetrics.swift Sources/BatteryPollPolicy.swift Sources/PowerIntent.swift Sources/IPAUpdatePolicy.swift Sources/LabBLEIdentity.swift Sources/MobileLabProtocol.swift Tests/main.swift -o "$RUNNER_TEMP/boom-artwork-test"
           "$RUNNER_TEMP/boom-artwork-test" tropical "$RUNNER_TEMP/boom-original.png"
       - name: Generate app project and icon
         run: |
