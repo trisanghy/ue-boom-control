@@ -20,3 +20,11 @@ assert(lang.ingest([5,0,0,1,0x6b,0]) == .complete)
 var bands = MobileLegacyPlan([.read(0x0188,0x0189,expected:[1,2,3,4,5])])
 assert(bands.ingest([8,1,0x89,1,2,3,4,5,6]) == .complete)
 print("Language, response ACK and EQ readback tests passed")
+
+// ChargingInfo: preserve exact SOC and reject truncated / invalid values.
+var voiceBattery = MobileLegacyPlan([.read(0x0175,0x0176)])
+let voicePayload: [UInt8] = [0,0,0,0,83,0,0,0,0,0,0,0]
+assert(voiceBattery.ingest([14,1,0x76]+voicePayload) == .complete)
+assert(voiceBattery.values[0x0176]?[4] == 83)
+assert(!MobileLegacyPlan.valid(0x0176,[0,0,0,0,83]))
+assert(!MobileLegacyPlan.valid(0x0176,[0,0,0,0,101,0,0,0,0,0,0,0]))

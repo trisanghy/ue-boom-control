@@ -67,6 +67,7 @@ struct MobileLegacyPlan {
         case 0x01bf: return color(data).flatMap(model) != nil
         case 0x0004, 0x0186: return firmware(data) != nil
         case 0x017d, 0x016e: return text(data) != nil
+        case 0x0176: return data.count >= 12 && data.count <= 62 && data[4] <= 100
         case 0x0161: return data.count == 1 && data[0] < 4
         case 0x0197: return data.count == 2 && !supportedLanguages(data).isEmpty
         case 0x0164, 0x01b8: return data.count == 1 && data[0] <= 1

@@ -1103,7 +1103,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if vietnameseVoice {
             guard voiceRoute(), let profile=exactMobileProfile("BOOM 3","1.4.38") else { return }
             runMobileLegacy(profile + [.read(0x0175,0x0176)],label:"Battery voice",silent:true) { [weak self] ok,replies in
-                guard let self=self, ok, let raw=replies[0x0176],raw.count>=5,raw[4]<=100 else { return }
+                guard let self=self, ok, let raw=replies[0x0176],MobileLegacyPlan.valid(0x0176,raw) else { return }
                 self.battery=Int(raw[4]); self.batteryUpdatedAt=Date()
                 self.speakVietnamese(Int(raw[4]),media:media)
             }
@@ -3721,6 +3721,7 @@ struct ContentView: View {
                     Text(model.battery.map { "\($0)%" } ?? "—").monospacedDigit().frame(minWidth: 34, alignment: .leading)
                 }.contentShape(Rectangle())
             }.buttonStyle(PressFeedback()).disabled(!canAct)
+                .contextMenu { Button(L("Cập nhật pin BLE", "Refresh BLE battery")) { model.readLinkedBattery() }.disabled(!canAct || model.linkedID == nil) }
                 .help(model.batteryUpdatedAt.map { L("Lần đọc gần nhất: \($0.formatted(date: .omitted, time: .shortened)). Bấm để cập nhật.", "Last read: \($0.formatted(date: .omitted, time: .shortened)). Click to refresh.") } ?? L("Bấm để cập nhật pin BLE", "Click to refresh BLE battery"))
         }.font(.system(size: 11))
     }
