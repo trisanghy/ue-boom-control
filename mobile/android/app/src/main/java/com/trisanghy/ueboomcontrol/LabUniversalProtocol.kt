@@ -190,7 +190,7 @@ internal object LabUniversalProtocol {
         // Explicit bounded diagnostic only; no unknown mode bytes or retries.
         fun probeMagicLed(p:Profile,mode:LedMode,keepGoing:()->Boolean,
                           pause:(Long)->Unit={Thread.sleep(it)}):Boolean{
-            require(p.capturedBoom3 && mode in listOf(LedMode.SOLID,LedMode.FAST))
+            require(p.capturedBoom3 && mode in listOf(LedMode.SOLID,LedMode.SLOW,LedMode.FAST))
             if(!keepGoing())return false
             clearMagicLed(p)
             pause(250L)

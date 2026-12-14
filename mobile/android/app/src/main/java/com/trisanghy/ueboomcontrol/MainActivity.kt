@@ -2812,7 +2812,7 @@ class MainActivity : Activity() {
             Choice("Ngôn ngữ loa","English · Français · Español · Deutsch",false,model=="BOOM 3"){labLanguageMenu(device)},
             Choice("Bluetooth Standby","Đọc trạng thái · BOOM 3 chỉ bật, BOOM 2 có thể bật/tắt",false,p?.standbyWrite==true || p?.capturedBoom3==true){labUniversalStandby(device)},
             Choice("Đọc trạng thái PartyUp","BOOM 3 / MEGABOOM 3 · chỉ đọc",false,eqCandidate){labPartyUp(device)},
-            Choice("Đèn Magic · LAB","Tắt LED thật · xem trước hiệu ứng theo nhạc"){labLedMenu(device)},
+            Choice("Đèn Magic · LAB","Test LED thật · nháy một lần theo nhạc"){labLedMenu(device)},
             Choice("Spotify · 4 preset","Lưu shortcut theo loa · gán Magic"){labSpotifyMenu(device)},
             Choice("Danh sách mẫu loa","12 nhóm model trong app hãng · hình minh họa"){labSpeakerCatalog()},
             Choice("Nghe lệnh Bluetooth","Ghi HCI và sao chép log EQ/Magic"){labHciMenu()},
@@ -3070,6 +3070,7 @@ class MainActivity : Activity() {
         @Volatile var sample:LabLedRhythm.Sample?=null
     }
     private var labLedRhythm:LedRhythmSession?=null
+    private var labLedManualTest:java.util.concurrent.atomic.AtomicBoolean?=null
     private fun labStopLedRhythm(){
         labLedRhythm?.active=false
     }
@@ -3078,10 +3079,11 @@ class MainActivity : Activity() {
         val panel=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
         val indicator=label("LED · xem trước trên màn hình",18f,Color.WHITE,true).apply{gravity=Gravity.CENTER;minHeight=dp(70)}
         panel.addBlock(indicator,0)
-        panel.addBlock(label("BOOM 3: tắt và nháy chậm đã chạy thật. Test sáng liên tục/nháy nhanh vẫn không hoạt động. Nút nháy một nhịp dùng đúng chuỗi lệnh của app hãng.",12f,0xffb6c7ca.toInt()),6)
+        panel.addBlock(label("BOOM 3: tắt, nháy chậm (thực tế khá nhanh), nháy một lần và test bass 8 giây đã chạy thật. Test theo nhạc dùng đúng chuỗi nháy một lần của hãng.",12f,0xffb6c7ca.toInt()),6)
         val dialog=AlertDialog.Builder(this).setTitle(ui("Đèn Magic · LAB")).setView(ScrollView(this).apply{addView(panel)}).setNegativeButton(ui("Đóng"),null).create()
         var ledBusy=false
         val ledTestOpen=java.util.concurrent.atomic.AtomicBoolean(true)
+        labLedManualTest=ledTestOpen
         val modeButtons=mutableListOf<Button>()
         var rhythmButton:Button?=null
         fun controls(enabled:Boolean){modeButtons.forEach{it.isEnabled=enabled};rhythmButton?.isEnabled=enabled}
@@ -3101,7 +3103,24 @@ class MainActivity : Activity() {
             }){completed("Loa đã ACK "+hex+" · "+mode.title+". Kiểm tra đèn thật trên loa.")}
         }
         for(mode in listOf(LabUniversalProtocol.LedMode.OFF,LabUniversalProtocol.LedMode.SLOW)){
-            val b=button(mode.title+" trên loa",false){setMode(mode)}
+            val b=button(if(mode==LabUniversalProtocol.LedMode.SLOW)"Nháy chậm (thực tế khá nhanh) trên loa" else mode.title+" trên loa",false){setMode(mode)}
+            modeButtons.add(b);panel.addBlock(b,6)
+        }
+        for(mode in listOf(LabUniversalProtocol.LedMode.SOLID,LabUniversalProtocol.LedMode.FAST)){
+            val b=button("Test "+mode.title.lowercase()+" · 4 giây",false){
+                if(ledBusy || classic!=device || !dialog.isShowing)return@button
+                ledTestOpen.set(true);ledBusy=true;controls(false)
+                val hex=String.format(java.util.Locale.US,"0441 %02X",mode.code)
+                ledResult.text="Đang test "+hex+" · "+mode.title
+                fun finish(message:String){
+                    ledBusy=false
+                    if(dialog.isShowing){ledResult.text=message;controls(true)}
+                }
+                labUniversalRun(device,{s,p->s.probeMagicLed(p,mode,{ledTestOpen.get()})},
+                    onFailure={reason->finish("Test chưa xác nhận: "+reason+" · dùng Tắt đèn nếu cần.")}){full->
+                    finish(if(full)"Loa ACK "+hex+" và tắt · quan sát đèn thật." else "Đã dừng bài test.")
+                }
+            }
             modeButtons.add(b);panel.addBlock(b,6)
         }
         val pulseButton=button("Nháy một nhịp trên loa",false){
@@ -3119,8 +3138,42 @@ class MainActivity : Activity() {
             }
         }
         modeButtons.add(pulseButton);panel.addBlock(pulseButton,6)
-        panel.addBlock(label("0441 01 / 03: có ACK nhưng không thấy sáng trên loa này, kể cả khi giữ kết nối. Chưa hỗ trợ hiệu ứng thực tế.",12f,0xffb6c7ca.toInt()),4)
-        rhythmButton=button("Test LED thật theo bass · 8 giây",false){
+        panel.addBlock(label("01 / 03: trước đây có ACK nhưng không thấy sáng. 042D là LED giọng nói, chưa rõ dữ liệu lệnh nên không gửi thử.",12f,0xffb6c7ca.toInt()),4)
+        val allButton=button("Test toàn bộ 5 kiểu LED",false){
+            if(ledBusy || classic!=device || !dialog.isShowing)return@button
+            ledTestOpen.set(true);ledBusy=true;controls(false)
+            ledResult.text="Bắt đầu test 5 kiểu · quan sát trực tiếp đèn loa."
+            fun finish(message:String){
+                ledBusy=false
+                if(dialog.isShowing){ledResult.text=message;controls(true)}
+            }
+            labUniversalRun(device,{s,p->
+                require(p.capturedBoom3){"Chỉ hỗ trợ BOOM 3 firmware 1.4.38"}
+                fun progress(step:String){main.post{if(dialog.isShowing && ledTestOpen.get())ledResult.text=step}}
+                var count=0
+                if(ledTestOpen.get()){
+                    progress("1/5 · Tắt đèn · 00")
+                    s.clearMagicLed(p);count++
+                    repeat(20){if(ledTestOpen.get())Thread.sleep(100L)}
+                }
+                for((index,mode) in listOf(LabUniversalProtocol.LedMode.SOLID,LabUniversalProtocol.LedMode.SLOW,LabUniversalProtocol.LedMode.FAST).withIndex()){
+                    if(!ledTestOpen.get())break
+                    progress((index+2).toString()+"/5 · "+mode.title+" · 4 giây")
+                    if(!s.probeMagicLed(p,mode,{ledTestOpen.get()}))break
+                    count++
+                    repeat(10){if(ledTestOpen.get())Thread.sleep(100L)}
+                }
+                if(ledTestOpen.get() && count==4){
+                    progress("5/5 · Nháy một lần theo app hãng")
+                    if(s.feedbackMagicLed(p,{ledTestOpen.get()}))count++
+                }
+                count
+            },onFailure={reason->finish("Test chưa xác nhận: "+reason+" · dùng Tắt đèn nếu cần.")}){count->
+                finish("Đã ACK hoàn chỉnh "+count+"/5 kiểu · ACK không đồng nghĩa đèn sáng.")
+            }
+        }
+        modeButtons.add(allButton);panel.addBlock(allButton,6)
+        rhythmButton=button("Test nháy một lần theo nhạc · 8 giây",false){
             if(ledBusy || labLedRhythm!=null || classic!=device || !dialog.isShowing)return@button
             if(connectionBusy() || labQueuedAction!=null || scanDialog!=null || scanCallback!=null){
                 ledResult.text=ui("Bluetooth đang bận, thử lại sau.");return@button
@@ -3141,7 +3194,7 @@ class MainActivity : Activity() {
                 ledResult.text=ui("Không nhận được phổ tần âm thanh.");return@button
             }
             ledBusy=true;controls(false)
-            ledResult.text=ui("Đang test LED thật bằng 02/00 · có thể dừng bất kỳ lúc nào.")
+            ledResult.text=ui("Đang test nháy một lần theo bass · dùng chuỗi hãng 500 ms / 1000 ms.")
             fun finish(message:String){
                 run.active=false
                 if(labLedRhythm===run)labLedRhythm=null
@@ -3151,10 +3204,10 @@ class MainActivity : Activity() {
             }
             labUniversalRun(device,{s,p->
                 require(p.capturedBoom3){"Chỉ hỗ trợ BOOM 3 firmware 1.4.38"}
-                LabLedRhythm.run({mode->s.setMagicLed(p,mode)}, {run.sample}, {run.active},
+                LabLedRhythm.run({keepGoing->s.feedbackMagicLed(p,keepGoing)}, {run.sample}, {run.active},
                     {SystemClock.elapsedRealtime()},{Thread.sleep(it)})
             },onFailure={reason->finish(ui("Test LED chưa xác nhận; nếu đèn còn nháy, bấm Tắt đèn. ")+reason)}){result->
-                finish(ui("Số lần gửi nháy chậm có ACK: ")+result.pulses+" · "+ui(when(result.reason){
+                finish(ui("Số nhịp hoàn chỉnh có ACK: ")+result.pulses+" · "+ui(when(result.reason){
                     "no-audio"->"Không có dữ liệu nhạc mới"
                     "stopped"->"Đã dừng"
                     else->"Hết thời gian test"
@@ -3178,6 +3231,7 @@ class MainActivity : Activity() {
         },6)
         showThemedDialog(dialog){
             ledTestOpen.set(false)
+            if(labLedManualTest===ledTestOpen)labLedManualTest=null
             labStopLedRhythm()
             if(labLedPreview===indicator){labLedPreview=null;indicator.animate().cancel()}
         }
@@ -4170,7 +4224,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onResume(){super.onResume();foreground=true;autoSelectClassic();main.removeCallbacks(labBackgroundPoll);prefs.unregisterOnSharedPreferenceChangeListener(labModeListener);prefs.registerOnSharedPreferenceChangeListener(labModeListener);labStartBackgroundIfEnabled();labRefreshScreenPolicy();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};if(wakeRequestedAt>0)scheduleWakeRead(powerEpoch);requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){labStopLedRhythm();magicTapFinish("Ứng dụng rời màn hình");labControlStressStop();val address=classic?.address;val keep=address!=null && labRemoteEnabled(address) && LabBackgroundService.requestedFor(address);foreground=false;cancelWakeProbe();labRefreshScreenPolicy();if(!keep){if(labProgressRemoteActive)labStopProgress();labProbeStop();recoveryEpoch++}else if(labProbeRun!=null && labRemoteSuiteAddress!=address)labProbeStop();labProgressDialog?.dismiss();labBatchDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);main.removeCallbacks(labBackgroundPoll);if(keep)main.post(labBackgroundPoll);super.onPause()}
+    override fun onPause(){labLedManualTest?.set(false);labStopLedRhythm();magicTapFinish("Ứng dụng rời màn hình");labControlStressStop();val address=classic?.address;val keep=address!=null && labRemoteEnabled(address) && LabBackgroundService.requestedFor(address);foreground=false;cancelWakeProbe();labRefreshScreenPolicy();if(!keep){if(labProgressRemoteActive)labStopProgress();labProbeStop();recoveryEpoch++}else if(labProbeRun!=null && labRemoteSuiteAddress!=address)labProbeStop();labProgressDialog?.dismiss();labBatchDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);main.removeCallbacks(labBackgroundPoll);if(keep)main.post(labBackgroundPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
         window.statusBarColor=base
@@ -5552,7 +5606,7 @@ class MainActivity : Activity() {
         settingAction(speaker,"Ngôn ngữ loa","English · Français · Español · Deutsch"){classic?.let{labLanguageMenu(it)} ?: feedback("Kết nối loa trước.")}
         settingAction(speaker,"Magic Button (thử nghiệm)",magicAction().label){magicMenu()}
         settingAction(speaker,"Spotify · 4 preset","Lưu preset và gán Magic"){classic?.let{labSpotifyMenu(it)} ?: feedback("Kết nối loa trước.")}
-        settingAction(speaker,"Đèn Magic · LAB","Bật, tắt, nháy chậm/nhanh · LAB"){classic?.let{labLedMenu(it)} ?: feedback("Kết nối loa trước.")}
+        settingAction(speaker,"Đèn Magic · LAB","Test mọi kiểu LED · nháy theo nhạc"){classic?.let{labLedMenu(it)} ?: feedback("Kết nối loa trước.")}
         settingAction(speaker,"Nghe lệnh Bluetooth và sao chép log","HCI · lọc EQ, Magic, ngôn ngữ, PartyUp của loa đang chọn"){labHciMenu()}
         settingToggle(speaker,"Loa đọc pin khi còn 15%","voiceLowBattery",false)
         settingAction(speaker,"Tự tắt khi ngừng nhạc","Chỉ khi ứng dụng đang mở"){
