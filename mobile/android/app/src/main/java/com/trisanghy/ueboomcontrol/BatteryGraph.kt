@@ -18,13 +18,39 @@ import java.util.Locale
 internal class BatteryGraph(context:Context,private val samples:List<BatterySample>,private val from:Long,private val to:Long,private val accent:Int,private val forecast:BatteryForecast,private val viewport:BatteryTimeViewport=BatteryTimeViewport()):View(context){
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     private fun dp(n:Float)=n*resources.displayMetrics.density
-    private val ordered=samples.filter{it.at in from..to && it.percent in 0..100}.sortedBy{it.at}.distinctBy{it.at}
+    private val ordered=samples.filter{it.at<=to && it.percent in 0..100}.sortedBy{it.at}.distinctBy{it.at}
     private val voltage=ordered.filter{it.voltageMv?.let{v->v in 2500..5000}==true}
-    private val percentCurves by lazy{BatteryCurve.displayGraph(ordered)}
-    private val voltageCurves by lazy{BatteryCurve.displayGraph(voltage,voltage=true)}
+    // Only smooth the visible area plus an overscan margin; avoid rebuilding the
+    // entire retained history during every gesture.
+    private var curveWindow:BatteryGraphAxis?=null
+    private var percentCurves=emptyList<BatteryCurve.GraphSegment>()
+    private var voltageCurves=emptyList<BatteryCurve.GraphSegment>()
+    private fun windowSamples(points:List<BatterySample>,window:BatteryGraphAxis):List<BatterySample>{
+        if(points.isEmpty())return points
+        fun lowerBound(at:Long):Int{
+            var lo=0;var hi=points.size
+            while(lo<hi){val mid=(lo+hi)/2;if(points[mid].at<at)lo=mid+1 else hi=mid}
+            return lo
+        }
+        val start=(lowerBound(window.start)-1).coerceAtLeast(0)
+        val end=(lowerBound(window.end)+1).coerceAtMost(points.size)
+        return points.subList(start,end.coerceAtLeast(start))
+    }
+    private fun prepareCurves(axis:BatteryGraphAxis,full:BatteryGraphAxis){
+        val cached=curveWindow
+        if(cached!=null && axis.start>=cached.start && axis.end<=cached.end)return
+        val margin=(axis.end-axis.start)/2
+        val window=BatteryGraphAxis(maxOf(full.start,axis.start-margin),minOf(full.end,axis.end+margin))
+        percentCurves=BatteryCurve.displayGraph(windowSamples(ordered,window))
+        voltageCurves=BatteryCurve.displayGraph(windowSamples(voltage,window),voltage=true)
+        curveWindow=window
+    }
     private var fullAxis:BatteryGraphAxis?=null
+    private var homeAxis:BatteryGraphAxis?=null
     private var downX=0f
     private var downY=0f
+    private var lastX=0f
+    private var vertical=false
     private var horizontal=false
     private var multiTouch=false
     private val touchSlop=ViewConfiguration.get(context).scaledTouchSlop
@@ -36,7 +62,7 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         }
         override fun onScale(detector:ScaleGestureDetector):Boolean{
             val full=fullAxis ?: return false
-            viewport.zoom(full,detector.scaleFactor.toDouble(),((detector.focusX-dp(35f))/plotWidth()).toDouble())
+            viewport.zoom(full,detector.scaleFactor.toDouble(),((detector.focusX-dp(35f))/plotWidth()).toDouble(),homeAxis ?: full)
             invalidate()
             return true
         }
@@ -46,31 +72,37 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
         override fun onDoubleTap(e:MotionEvent):Boolean{
             viewport.reset();invalidate();performClick();return true
         }
-        override fun onScroll(e1:MotionEvent?,e2:MotionEvent,distanceX:Float,distanceY:Float):Boolean{
-            if(multiTouch || scale.isInProgress || !horizontal)return false
-            val full=fullAxis ?: return false
-            viewport.pan(full,(distanceX/plotWidth()).toDouble())
-            invalidate()
-            return true
-        }
+        override fun onScroll(e1:MotionEvent?,e2:MotionEvent,distanceX:Float,distanceY:Float)=horizontal
         override fun onSingleTapConfirmed(e:MotionEvent)=performClick()
     })
     override fun performClick():Boolean{super.performClick();return true}
     override fun onTouchEvent(event:MotionEvent):Boolean{
         when(event.actionMasked){
-            MotionEvent.ACTION_DOWN->{viewport.touching=true;downX=event.x;downY=event.y;horizontal=false;multiTouch=false}
+            MotionEvent.ACTION_DOWN->{
+                viewport.touching=true;downX=event.x;downY=event.y;lastX=event.x
+                horizontal=false;vertical=false;multiTouch=false
+                // Keep the initial gesture until horizontal/vertical intent is known.
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
             MotionEvent.ACTION_POINTER_DOWN->{multiTouch=true;parent?.requestDisallowInterceptTouchEvent(true)}
             MotionEvent.ACTION_MOVE->{
-                if(!multiTouch && !horizontal && abs(event.x-downX)>touchSlop && abs(event.x-downX)>abs(event.y-downY)){
-                    horizontal=true
-                    parent?.requestDisallowInterceptTouchEvent(true)
+                if(!multiTouch && !horizontal && !vertical){
+                    val dx=abs(event.x-downX);val dy=abs(event.y-downY)
+                    if(maxOf(dx,dy)>touchSlop){
+                        horizontal=dx>dy;vertical=!horizontal
+                        if(vertical)parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                if(horizontal && !multiTouch && !scale.isInProgress){
+                    fullAxis?.let{full->viewport.pan(full,((lastX-event.x)/plotWidth()).toDouble(),homeAxis ?: full)}
+                    lastX=event.x;invalidate()
                 }
             }
         }
         scale.onTouchEvent(event)
         gestures.onTouchEvent(event)
         if(event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_CANCEL){
-            viewport.touching=false;horizontal=false;multiTouch=false
+            viewport.touching=false;horizontal=false;vertical=false;multiTouch=false
             parent?.requestDisallowInterceptTouchEvent(false)
         }
         return true
@@ -92,9 +124,11 @@ internal class BatteryGraph(context:Context,private val samples:List<BatterySamp
             forecast.chargeHours?.takeIf{forecast.charging && it.isFinite() && it>0 && latest.percent<100}?.let{it to 100}
         ) else emptyList()
         val futureEnd=projections.maxOfOrNull{(latest?.at ?: to)+(it.first*3600000.0).toLong()} ?: to
-        val full=BatteryAnalytics.graphAxis(from,to,ordered.firstOrNull()?.at,((futureEnd-to)/3600000.0).coerceAtLeast(0.0))
-        fullAxis=full
-        val axis=viewport.visible(full)
+        val home=BatteryAnalytics.graphAxis(from,to,ordered.firstOrNull{it.at>=from}?.at,((futureEnd-to)/3600000.0).coerceAtLeast(0.0))
+        val full=BatteryTimeViewport.historyBounds(home,ordered.firstOrNull()?.at)
+        homeAxis=home;fullAxis=full
+        val axis=viewport.visible(full,home)
+        prepareCurves(axis,full)
         // Keep the real timestamp slope even when endpoints are outside the viewport.
         fun x(t:Long)=left+(right-left)*((t-axis.start).toDouble()/(axis.end-axis.start).coerceAtLeast(1L)).toFloat()
         fun yValue(p:Double)=bottom-(bottom-top)*(p/100.0).toFloat()

@@ -1932,10 +1932,10 @@ class MainActivity : Activity() {
                 }
                 body.addBlock(ranges,6)
                 val from=now-range*3600000L
-                val graph=BatteryGraph(this,data.filter{it.at>=from},from,now,accent,forecast,batteryViewport)
+                val graph=BatteryGraph(this,data,from,now,accent,forecast,batteryViewport)
                 graph.contentDescription="Biểu đồ phần trăm pin và điện áp theo thời gian. Chụm hai ngón để thu phóng, kéo ngang để xem, chạm đúp để đặt lại."
                 body.addView(graph,LinearLayout.LayoutParams(-1,dp(210)).apply{topMargin=dp(8)})
-                body.addBlock(label("Chụm để zoom · Kéo ngang · Chạm đúp để đặt lại",10f,0xffb6c7ca.toInt()),3)
+                body.addBlock(label("Vuốt trái/phải xem lịch sử · Chụm để zoom · Chạm đúp về hiện tại",10f,0xffb6c7ca.toInt()),3)
                 body.addBlock(label(batteryVoltageText(data.lastOrNull{it.voltageMv!=null},now),16f,0xffffa04d.toInt(),true),6)
                 body.addBlock(label(batteryCapacityText(capacity,percent),13f,Color.WHITE,true),4)
                 val trialText=when{
