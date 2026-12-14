@@ -3512,7 +3512,7 @@ class MainActivity : Activity() {
         body.addBlock(label("Lặp lại",12f,accent,true),12);body.addBlock(repeatButton,4)
         body.addBlock(label("Thực hiện trên loa đã chọn khi tạo lịch, nếu loa vẫn là loa đang được điều khiển. Tác vụ nhạc cần phiên phát đang có.",11f,0xffb6c7ca.toInt()),12)
         val errorLabel=label("",12f,0xfff7b7a8.toInt());body.addBlock(errorLabel,6)
-        val dialog=AlertDialog.Builder(this).setTitle(if(existing==null)"Thêm hẹn giờ" else "Sửa hẹn giờ").setView(scroll).setNegativeButton(ui("Hủy"),null).setPositiveButton(ui("Lưu"),null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui(if(existing==null)"Thêm hẹn giờ" else "Sửa hẹn giờ")).setView(scroll).setNegativeButton(ui("Hủy"),null).setPositiveButton(ui("Lưu"),null).create()
         showThemedDialog(dialog)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
             val requested=cal.timeInMillis
