@@ -43,15 +43,15 @@ internal object ApkUpdater{
         File(context.cacheDir,"update-ci.zip").delete()
         file(context).delete()
     }
-    fun download(context:Context,cancellation:UpdateCancellation,progress:(String)->Unit):File?{
+    fun download(context:Context,cancellation:UpdateCancellation,channel:MobileUpdatePolicy.Channel,progress:(String)->Unit):File?{
         try{
             cancellation.check()
-            return downloadInternal(context,cancellation,progress).also{cancellation.check()}
+            return downloadInternal(context,cancellation,channel,progress).also{cancellation.check()}
         }finally{
             if(cancellation.cancelled)discard(context)
         }
     }
-    private fun downloadInternal(context:Context,cancellation:UpdateCancellation,progress:(String)->Unit):File?{
+    private fun downloadInternal(context:Context,cancellation:UpdateCancellation,channel:MobileUpdatePolicy.Channel,progress:(String)->Unit):File?{
         val pm=context.packageManager
         val installed=pm.getPackageInfo(context.packageName,flags())
         val current=installed.versionName ?: error("Không xác định được phiên bản Mobile")
@@ -71,6 +71,7 @@ internal object ApkUpdater{
                 val release=releases.getJSONObject(i)
                 if(release.optBoolean("draft"))continue
                 val tag=release.optString("tag_name")
+                if(!release.has("prerelease") || MobileUpdatePolicy.channel(tag,release.optBoolean("prerelease"))!=channel)continue
                 val candidate=MobileUpdatePolicy.versionFromTag(tag) ?: continue
                 val name=MobileUpdatePolicy.apkName(candidate)
                 val expectedApk=MobileUpdatePolicy.assetUrl(tag,name)
@@ -98,7 +99,7 @@ internal object ApkUpdater{
         require(completeIndex){"Chưa kiểm tra hết danh sách bản cập nhật. Thử lại sau."}
         require(!MobileUpdatePolicy.hasNewerIncomplete(newestIncomplete,bestVersion)){"Có phiên bản mới nhưng chưa phát hành đủ APK. Thử lại sau."}
         val url=apkUrl ?: run{
-            if(!foundMobile)error("Chưa có bản cập nhật Mobile công khai.")
+            if(!foundMobile)error("Chưa xác nhận được bản phát hành công khai của kênh đã chọn.")
             require(bestVersion==current){"Chưa xác nhận được phiên bản mới nhất."}
             return null
         }

@@ -13,6 +13,13 @@ internal object MobileUpdatePolicy {
         val prefix=when{tag.startsWith(tagPrefix)->tagPrefix;tag.startsWith(stablePrefix)->stablePrefix;else->return null}
         return tag.removePrefix(prefix).takeIf{parts(it)!=null}
     }
+    enum class Channel { STABLE, MOBILE }
+    // android-v prereleases are compatibility aliases for old clients, not Stable.
+    // A real Stable release must use android-v and not be marked prerelease.
+    fun channel(tag:String,prerelease:Boolean):Channel?{
+        if(versionFromTag(tag)==null)return null
+        return if(tag.startsWith(stablePrefix) && !prerelease)Channel.STABLE else Channel.MOBILE
+    }
     fun newer(candidate:String,current:String):Boolean{
         val a=parts(candidate) ?: return false
         val b=parts(current) ?: return false
