@@ -16,6 +16,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import org.json.JSONArray
+import org.json.JSONObject
 
 internal object ApkUpdater{
     private const val maxBytes=80L*1024*1024
@@ -23,7 +24,7 @@ internal object ApkUpdater{
     private fun connection(url:String,cancellation:UpdateCancellation):HttpURLConnection {
         cancellation.check()
         require(url.startsWith("https://"))
-        return cancellation.track((URL(url).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=20000;setRequestProperty("User-Agent","BOOM-Control-Android");setRequestProperty("Accept","application/vnd.github+json")})
+        return cancellation.track((URL(url).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=20000;useCaches=false;setRequestProperty("Cache-Control","no-cache");setRequestProperty("User-Agent","BOOM-Control-Android");setRequestProperty("Accept",if(url.startsWith(api))"application/vnd.github+json" else "*/*")})
     }
     private fun text(url:String,limit:Int,cancellation:UpdateCancellation):String{
         val c=connection(url,cancellation)
@@ -43,15 +44,15 @@ internal object ApkUpdater{
         File(context.cacheDir,"update-ci.zip").delete()
         file(context).delete()
     }
-    fun download(context:Context,cancellation:UpdateCancellation,progress:(String)->Unit):File?{
+    fun download(context:Context,cancellation:UpdateCancellation,channel:MobileUpdatePolicy.Channel,progress:(String)->Unit):File?{
         try{
             cancellation.check()
-            return downloadInternal(context,cancellation,progress).also{cancellation.check()}
+            return downloadInternal(context,cancellation,channel,progress).also{cancellation.check()}
         }finally{
             if(cancellation.cancelled)discard(context)
         }
     }
-    private fun downloadInternal(context:Context,cancellation:UpdateCancellation,progress:(String)->Unit):File?{
+    private fun downloadInternal(context:Context,cancellation:UpdateCancellation,channel:MobileUpdatePolicy.Channel,progress:(String)->Unit):File?{
         val pm=context.packageManager
         val installed=pm.getPackageInfo(context.packageName,flags())
         val current=installed.versionName ?: error("Không xác định được phiên bản Mobile")
@@ -61,6 +62,29 @@ internal object ApkUpdater{
         var checksumUrl:String?=null
         var apkName:String?=null
         var foundMobile=false
+        var newestIncomplete:String?=null
+        var completeIndex=false
+        // Fixed public asset, not subject to the GitHub REST API's anonymous quota.
+        // The publisher updates it only after verifying the versioned APK and checksum.
+        val index=runCatching {
+            cancellation.check()
+            val data=JSONObject(text(MobileUpdatePolicy.indexUrl(channel),65536,cancellation))
+            require(data.getInt("schema")==1 && data.getString("channel")==channel.name.lowercase())
+            val tag=data.getString("tag")
+            require(MobileUpdatePolicy.indexTag(channel,tag))
+            tag
+        }.getOrNull()
+        cancellation.check()
+        if(index!=null){
+            val candidate=MobileUpdatePolicy.versionFromTag(index)!!
+            foundMobile=true
+            if(MobileUpdatePolicy.newer(candidate,current)){
+                bestVersion=candidate;apkName=MobileUpdatePolicy.apkName(candidate)
+                apkUrl=MobileUpdatePolicy.assetUrl(index,apkName!!)
+                checksumUrl=MobileUpdatePolicy.assetUrl(index,"SHA256SUMS.txt")
+            }
+        }else{
+            progress("Đang kiểm tra qua nguồn dự phòng…")
         // Public immutable release assets: no GitHub login or temporary Actions URLs.
         for(page in 1..5){
             val releases=JSONArray(text("$api/releases?per_page=100&page=$page",8*1024*1024,cancellation))
@@ -69,11 +93,12 @@ internal object ApkUpdater{
                 val release=releases.getJSONObject(i)
                 if(release.optBoolean("draft"))continue
                 val tag=release.optString("tag_name")
+                if(!release.has("prerelease") || MobileUpdatePolicy.channel(tag,release.optBoolean("prerelease"))!=channel)continue
                 val candidate=MobileUpdatePolicy.versionFromTag(tag) ?: continue
                 val name=MobileUpdatePolicy.apkName(candidate)
                 val expectedApk=MobileUpdatePolicy.assetUrl(tag,name)
                 val expectedHash=MobileUpdatePolicy.assetUrl(tag,"SHA256SUMS.txt")
-                val assets=release.optJSONArray("assets") ?: continue
+                val assets=release.optJSONArray("assets") ?: JSONArray()
                 var hasApk=false;var hasHash=false
                 for(j in 0 until assets.length()){
                     val asset=assets.getJSONObject(j)
@@ -82,16 +107,23 @@ internal object ApkUpdater{
                     if(asset.optString("name")==name && url==expectedApk)hasApk=true
                     if(asset.optString("name")=="SHA256SUMS.txt" && url==expectedHash)hasHash=true
                 }
-                if(!hasApk || !hasHash)continue
+                if(!hasApk || !hasHash){
+                    if(MobileUpdatePolicy.newer(candidate,newestIncomplete ?: current))newestIncomplete=candidate
+                    continue
+                }
                 foundMobile=true
                 if(MobileUpdatePolicy.newer(candidate,bestVersion)){
                     bestVersion=candidate;apkName=name;apkUrl=expectedApk;checksumUrl=expectedHash
                 }
             }
-            if(releases.length()<100)break
+            if(releases.length()<100){completeIndex=true;break}
+        }
+        require(completeIndex){"Chưa kiểm tra hết danh sách bản cập nhật. Thử lại sau."}
+        require(!MobileUpdatePolicy.hasNewerIncomplete(newestIncomplete,bestVersion)){"Có phiên bản mới nhưng chưa phát hành đủ APK. Thử lại sau."}
         }
         val url=apkUrl ?: run{
-            if(!foundMobile)error("Chưa có bản cập nhật Mobile công khai.")
+            if(!foundMobile)error("Chưa xác nhận được bản phát hành công khai của kênh đã chọn.")
+            require(bestVersion==current){"Chưa xác nhận được phiên bản mới nhất."}
             return null
         }
         val hashText=text(checksumUrl!!,65536,cancellation)

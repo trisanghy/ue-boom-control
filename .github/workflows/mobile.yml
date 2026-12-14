@@ -152,6 +152,15 @@ jobs:
             gh release edit android-v0.4.93 --draft=true --latest=false
             test "$(gh release view android-v0.4.93 --json isDraft --jq .isDraft)" = true
           fi
+      - name: Publish public Android update index
+        if: success() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+          VERSION: ${{ steps.android-package.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$(git rev-parse --show-toplevel)"
+          bash mobile/ci/publish-update-index.sh stable "$VERSION" "$GITHUB_SHA"
       # Publish the release first so older in-app updaters do not race an incomplete release.
       # Keep the downloadable CI archive flat, with only the exact files expected by older clients.
       - name: Stage legacy-compatible Android update

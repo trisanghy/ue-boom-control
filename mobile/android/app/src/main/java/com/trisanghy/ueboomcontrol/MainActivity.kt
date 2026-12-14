@@ -850,7 +850,22 @@ class MainActivity : Activity() {
     private var updateCancellation:UpdateCancellation?=null
     private var updateStatus="Kiểm tra phiên bản"
     private var pendingInstaller=false
-    private fun checkRelease(manual:Boolean=false){
+    private fun chooseUpdateChannel(){
+        if(destroyed || pendingInstaller || updateChecking)return
+        val dialog=AlertDialog.Builder(this).create()
+        val panel=column().apply{setPadding(dp(18),dp(16),dp(18),dp(12))}
+        panel.addBlock(label("Chọn bản cập nhật",19f,Color.WHITE,true),0)
+        panel.addBlock(label("Ưu tiên bản ổn định. Bạn cũng có thể chọn bản Mobile mới nhất.",12f,accent),8)
+        panel.addBlock(button("Kiểm tra Stable (ưu tiên)",true){
+            dialog.dismiss();checkRelease(true,MobileUpdatePolicy.Channel.STABLE)
+        },12)
+        panel.addBlock(button("Kiểm tra Mobile mới nhất",false){
+            dialog.dismiss();checkRelease(true,MobileUpdatePolicy.Channel.MOBILE)
+        },8)
+        panel.addBlock(button("Hủy",false){dialog.dismiss()},8)
+        showCompactUpdateDialog(dialog,panel)
+    }
+    private fun checkRelease(manual:Boolean=false,channel:MobileUpdatePolicy.Channel=MobileUpdatePolicy.Channel.STABLE){
         if(destroyed || !manual || pendingInstaller)return
         if(updateChecking){if(updateCancellation?.cancelled==true)feedback("Đang dừng lượt cập nhật trước.");return}
         updateChecking=true
@@ -861,7 +876,8 @@ class MainActivity : Activity() {
         loading.addView(spinner,LinearLayout.LayoutParams(dp(30),dp(30)))
         val words=column()
         words.addBlock(label("Đang kiểm tra phiên bản",15f,Color.WHITE,true),0)
-        val progressMessage=label("Đang tìm bản APK mới nhất…",12f,accent)
+        val channelName=if(channel==MobileUpdatePolicy.Channel.STABLE)"Stable" else "Mobile"
+        val progressMessage=label("Đang tìm bản $channelName mới nhất…",12f,accent)
         words.addBlock(progressMessage,5);loading.addWeight(words,12);panel.addBlock(loading,0)
         panel.addBlock(label("Phiên bản hiện tại: "+packageManager.getPackageInfo(packageName,0).versionName,11f,0xffb6c7ca.toInt()),10)
         val progress=AlertDialog.Builder(this).setCancelable(false).create()
@@ -874,7 +890,7 @@ class MainActivity : Activity() {
         panel.addBlock(actions,14)
         showCompactUpdateDialog(progress,panel)
         maintenanceWorker.execute{
-            val result=runCatching{ApkUpdater.download(this,cancellation){message->main.post{if(!destroyed && !cancellation.cancelled && progress.isShowing)progressMessage.text=message}}}
+            val result=runCatching{ApkUpdater.download(this,cancellation,channel){message->main.post{if(!destroyed && !cancellation.cancelled && progress.isShowing)progressMessage.text=message}}}
             main.post{
                 updateChecking=false;updateCancellation=null
                 if(cancellation.cancelled || destroyed){
@@ -885,7 +901,7 @@ class MainActivity : Activity() {
                 progress.dismiss()
                 if(result.isSuccess){
                     val file=result.getOrNull()
-                    if(file==null){updateStatus="Đang dùng bản mới nhất";showUpdateResult("Cập nhật",updateStatus)}
+                    if(file==null){updateStatus="Không có bản $channelName mới hơn";showUpdateResult("Cập nhật",updateStatus)}
                     else{updateStatus="Đã tải bản cập nhật";installDownloaded()}
                 }else{
                     updateStatus="Không thể cập nhật"
@@ -4043,7 +4059,7 @@ class MainActivity : Activity() {
         credits.addBlock(label("BOOM Control  •  "+packageManager.getPackageInfo(packageName,0).versionName,16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
-        settingAction(credits,"Kiểm tra và tải bản cập nhật",updateStatus){checkRelease(true)}
+        settingAction(credits,"Kiểm tra và tải bản cập nhật",updateStatus){chooseUpdateChannel()}
         settingAction(credits,"Liên kết dự án","Website · GitHub · Đóng góp · Chia sẻ"){
             showChoices("Liên kết dự án",choices=listOf(
                 Choice("Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")},
