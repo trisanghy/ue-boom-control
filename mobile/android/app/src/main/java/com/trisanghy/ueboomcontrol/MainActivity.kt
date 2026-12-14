@@ -359,7 +359,7 @@ class MainActivity : Activity() {
             if(classic==null)autoSelectClassic()
             val connected=routedToSpeaker()
             if(wasConnected && !connected){volumeVerified=false;lastVolumeEvidenceAt=0;resetVolumeRecovery()}
-            if(connected && !recoveryRoute){volumeVerified=false;resetVolumeRecovery();lastBatteryAttempt=0;batteryRetryAfter=0;main.postDelayed({if(!autoBattery())autoVolumeRecovery()},200L)}
+            if(connected && !recoveryRoute){classic?.address?.let{telemetryPolls.remove(it)};volumeVerified=false;resetVolumeRecovery();lastBatteryAttempt=0;batteryRetryAfter=0;main.postDelayed({if(!autoBattery())autoVolumeRecovery()},200L)}
             if(micState!=0 && !connected)stopMic("Đã mất kết nối loa.")
             sync();QuickControls.refresh(this)
         }
@@ -416,7 +416,7 @@ class MainActivity : Activity() {
         wakeRequestedAt=if(on)now else 0
         powerCooldownUntil=now+1500
         if(!on)volume=null
-        if(on){lastBatteryAttempt=0;batteryRetryAfter=0;resetVolumeRecovery()}
+        if(on){classic?.address?.let{telemetryPolls.remove(it)};lastBatteryAttempt=0;batteryRetryAfter=0;resetVolumeRecovery()}
         main.postDelayed({if(!destroyed && powerEpoch==token)sync()},1600)
         main.postDelayed({if(!destroyed && powerEpoch==token)sync()},12100)
         main.postDelayed({if(!destroyed && powerEpoch==token){expirePowerEvidence();sync()}},45100)
@@ -489,7 +489,7 @@ class MainActivity : Activity() {
             else if(mediaSnapshot.granted && state in listOf(PlaybackState.STATE_PAUSED,PlaybackState.STATE_STOPPED))0 else -1
     }
     // Only the BOOM 3 pack verified in LAB is used for current-based estimates.
-    private fun trialCapacity(address:String):Int?=if(preferDirectVolume(address))3200 else null
+    private fun trialCapacity(address:String):Int?=if(telemetrySupported(address))3200 else null
     private fun trialCacheKey(address:String)="lab.trialDischarge."+address
     private fun readTrialCache(address:String,capacity:Int,now:Long):BatteryAnalytics.TrialSnapshot?{
         val key=trialCacheKey(address)
@@ -506,26 +506,51 @@ class MainActivity : Activity() {
             .putLong(key+".at",value.at).putInt(key+".percent",value.percent)
             .putInt(key+".capacity",value.capacityMah).apply()
     }
-    private fun readPairedBattery(device:BluetoothDevice):Boolean{
-        if(!foreground || destroyed || classic!=device || !preferDirectVolume(device.address) ||
-            (!routedToSpeaker() && !freshVolumeEvidence()) || connectionBusy() || !powerReady() ||
+    // Independent per-speaker clock: a fresh BLE percentage must not suppress SPP telemetry.
+    private val telemetryPolls=mutableMapOf<String,BatteryTelemetryPoll>()
+    private fun telemetryPoll(address:String)=telemetryPolls.getOrPut(address){BatteryTelemetryPoll()}
+    private fun telemetrySupported(address:String)=SpeakerBatteryTelemetry.supports(identifiedModel(address),labCachedInfo(address,"firmware"))
+    private fun readPairedBattery(device:BluetoothDevice,force:Boolean=false):Boolean{
+        val address=device.address
+        val visible=batteryDialog?.isShowing==true
+        val now=SystemClock.elapsedRealtime()
+        val poll=telemetryPoll(address)
+        val observed=prefs.getLong("lastObservedBatteryAt."+address,0L)
+        val recentVerifiedBle=batteryLinkedBle()!=null && BatteryTelemetryPoll.fresh(System.currentTimeMillis(),observed,120000L)
+        if(!foreground || destroyed || classic!=device || device.bondState!=BluetoothDevice.BOND_BONDED ||
+            !telemetrySupported(address) || !(routedToSpeaker() || freshVolumeEvidence() || ((visible || force) && recentVerifiedBle)) ||
+            connectionBusy() || !powerReady() || scanCallback!=null || scanDialog!=null ||
             labQueuedAction!=null || micState!=0 || desiredVolume.get()>=0 || pendingRelative!=0 ||
-            queuedMute || draggingVolume || mediaDragging)return false
+            queuedMute || draggingVolume || mediaDragging || !poll.due(now,visible,force))return false
         val epoch=recoveryEpoch
         var reading:SpeakerBatteryTelemetry.Reading?=null
-        lastBatteryAttempt=SystemClock.elapsedRealtime()
-        direct("Ghi dữ liệu pin",passive=true,completion={
+        var failure:String?=null
+        val compatibility=poll.compatibility(prefs.getBoolean("rfcommCompat."+address,true))
+        poll.start(now)
+        direct("Ghi dữ liệu pin",passive=true,telemetryCompat=compatibility,completion={
             if(!destroyed && classic==device && epoch==recoveryEpoch && foreground){
                 val sample=reading
+                poll.finish(SystemClock.elapsedRealtime(),sample!=null,failure)
                 if(sample!=null){
-                    batteryValue=sample.percent;pinUpdated=SystemClock.elapsedRealtime();batteryRetryAfter=0L
+                    batteryValue=sample.percent;pinUpdated=SystemClock.elapsedRealtime();lastBatteryAttempt=pinUpdated;batteryRetryAfter=0L
                     recordBatterySample(sample.percent,sample.voltageMv,sample.plugged,sample.currentRaw)
                     refreshScheduleService()
-                }else if(!connectionBusy() && labQueuedAction==null && desiredVolume.get()<0 && !powerRequestedOff){
-                    connectBle(batteryLinkedBle() ?: device,BleTask.BATTERY)
+                }else{
+                    if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
+                    // BLE is a fallback for SOC only; its success never resets telemetry backoff.
+                    if(force && !connectionBusy() && labQueuedAction==null && desiredVolume.get()<0 && !powerRequestedOff &&
+                        !BatteryTelemetryPoll.fresh(System.currentTimeMillis(),prefs.getLong("lastObservedBatteryAt."+address,0L),15000L)){
+                        lastBatteryAttempt=SystemClock.elapsedRealtime()
+                        connectBle(batteryLinkedBle() ?: device,BleTask.BATTERY)
+                    }
                 }
-            }
-        }){socket->reading=SpeakerBatteryTelemetry.read(socket.inputStream,socket.outputStream);null}
+            }else poll.cancel()
+        }){socket->
+            try{reading=SpeakerBatteryTelemetry.read(socket.inputStream,socket.outputStream)
+                if(reading==null)failure="Phản hồi điện áp/dòng không hợp lệ"
+            }catch(e:Exception){failure=e.message ?: "SPP không trả dữ liệu";throw e}
+            null
+        }
         return true
     }
     private fun recordBatterySample(percent:Int,voltageMv:Int?=null,plugged:Boolean?=null,currentRaw:Int?=null){
@@ -557,7 +582,7 @@ class MainActivity : Activity() {
         showThemedDialog(dialog){batteryViewToken++;batteryBody=null;batteryDialog=null}
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{readBattery()}
         refreshBatteryDashboard()
-        autoBattery()
+        if(classic?.let{readPairedBattery(it,force=true)}!=true)autoBattery()
     }
     private fun batteryDuration(hours:Double?):String{
         if(hours==null || !hours.isFinite() || hours<0 || hours>240)return "Chưa đủ dữ liệu"
@@ -574,6 +599,8 @@ class MainActivity : Activity() {
         val range=batteryRangeHours
         val name=displayName()
         val capacity=trialCapacity(address)
+        val telemetryState=telemetryPoll(address).status
+        val observedAt=prefs.getLong("lastObservedBatteryAt."+address,0L)
         batteryWorker.execute{
             val data=runCatching{batteryHistory.read(address,now)}.getOrElse{emptyList()}
             val forecast=BatteryAnalytics.forecast(data,mode,level,now)
@@ -584,9 +611,10 @@ class MainActivity : Activity() {
             val liveTrial=if(capacity!=null && last!=null && lastRaw!=null)
                 BatteryAnalytics.trialSnapshot(currentWindow,lastRaw.at,last.percent,capacity) else null
             if(liveTrial!=null)saveTrialCache(address,liveTrial)
-            val cachedTrial=capacity?.let{readTrialCache(address,it,now)}
+            val cachedTrial=capacity?.let{readTrialCache(address,it,now)}?.let{BatteryTelemetryPoll.rescale(it,last?.percent ?: it.percent)}
             val provisionalTrial=if(capacity!=null && last!=null)BatteryAnalytics.recentDischarge(data,capacity,last.percent,now) else null
-            val trial=liveTrial ?: cachedTrial ?: provisionalTrial
+            val freshTrial=provisionalTrial?.takeIf{BatteryTelemetryPoll.fresh(now,it.at,90000L)}
+            val trial=liveTrial ?: freshTrial ?: cachedTrial ?: provisionalTrial
             val sessions=BatteryAnalytics.charges(data,now)
             main.post{
                 if(destroyed || token!=batteryViewToken || batteryDialog?.isShowing!=true || classic?.address!=address)return@post
@@ -608,13 +636,17 @@ class MainActivity : Activity() {
                 body.addBlock(label("Chụm để zoom · Kéo ngang · Chạm đúp để đặt lại",10f,0xffb6c7ca.toInt()),3)
                 val voltage=data.lastOrNull{it.voltageMv!=null}
                 if(voltage!=null){
-                    body.addBlock(label(String.format(java.util.Locale.US,"Điện áp pin: %.3f V",voltage.voltageMv!!/1000.0)+if(now-voltage.at>120000L)" · số đo cũ" else "",13f,Color.WHITE,true),4)
-                }
+                    body.addBlock(label(String.format(java.util.Locale.US,"Điện áp pin: %.3f V",voltage.voltageMv!!/1000.0)+if(!BatteryTelemetryPoll.fresh(now,voltage.at,120000L))" · số đo cũ" else "",13f,Color.WHITE,true),4)
+                }else if(capacity!=null)body.addBlock(label("Điện áp pin: chưa nhận dữ liệu",13f,Color.WHITE,true),4)
                 if(capacity!=null){
                     if(percent!=null)body.addBlock(label("Dung lượng còn lại: "+(capacity*percent/100.0).roundToInt()+" mAh",13f,Color.WHITE,true),4)
-                    val currentText=currentWindow?.let{String.format(java.util.Locale.US,"Dòng hiện tại: %.0f mA",it.rawAverage)}
-                        ?: "Dòng hiện tại: —"
+                    val raw=BatteryTelemetryPoll.latestCurrent(data,now)
+                    val currentText=raw?.let{"Dòng hiện tại: "+it.currentRaw+" mA (quy đổi)"} ?: "Dòng hiện tại: chưa có mẫu mới"
                     body.addBlock(label(currentText,13f,Color.WHITE,true),4)
+                    currentWindow?.let{body.addBlock(label(String.format(java.util.Locale.US,"Trung bình xả 5 phút: %.0f mA (quy đổi)",it.rawAverage),11f,accent),3)}
+                    val telemetryAt=data.lastOrNull{it.voltageMv!=null}?.at
+                    val time=telemetryAt?.let{java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date(it))}
+                    body.addBlock(label(listOfNotNull(time?.let{"Điện áp/dòng: $it"},telemetryState).joinToString(" · ").ifBlank{"Đang chờ phản hồi SPP"},11f,0xffb6c7ca.toInt()),3)
                 }
                 if(voltage?.voltageMv?.let{it>4250}==true)body.addBlock(label("Loa báo vượt 4,25 V · nếu đang sạc, rút sạc và kiểm tra.",12f,0xffffa04d.toInt(),true),4)
                 val hero=card()
@@ -622,15 +654,16 @@ class MainActivity : Activity() {
                 hero.addBlock(label(percent?.let{"$it%"} ?: "—",38f,Color.WHITE,true),2)
                 if(forecast.plugged==true)hero.addBlock(label(if(percent==100)"Đã đầy · đang cắm sạc" else "⚡ Đang sạc",14f,0xffa7d8b2.toInt(),true),4)
                 else if(forecast.plugged==false)hero.addBlock(label("Đang dùng pin",12f,accent),4)
-                val updated=latest?.let{java.text.SimpleDateFormat("HH:mm · dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date(it.at))}
+                val updated=maxOf(latest?.at ?: 0L,observedAt.takeIf{it in 1..now} ?: 0L).takeIf{it>0}?.let{java.text.SimpleDateFormat("HH:mm:ss · dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date(it))}
                 hero.addBlock(label(if(updated==null)"Chưa có dữ liệu BLE" else "Lần đọc gần nhất: $updated",11f,0xffb6c7ca.toInt()),4)
-                if(latest!=null && now-latest.at>BatteryAnalytics.MAX_GAP)hero.addBlock(label("Dữ liệu đã cũ, nhấn Đọc pin để cập nhật.",11f,accent),4)
+                if(latest!=null && now-maxOf(latest.at,observedAt)>BatteryAnalytics.MAX_GAP)hero.addBlock(label("Dữ liệu đã cũ, nhấn Đọc pin để cập nhật.",11f,accent),4)
                 body.addBlock(hero,10)
                 val metrics=row().apply{gravity=Gravity.TOP}
                 val left=card();left.addBlock(label(if(forecast.charging)"Còn lại khi rút sạc" else "Còn lại",12f,accent,true),0);left.addBlock(label(batteryDuration(trial?.hours ?: forecast.remainingHours),16f,Color.WHITE,true),6)
                 left.addBlock(label(when{
                     liveTrial!=null->"Theo dòng trung bình 5 phút"
-                    cachedTrial!=null->"Kết quả lần trước · chờ mẫu xả mới"
+                    freshTrial!=null->"Theo mẫu xả mới nhất · chờ đủ 5 phút"
+                    cachedTrial!=null->"Dòng xả lần trước · tính theo % pin mới"
                     provisionalTrial!=null->"Theo mẫu xả gần nhất"
                     forecast.remainingHours==null->"Chưa đủ mẫu pin"
                     forecast.charging->"Theo lịch sử xả"
@@ -940,7 +973,7 @@ class MainActivity : Activity() {
         labWhenReady(device){
             if(classic!=device || !foreground || destroyed)return@labWhenReady
             val field=fields.first()
-            if(field in listOf("hardwareRevision","battery") && !preferDirectVolume(device.address)){
+            if((field=="hardwareRevision" && !preferDirectVolume(device.address)) || (field=="battery" && !telemetrySupported(device.address))){
                 if(fields.size>1)labReadLegacyExtras(device,fields.drop(1),received)
                 else labInfoRefreshDone(device,if(received>0)"Đã cập nhật thông tin loa" else "Chưa nhận thêm dữ liệu từ loa")
                 return@labWhenReady
@@ -2432,7 +2465,7 @@ class MainActivity : Activity() {
         catch(e:Exception){android.util.Log.d("BOOM","SDP refresh unavailable",e)}
         finally{if(registered)runCatching{unregisterReceiver(receiver)}}
     }
-    private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, task:(BluetoothSocket)->Int?) {
+    private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, telemetryCompat:Boolean?=null, task:(BluetoothSocket)->Int?) {
         val device=classic ?: run{feedback("Chọn loa trước khi thực hiện.");completion?.invoke(null);return}
         if(ScheduleService.running || busy || gattBusy){feedback("Loa đang xử lý lệnh khác.");completion?.invoke(null);return}
         withPermission(onDenied={completion?.invoke(null);if(!destroyed)sync()}) {
@@ -2453,7 +2486,7 @@ class MainActivity : Activity() {
                     initialVolumeConfirmed=false
                     try{
                         val identityOperation=action=="Đọc model và màu loa" || action=="Đổi tên thật" || action=="Đọc thông tin bổ sung" || action=="Ghi dữ liệu pin"
-                        val compat=identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat))
+                        val compat=telemetryCompat ?: (identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat)))
                         if(attempt>0 || (passive && startCompat!=preferred)){
                             if(epoch!=recoveryEpoch || Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException("Đã hủy kết nối")
                             refreshRfcommService(device)
@@ -2785,12 +2818,14 @@ class MainActivity : Activity() {
         if(labQueuedAction!=null)return false
         if(ScheduleService.running || activePower!=null || waitingForWake() || !foreground || !prefs.getBoolean("autoBattery",true) || classic==null || powerRequestedOff || busy || gattBusy || queuedPower!=null || scanCallback!=null || scanDialog!=null || desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute)return false
         val now=SystemClock.elapsedRealtime()
-        val interval=BatteryAnalytics.pollInterval(batteryDialog?.isShowing==true && classic?.address?.let{preferDirectVolume(it)}==true)
+        if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return false
+        if(adapter?.isEnabled!=true)return false
+        val selected=classic ?: return false
+        if(readPairedBattery(selected))return true
+        val interval=BatteryAnalytics.pollInterval(false)
         if(now<batteryRetryAfter || (lastBatteryAttempt!=0L && now-lastBatteryAttempt<(if(batteryValue==null)minOf(15000L,interval) else interval)) || (interval!=5000L && pinUpdated!=0L && now-pinUpdated<interval))return false
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return false
         if(adapter?.isEnabled!=true || (!volumeVerified && !routedToSpeaker() && batteryLinkedBle()==null))return false
-        val selected=classic ?: return false
-        if(readPairedBattery(selected))return true
         val d=batteryLinkedBle() ?: selected
         lastBatteryAttempt=now;connectBle(d,BleTask.BATTERY)
         return gattBusy
@@ -2934,7 +2969,7 @@ class MainActivity : Activity() {
             }
             if(extrasOnly){
                 val missing=listOf("firmware","serial").filter{identityInfo[it]==null}
-                val fields=missing+listOf("hardwareRevision")+(if(labBleBatteryRead)emptyList() else listOf("battery"))
+                val fields=missing+listOf("hardwareRevision")+(if(telemetrySupported(identityDevice.address) || !labBleBatteryRead)listOf("battery") else emptyList())
                 if(manualExtras && labQueuedAction==null && labCachedCode(identityDevice.address)?.let{LabIdentity.canRename(it)}==true){
                     labReadLegacyExtras(identityDevice,fields,identityInfo.size+if(labBleBatteryRead)1 else 0)
                 }else if(manualExtras)labInfoRefreshDone(identityDevice,if(identityInfo.isNotEmpty() || labBleBatteryRead)"Đã cập nhật thông tin loa" else "Thông tin bổ sung chưa có")
@@ -3094,7 +3129,7 @@ class MainActivity : Activity() {
         if(classic==null && !autoSelectClassic(true)){chooseClassic();return@withPermission}
         if(ScheduleService.running || busy || gattBusy){feedback("Đang xử lý Bluetooth, thử lại sau.");return@withPermission}
         feedback("Đang đọc pin loa…")
-        if(classic?.let{readPairedBattery(it)}==true)return@withPermission
+        if(classic?.let{readPairedBattery(it,force=true)}==true)return@withPermission
         scan(forBattery=true)
     }
     private fun powerDialog(){
