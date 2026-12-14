@@ -4651,7 +4651,6 @@ class MainActivity : Activity() {
     private lateinit var volumeLabel: TextView
     private lateinit var volumeSlider: SeekBar
     private lateinit var powerButton: Button
-    private lateinit var reconnectButton: Button
     private lateinit var selectButton: Button
     private lateinit var refreshButton: Button
     private lateinit var muteButton: Button
@@ -4857,15 +4856,6 @@ class MainActivity : Activity() {
         nameRow.addWeight(title)
         powerButton=button(""){toggleSpeakerPower()}.apply{contentDescription="Nguồn loa";setOnLongClickListener{powerDialog();true};textSize=27f;minWidth=0;minimumWidth=0;setPadding(0,0,0,0)}
         if(prefs.getBoolean("swapMainButtons",false)){nameRow.addView(powerButton,0,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)));nameRow.addView(micButton,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)))}else nameRow.addView(powerButton,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)))
-        reconnectButton=button(""){openSystemBluetooth()}.apply{
-            contentDescription=ui("Kết nối về máy này")
-            if(Build.VERSION.SDK_INT>=26)tooltipText=ui("Kết nối về máy này")
-            minWidth=0;minimumWidth=0;setPadding(0,0,0,0)
-            setOnLongClickListener{openSystemBluetooth();true}
-            icon(this,"handoff",Color.WHITE,23)
-        }
-        val powerIndex=nameRow.indexOfChild(powerButton)
-        nameRow.addView(reconnectButton,if(prefs.getBoolean("swapMainButtons",false))powerIndex+1 else powerIndex,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)).apply{marginStart=dp(4);marginEnd=dp(4)})
         hero.addBlock(nameRow,2);status.gravity=Gravity.CENTER;status.maxLines=2;status.visibility=View.GONE;hero.addBlock(status,2);bindName();addTimerLabel(hero)
         installHold(artPlus,1);installHold(artMinus,-1)
         val media=card().apply{setPadding(dp(14),dp(10),dp(14),dp(9))}
@@ -5076,20 +5066,9 @@ class MainActivity : Activity() {
             powerButton.text=ui(when(transition){true->"Đang bật…";false->"Đang tắt…";null->if(loading)"Đang chờ kết nối…" else if(wantsOff())"Tắt loa" else "Bật loa"})
         }
         powerButton.contentDescription=if(turningOff)"Đang tắt loa, chờ ngắt kết nối" else if(loading)"Đang bật loa, chờ xác nhận kết nối" else if(wantsOff())"Tắt loa" else "Bật loa"
-        powerButton.isEnabled=userPowerReady()
-        if(::reconnectButton.isInitialized){
-            val connectedHere=routedToSpeaker() && classic?.address?.equals(activeMediaAddress(),true)==true && freshVolumeEvidence()
-            // A disconnected speaker is exactly when this action is needed.
-            // Keep it visible and tappable; the click handler gates actual Bluetooth work.
-            icon(reconnectButton,"handoff",if(connectedHere)accent else Color.WHITE,23)
-            (reconnectButton as? VectorButton)?.setLoading(false,Color.WHITE)
-            val reconnectStyle="reconnect/$connectedHere/$accent"
-            if(reconnectButton.tag!=reconnectStyle){
-                reconnectButton.tag=reconnectStyle
-                reconnectButton.background=bg(if(connectedHere)translucent(accent,0.16f) else 0x30ffffff,24)
-            }
-            reconnectButton.isEnabled=true
-        }
+        // Long-press must remain available during wake or another Bluetooth operation.
+        // toggleSpeakerPower() still guards all ordinary power commands.
+        powerButton.isEnabled=true
         scheduleWakeUi()
         speakerArt.isEnabled=true
     }
@@ -6112,9 +6091,12 @@ class MainActivity : Activity() {
         scan(forBattery=true)
     }
     private fun powerDialog(){
-        if(!userPowerReady())return
-        if(classic==null){choose();return}
-        showChoices("Nguồn loa",choices=listOf(Choice("Bật loa",enabled=powerReady()){requestPower(true)},Choice("Tắt loa"){requestPower(false)}))
+        val selected=classic!=null
+        showChoices("Nguồn loa",choices=listOf(
+            Choice("Bật loa",enabled=selected && powerReady()){if(classic!=null && powerReady())requestPower(true)},
+            Choice("Tắt loa",enabled=selected && userPowerReady()){if(classic!=null && userPowerReady())requestPower(false)},
+            Choice("Mở Bluetooth hệ thống"){openSystemBluetooth()}
+        ))
     }
     private fun wake() = withPermission {
         if(classic==null && !autoSelectClassic(true)){chooseClassic();return@withPermission}
