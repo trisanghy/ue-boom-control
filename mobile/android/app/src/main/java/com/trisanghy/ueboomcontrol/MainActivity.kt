@@ -3368,6 +3368,57 @@ class MainActivity : Activity() {
     private fun labStopLedRhythm(){
         labLedRhythm?.active=false
     }
+    private fun musicLedSettings(device:BluetoothDevice){
+        val panel=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
+        val state=label("",14f,Color.WHITE,true)
+        panel.addBlock(state,0)
+        val styles=row()
+        val options=mutableListOf<Pair<LabLedRhythm.Style,Button>>()
+        fun paintStyles(){
+            val selected=LabLedRhythm.Style.from(prefs.getString("lab.led.rhythmStyle","AUTO"))
+            for((style,button) in options){
+                button.background=bg(if(style==selected)accent else controlColor,12)
+                button.setTextColor(if(style==selected)0xff092321.toInt() else Color.WHITE)
+                button.isSelected=style==selected
+            }
+        }
+        for(style in LabLedRhythm.Style.entries){
+            val item=button(style.title,false){
+                prefs.edit().putString("lab.led.rhythmStyle",style.name).apply();paintStyles()
+            }
+            options.add(style to item);styles.addWeight(item,if(options.size==1)0 else 4)
+        }
+        panel.addBlock(styles,8);paintStyles()
+        val toggle=button("Bật nháy theo nhạc",false){
+            if(LabLedService.enabled(device.address) || LabLedService.desired(this,device.address)){
+                LabLedService.stop(this,device.address)
+            }else{
+                if(classic!=device || LabLedService.inFlight || micState!=0)return@button
+                if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
+                    return@button
+                }
+                stopMagic();LabLedService.start(this,device.address)
+            }
+        }
+        panel.addBlock(toggle,10)
+        panel.addBlock(label("Đèn chạy nền khi thu nhỏ ứng dụng. Khi tắt, chờ hết nhịp hiện tại. Hỗ trợ BOOM 3 firmware 1.4.38.",12f,0xffb6c7ca.toInt()),8)
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Đèn theo nhạc")).setView(panel).setNegativeButton(ui("Đóng"),null).create()
+        val repaint=object:Runnable{
+            override fun run(){
+                if(destroyed || !dialog.isShowing)return
+                val enabled=LabLedService.enabled(device.address)
+                val wanted=LabLedService.desired(this@MainActivity,device.address)
+                val draining=!enabled && LabLedService.inFlight
+                toggle.text=ui(if(enabled || wanted)"Tắt nháy theo nhạc" else if(draining)"Chờ hết nhịp…" else "Bật nháy theo nhạc")
+                toggle.isEnabled=!draining && classic==device
+                state.text=ui(if(enabled || draining)LabLedService.status else if(wanted)"Đang chờ chạy nền" else "Đang tắt")
+                main.postDelayed(this,250L)
+            }
+        }
+        showThemedDialog(dialog){main.removeCallbacks(repaint)}
+        main.post(repaint)
+    }
     private fun labLedMenu(device:BluetoothDevice){
         if(labLedRhythm?.active==false && !connectionBusy())labLedRhythm=null
         val panel=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
@@ -6015,7 +6066,7 @@ class MainActivity : Activity() {
         settingAction(speaker,"Ngôn ngữ loa",labLanguageLabel()){classic?.let{labLanguageMenu(it)} ?: feedback("Kết nối loa trước.")}
         settingAction(speaker,"Magic Button (thử nghiệm)",magicAction().label){magicMenu()}
         settingAction(speaker,"Spotify · 4 preset","Lưu preset và gán Magic"){classic?.let{labSpotifyMenu(it)} ?: feedback("Kết nối loa trước.")}
-        settingAction(speaker,"Đèn Magic · LAB","Test mọi kiểu LED · nháy theo nhạc"){classic?.let{labLedMenu(it)} ?: feedback("Kết nối loa trước.")}
+        settingAction(speaker,"Đèn theo nhạc",if(classic?.address?.let{LabLedService.desired(this,it)}==true)"Đang bật" else "Đang tắt"){classic?.let{musicLedSettings(it)} ?: feedback("Kết nối loa trước.")}
         settingAction(speaker,"Nghe lệnh Bluetooth và sao chép log","HCI · lọc EQ, Magic, ngôn ngữ, PartyUp của loa đang chọn"){labHciMenu()}
         settingToggle(speaker,"Loa đọc pin khi còn 15%","voiceLowBattery",false)
         settingAction(speaker,"Tự tắt khi ngừng nhạc","Chỉ khi ứng dụng đang mở"){
