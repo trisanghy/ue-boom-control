@@ -879,8 +879,12 @@ struct Home: View {
             }
             section("Ngôn ngữ loa")
             card {
-                Text(MobileLabProtocol.languages.joined(separator: " · ")).font(.caption)
-                Text(appLanguage == "vi" ? "Chưa có kênh iOS đã xác minh để đổi giọng loa và đọc pin tự động." : "No verified iOS transport for speaker language changes or automatic battery voice.").font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text(appLanguage == "vi" ? "Ngôn ngữ hiện tại" : "Current language")
+                    Spacer()
+                    Text(appLanguage == "vi" ? "Chưa đọc được" : "Unavailable").foregroundStyle(.secondary)
+                }.font(.caption)
+                Text(appLanguage == "vi" ? "iOS chưa có kênh điều khiển giọng loa đã xác minh." : "No verified iOS transport for speaker voice.").font(.caption2).foregroundStyle(.secondary)
             }
             section("Cập nhật ứng dụng")
             card {
