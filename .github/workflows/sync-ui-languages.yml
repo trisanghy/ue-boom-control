@@ -1,0 +1,27 @@
+name: Synchronize UI languages across repository branches
+on:
+  push:
+    branches: [experiment/mobile-ios-android]
+    paths: ['.github/workflows/sync-ui-languages.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  synchronize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate translation catalog and sync each branch without force
+        run: |
+          python3 -m py_compile localization/sync_branches.py
+          python3 localization/sync_branches.py
+      - name: Upload verified branch report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: localization-branch-report
+          path: localization-sync-report.json
+          if-no-files-found: error
