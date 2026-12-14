@@ -1,0 +1,12 @@
+import Foundation
+var p = MobileLegacyPlan([.read(0x0163,0x0164)])
+assert(p.ingest([3,1]) == .waiting); assert(p.ingest([0x64,0]) == .complete); assert(p.values[0x0164] == [0])
+var s = MobileLegacyPlan([.write(0x0165,[1]), .read(0x0163,0x0164,expected:[1])]); assert(s.ingest([5,0,0,1,0x65,0]) == .next([2,1,0x63])); assert(s.ingest([3,1,0x64,1]) == .complete)
+var wrong = MobileLegacyPlan([.write(0x0165,[1]),.read(0x0163,0x0164,expected:[1])]); assert(wrong.ingest([5,0,0,1,0x65,9]) == .rejected("Opcode 165: ACK 9"))
+var mismatch = MobileLegacyPlan([.read(0x0163,0x0164,expected:[1])]); assert(mismatch.ingest([3,1,0x64,0]) == .rejected("Invalid or mismatched readback 164"))
+var v = MobileLegacyPlan([.read(0x018e,0x018f)]); assert(v.ingest([5,0,0,1,0x8e,1]) == .next([2,1,0x91])); assert(v.ingest([3,1,0x92,15]) == .complete)
+assert(MobileLegacyPlan.production("1838TEST") == "9/2018"); assert(MobileLegacyPlan.production("1320TEST") == "5/2013"); assert(MobileLegacyPlan.production("2153TEST") == nil); assert(MobileLegacyPlan.production("foo") == nil)
+let mac:[UInt8] = [0xc0,0x28,0x8d,0,0x11,0x22]
+let adv:[UInt8] = [3,0,1,0x10,100,0,0x40,2,0,0,0,0,0,0] + mac + [0x28]
+assert(MobileLegacyPlan.beacon(adv,classic:mac,fe61:false)); assert(!MobileLegacyPlan.beacon(adv,classic:Array(mac.reversed()),fe61:true)); assert(!MobileLegacyPlan.beacon(Array(adv.dropLast()),classic:mac,fe61:true))
+assert(MobileLegacyPlan.model(0x113) == "BOOM 3"); assert(MobileLegacyPlan.model(0x116) == "MEGABOOM 3"); assert(MobileLegacyPlan.valid(0x0189,[1,2,3,4,5,6])); assert(!MobileLegacyPlan.valid(0x0189,[1,2,3,4])); print("20 checks passed")
