@@ -7,14 +7,19 @@ internal object LabLedRhythm {
     data class Sample(val energy:Float,val at:Long)
     data class Result(val pulses:Int,val reason:String)
     const val durationMs=8000L
-    const val pulseMs=1500L
-    const val intervalMs=1500L
+    // Video IMG_9278: at the old 1000 ms OFF edge residual light is visible.
+    // Trial calibration: add 200 ms to the acknowledged native fade window.
+    const val onsetLeadMs=500L
+    const val onceHoldMs=1200L
+    const val pulseMs=onsetLeadMs+onceHoldMs
+    const val intervalMs=pulseMs
+    const val quietAfterOffMs=200L
     const val sampleFreshMs=400L
     enum class Style(val title:String){
         AUTO("Linh động"), SLOW("Nháy chậm"), ONCE("Nháy 1 lần");
         companion object{fun from(name:String?)=entries.firstOrNull{it.name==name} ?: AUTO}
     }
-    enum class Pulse(val duration:Long){ONCE(1500L),SLOW(3000L)}
+    enum class Pulse(val duration:Long){ONCE(pulseMs),SLOW(3000L)}
     fun choose(style:Style,energy:Float)=when(style){
         Style.SLOW->Pulse.SLOW
         Style.ONCE->Pulse.ONCE

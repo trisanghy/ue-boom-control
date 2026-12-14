@@ -90,6 +90,16 @@ class LabUniversalProtocolTest {
         check(o.toByteArray().contentEquals(b(2,1,0x60,5,0,0,1,0x61,0,2,1,0x96,5,0,0,1,0x97,0)))
         check(runCatching{session(b(),ByteArrayOutputStream()).setLanguage(LabUniversalProtocol.Profile(9,"1.6.45"),0)}.isFailure)
     }
+    @Test fun onceFadeHoldCompletesEvenWhenStopped(){
+        val out=ByteArrayOutputStream()
+        val ack=b(5,0,0,4,0x41,0)
+        var active=true;var held=0L
+        check(!session(ack+ack,out).feedbackMagicLed(p,{active},{ms->
+            if(out.size()==4){active=false;held+=ms}
+        }))
+        check(held==1200L)
+        check(out.toByteArray().contentEquals(b(3,4,0x41,2,3,4,0x41,0)))
+    }
     @Test fun officialApkLedModes(){
         for((mode,code) in LabUniversalProtocol.LedMode.entries.zip(0..3)){
             val out=ByteArrayOutputStream()

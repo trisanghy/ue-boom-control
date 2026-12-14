@@ -177,7 +177,7 @@ class LabLedService:Service(){
                         main.post{
                             inFlight=false
                             if(complete)pulses++
-                            nextPulse=SystemClock.elapsedRealtime()+if(complete)150L else 1800L
+                            nextPulse=SystemClock.elapsedRealtime()+if(complete)LabLedRhythm.quietAfterOffMs else 1800L
                             if(requested==target)status=if(complete)"Đã nháy "+pulses+" nhịp" else "Chờ kết nối / nhịp mới"
                         }
                     }
