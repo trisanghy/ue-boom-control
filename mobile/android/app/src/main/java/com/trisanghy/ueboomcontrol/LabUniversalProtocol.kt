@@ -51,10 +51,21 @@ internal object LabUniversalProtocol {
             val b=query(code,expected);if(b.size!=1 || u(b[0]) !in range)throw IOException("Giá trị phản hồi không hợp lệ")
             return u(b[0])
         }
-        fun identify():Profile {
-            val hw=query(0x0170,0x0171);if(hw.size!=4)throw IOException("Hardware ID chưa xác minh")
-            val id=u(hw[0]);val initial=Profile(id,null)
-            if(initial.family!="Legacy")return initial
+        fun identify(expectedModel:String?=null):Profile {
+            // 0171 is hardware revision/color bytes, NOT the retail model enum.
+            // 01BF is the live 16-bit finish code used by the existing identity path.
+            val color=query(0x01be,0x01bf)
+            if(color.size!=2)throw IOException("Mã nhận diện loa không hợp lệ")
+            val code=(u(color[0]) shl 8) or u(color[1])
+            val id=when(code){
+                in 0x110..0x115,0x11c,0x11d->8
+                in 0x116..0x11b,0x11e,0x11f->9
+                in 0x60..0x66,0x82->4
+                in 0x30..0x33,0x3f->3
+                else->throw IOException("Chưa hỗ trợ mã loa 0x"+code.toString(16))
+            }
+            val initial=Profile(id,null)
+            if(expectedModel!=null && initial.model!=expectedModel)throw IOException("Model đọc trực tiếp không khớp loa đã nhận diện")
             val fw=query(0x0003,0x0004);if(fw.size!=3)throw IOException("Firmware chưa xác minh")
             return Profile(id,fw.joinToString("."){u(it).toString()})
         }
