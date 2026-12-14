@@ -14,7 +14,7 @@
 | Nền tảng / kênh | Phiên bản | Tải trực tiếp |
 |---|---|---|
 | Android 8+ · Stable | 0.4.96 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.96/BOOM-Control-0.4.96.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.96) |
-| Android 8+ · Mobile Preview | 0.4.99 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.99/BOOM-Control-0.4.99.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.99) |
+| Android 8+ · Mobile Preview | 0.4.100 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.100/BOOM-Control-0.4.100.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.100) |
 | Android · LAB riêng | LAB.108 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/lab-android-v0.4.35-lab.108/BOOM-Control-0.4.35-lab.108.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-android-v0.4.35-lab.108) |
 | macOS 13+, Apple Silicon · Stable | 0.4.52 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.52/UE-Boom-Control-arm64.dmg) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-v0.4.52) |
 | macOS · Preview | 0.4.64 (build 1002001) | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-preview-v0.4.64-build1002001/UE-Boom-Control-arm64.dmg) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-preview-v0.4.64-build1002001) |
@@ -130,11 +130,11 @@ Mac: mở Lịch tự động, chọn hành động nguồn/âm lượng/media, 
 #### Gallery mobile — ảnh chụp CI đã công bố
 
 <!-- UE_MOBILE_GALLERY_BEGIN -->
-**Android 0.4.99** · [Release chứa ảnh](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.99)
+**Android 0.4.100** · [Release chứa ảnh](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.100)
 
 | Trang chính | Cài đặt | Mẫu loa |
 |---|---|---|
-| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.99/android-01-home.png" width="240" alt="Android 0.4.99 - Trang chính"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.99/android-04-settings.png" width="240" alt="Android 0.4.99 - Cài đặt"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.99/android-05-appearance.png" width="240" alt="Android 0.4.99 - Mẫu loa"> |
+| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.100/android-01-home.png" width="240" alt="Android 0.4.100 - Trang chính"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.100/android-04-settings.png" width="240" alt="Android 0.4.100 - Cài đặt"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.100/android-05-appearance.png" width="240" alt="Android 0.4.100 - Mẫu loa"> |
 
 **iOS 0.3.24** · [Release chứa ảnh](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-ios-v0.3.24)
 

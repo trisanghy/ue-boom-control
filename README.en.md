@@ -14,7 +14,7 @@ Native speaker control for macOS, Android and iOS, focused on Ultimate Ears BOOM
 | Platform / channel | Version | Direct download |
 |---|---|---|
 | Android 8+ · Stable | 0.4.96 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.96/BOOM-Control-0.4.96.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.96) |
-| Android 8+ · Mobile Preview | 0.4.99 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.99/BOOM-Control-0.4.99.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.99) |
+| Android 8+ · Mobile Preview | 0.4.100 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.100/BOOM-Control-0.4.100.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.100) |
 | Android · separate LAB app | LAB.108 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/lab-android-v0.4.35-lab.108/BOOM-Control-0.4.35-lab.108.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-android-v0.4.35-lab.108) |
 | macOS 13+, Apple Silicon · Stable | 0.4.52 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.52/UE-Boom-Control-arm64.dmg) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-v0.4.52) |
 | macOS · Preview | 0.4.64 (build 1002001) | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-preview-v0.4.64-build1002001/UE-Boom-Control-arm64.dmg) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-preview-v0.4.64-build1002001) |
@@ -66,11 +66,11 @@ Pair your speaker in system Bluetooth settings and confirm audio playback. Open 
 CI captures running app UI, not AI-generated mockups. The Mac uses labeled sample data; Android/iOS emulators do not have a physical speaker connected.
 
 <!-- UE_MOBILE_GALLERY_BEGIN -->
-**Android 0.4.99** · [Capture release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.99)
+**Android 0.4.100** · [Capture release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.100)
 
 | Home | Settings | Appearance |
 |---|---|---|
-| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.99/android-01-home.png" width="240" alt="Android 0.4.99 - Home"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.99/android-04-settings.png" width="240" alt="Android 0.4.99 - Settings"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.99/android-05-appearance.png" width="240" alt="Android 0.4.99 - Appearance"> |
+| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.100/android-01-home.png" width="240" alt="Android 0.4.100 - Home"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.100/android-04-settings.png" width="240" alt="Android 0.4.100 - Settings"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.100/android-05-appearance.png" width="240" alt="Android 0.4.100 - Appearance"> |
 
 **iOS 0.3.24** · [Capture release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-ios-v0.3.24)
 
