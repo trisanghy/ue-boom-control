@@ -2108,7 +2108,7 @@ class MainActivity : Activity() {
         }
         volumeSlider.isEnabled=classic!=null && !powerRequestedOff && activePower==null && queuedPower==null
         soundButtons.forEach { it.isEnabled=classic!=null && !busy && !gattBusy }
-        soundStatus.text=when(soundRequest){true->"Âm báo: đã gửi bật";false->"Âm báo: đã gửi tắt";null->"Âm báo: chưa xác định trạng thái"}
+        soundStatus.text=when(soundRequest){true->"Âm báo: Bật";false->"Âm báo: Tắt";null->"Âm báo: chưa xác nhận"}
         for(b in listOf(minusButton,plusButton,muteButton)) b.isEnabled=classic!=null && !powerRequestedOff && activePower==null && queuedPower==null
         refreshButton.isEnabled=classic!=null && !busy && !gattBusy
         val muted=(desiredVolume.get().takeIf{it>=0} ?: knownVolume() ?: volume)==0
@@ -2382,8 +2382,36 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun speakerCommand(name:String,packet:ByteArray,follow:ByteArray?=null,setting:Boolean?=null) {
-        direct(name) { s -> Protocol.ack(s.inputStream,s.outputStream,packet);if(follow!=null){Thread.sleep(2000);Protocol.ack(s.inputStream,s.outputStream,follow)};if(setting!=null)main.post{soundRequest=setting};null }
+    private fun speakerCommand(name:String,packet:ByteArray) {
+        direct(name) { s -> Protocol.ack(s.inputStream,s.outputStream,packet);null }
+    }
+    private fun soundMenu(device:BluetoothDevice,detail:String?=null){
+        if(destroyed || !foreground || classic!=device)return
+        showChoices("Âm báo loa",detail ?: when(soundRequest){true->"Loa xác nhận: Bật";false->"Loa xác nhận: Tắt";null->"Chưa đọc được trạng thái"},listOf(
+            Choice("Bật âm báo",selected=soundRequest==true,enabled=soundRequest!=null){readOrSetSound(device,true)},
+            Choice("Tắt âm báo",selected=soundRequest==false,enabled=soundRequest!=null){readOrSetSound(device,false)},
+            Choice("Thử âm báo"){speakerCommand("Thử âm báo loa",Protocol.testSound)},
+            Choice("Đọc lại trạng thái"){readOrSetSound(device,null)}
+        ))
+    }
+    private fun readOrSetSound(device:BluetoothDevice,target:Boolean?){
+        if(destroyed || !foreground || classic!=device)return
+        if(connectionBusy() || scanDialog!=null || scanCallback!=null || powerRequestedOff){soundMenu(device,"Bluetooth đang bận hoặc loa chưa bật. Hãy thử lại.");return}
+        var actual:Boolean?=null
+        var failure:String?=null
+        soundRequest=null
+        direct("Đọc thông tin bổ sung",completion={
+            if(!destroyed && foreground && classic==device){
+                soundRequest=actual;sync()
+                soundMenu(device,failure ?: if(actual==null)"Chưa nhận được phản hồi từ loa" else null)
+            }
+        }){s->
+            try{
+                val before=SpeakerSoundState.read(s.inputStream,s.outputStream)
+                actual=if(target==null || target==before)before else SpeakerSoundState.set(s.inputStream,s.outputStream,target)
+            }catch(e:Exception){failure=e.message ?: "Không đọc được âm báo";throw e}
+            null
+        }
     }
     private fun preferDirectVolume(address:String):Boolean=Protocol.preferDirect32(labCachedCode(address)?.let{LabIdentity.lookup(it)?.model},labCachedInfo(address,"firmware"))
     private fun startLiveVolume(){
@@ -3088,8 +3116,8 @@ class MainActivity : Activity() {
         settingAction(speaker,"Điều khiển nhanh","Widget và Quick Settings"){quickControlsSettings()}
         settingAction(speaker,"Quản lý pin","Biểu đồ, điện áp và thời lượng pin"){batteryDashboard()}
         settingAction(speaker,"Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)}
-        settingAction(speaker,"Âm báo loa",when(soundRequest){true->"Đã gửi bật";false->"Đã gửi tắt";null->"Chưa xác định"}){
-            showChoices("Âm báo loa",choices=listOf(Choice("Bật âm báo",selected=soundRequest==true){speakerCommand("Bật âm báo",Protocol.soundSetting(true),Protocol.testSound,true)},Choice("Tắt âm báo",selected=soundRequest==false){speakerCommand("Tắt âm báo",Protocol.soundSetting(false),setting=false)},Choice("Thử âm báo"){speakerCommand("Thử âm báo loa",Protocol.testSound)}))
+        settingAction(speaker,"Âm báo loa","Tự đọc trạng thái từ loa khi mở"){
+            classic?.let{readOrSetSound(it,null)} ?: feedback("Kết nối loa trước.")
         }
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
