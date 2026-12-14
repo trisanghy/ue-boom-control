@@ -79,6 +79,26 @@ class LabUniversalProtocolTest {
         check(o.toByteArray().contentEquals(b(2,1,0x60,5,0,0,1,0x61,0,2,1,0x96,5,0,0,1,0x97,0)))
         check(runCatching{session(b(),ByteArrayOutputStream()).setLanguage(LabUniversalProtocol.Profile(9,"1.6.45"),0)}.isFailure)
     }
+    @Test fun officialFeedbackSequenceUsesWorkingModes(){
+        val o=ByteArrayOutputStream();val delays=mutableListOf<Long>()
+        val ack=b(5,0,0,4,0x41,0)
+        check(session(ack+ack,o).feedbackMagicLed(p,{true},{delays.add(it)}))
+        check(o.toByteArray().contentEquals(b(3,4,0x41,2,3,4,0x41,0)))
+        check(delays.size==15 && delays.sum()==1500L)
+    }
+    @Test fun feedbackCancellationClearsAndFailureNeverReplays(){
+        val o=ByteArrayOutputStream()
+        val ack=b(5,0,0,4,0x41,0)
+        var keep=true
+        check(!session(ack+ack,o).feedbackMagicLed(p,{keep},{if(o.size()==4)keep=false}))
+        check(o.toByteArray().contentEquals(b(3,4,0x41,2,3,4,0x41,0)))
+        val none=ByteArrayOutputStream()
+        check(!session(b(),none).feedbackMagicLed(p,{false},{}))
+        check(none.size()==0)
+        val reject=ByteArrayOutputStream()
+        check(runCatching{session(b(5,0,0,4,0x41,9),reject).feedbackMagicLed(p,{true},{})}.isFailure)
+        check(reject.toByteArray().contentEquals(b(3,4,0x41,2)))
+    }
     @Test fun ledProbeHoldsSameSessionAndClears(){
         val o=ByteArrayOutputStream()
         val delays=mutableListOf<Long>()

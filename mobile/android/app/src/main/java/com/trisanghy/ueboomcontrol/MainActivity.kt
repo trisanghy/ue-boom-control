@@ -3078,7 +3078,7 @@ class MainActivity : Activity() {
         val panel=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
         val indicator=label("LED · xem trước trên màn hình",18f,Color.WHITE,true).apply{gravity=Gravity.CENTER;minHeight=dp(70)}
         panel.addBlock(indicator,0)
-        panel.addBlock(label("BOOM 3: tắt và nháy chậm đã chạy thật. Sáng liên tục và nháy nhanh có ACK nhưng chưa thấy hiệu ứng. Test giữ kết nối 4 giây để kiểm tra.",12f,0xffb6c7ca.toInt()),6)
+        panel.addBlock(label("BOOM 3: tắt và nháy chậm đã chạy thật. Test sáng liên tục/nháy nhanh vẫn không hoạt động. Nút nháy một nhịp dùng đúng chuỗi lệnh của app hãng.",12f,0xffb6c7ca.toInt()),6)
         val dialog=AlertDialog.Builder(this).setTitle(ui("Đèn Magic · LAB")).setView(ScrollView(this).apply{addView(panel)}).setNegativeButton(ui("Đóng"),null).create()
         var ledBusy=false
         val ledTestOpen=java.util.concurrent.atomic.AtomicBoolean(true)
@@ -3096,24 +3096,30 @@ class MainActivity : Activity() {
                 ledBusy=false
                 if(dialog.isShowing){ledResult.text=message;controls(true)}
             }
-            val experimental=mode==LabUniversalProtocol.LedMode.SOLID || mode==LabUniversalProtocol.LedMode.FAST
-            if(experimental)ledResult.text="Test "+hex+" · tắt trước, giữ kết nối 4 giây rồi tắt. Quan sát đèn ngay."
-            labUniversalRun(device,{s,p->
-                if(experimental)s.probeMagicLed(p,mode,{ledTestOpen.get()})
-                else {s.setMagicLed(p,mode);true}
-            },onFailure={reason->
+            labUniversalRun(device,{s,p->s.setMagicLed(p,mode);true},onFailure={reason->
                 completed("Chưa xác nhận "+hex+": "+reason+" · dùng Tắt đèn nếu cần.")
-            }){full->
-                if(experimental)completed(if(full)"Đã ACK "+hex+" và ACK tắt sau 4 giây. Có thấy đèn hoạt động không?" else "Đã dừng bài test.")
-                else completed("Loa đã ACK "+hex+" · "+mode.title+". Kiểm tra đèn thật trên loa.")
-            }
+            }){completed("Loa đã ACK "+hex+" · "+mode.title+". Kiểm tra đèn thật trên loa.")}
         }
-        for(mode in LabUniversalProtocol.LedMode.entries){
-            val title=if(mode==LabUniversalProtocol.LedMode.SOLID || mode==LabUniversalProtocol.LedMode.FAST)
-                "Test "+mode.title.lowercase()+" · 4 giây" else mode.title+" trên loa"
-            val b=button(title,false){setMode(mode)}
+        for(mode in listOf(LabUniversalProtocol.LedMode.OFF,LabUniversalProtocol.LedMode.SLOW)){
+            val b=button(mode.title+" trên loa",false){setMode(mode)}
             modeButtons.add(b);panel.addBlock(b,6)
         }
+        val pulseButton=button("Nháy một nhịp trên loa",false){
+            if(ledBusy || classic!=device || !dialog.isShowing)return@button
+            ledTestOpen.set(true)
+            ledBusy=true;controls(false)
+            ledResult.text=ui("Đang nháy thử theo chuỗi của app hãng…")
+            fun finish(message:String){
+                ledBusy=false
+                if(dialog.isShowing){ledResult.text=message;controls(true)}
+            }
+            labUniversalRun(device,{s,p->s.feedbackMagicLed(p,{ledTestOpen.get()})},
+                onFailure={reason->finish(ui("Chưa xác nhận nháy đèn: ")+reason+" · dùng Tắt đèn nếu cần.")}){full->
+                finish(ui(if(full)"Loa đã ACK nháy chậm và tắt. Kiểm tra đèn thật." else "Đã dừng bài test."))
+            }
+        }
+        modeButtons.add(pulseButton);panel.addBlock(pulseButton,6)
+        panel.addBlock(label("0441 01 / 03: có ACK nhưng không thấy sáng trên loa này, kể cả khi giữ kết nối. Chưa hỗ trợ hiệu ứng thực tế.",12f,0xffb6c7ca.toInt()),4)
         rhythmButton=button("Test LED thật theo bass · 8 giây",false){
             if(ledBusy || labLedRhythm!=null || classic!=device || !dialog.isShowing)return@button
             if(connectionBusy() || labQueuedAction!=null || scanDialog!=null || scanCallback!=null){
@@ -3156,7 +3162,7 @@ class MainActivity : Activity() {
             }
         }
         panel.addBlock(rhythmButton!!,6)
-        panel.addBlock(button("Dừng test LED",false){labStopLedRhythm()},6)
+        panel.addBlock(button("Dừng test LED",false){ledTestOpen.set(false);labStopLedRhythm()},6)
         panel.addBlock(button("Nháy thử trên màn hình",false){
             if(ledBusy)return@button
             indicator.alpha=1f;indicator.setTextColor(accent)

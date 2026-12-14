@@ -169,6 +169,22 @@ internal object LabUniversalProtocol {
             write(0x0441,byteArrayOf(mode.code.toByte()))
         }
         fun clearMagicLed(p:Profile)=setMagicLed(p,LedMode.OFF)
+        // APK App.showMBFeedbackBlinking: delay 500 ms, SLOW,
+        // delay 1000 ms after completion, OFF. Both modes worked physically.
+        fun feedbackMagicLed(p:Profile,keepGoing:()->Boolean,
+                             pause:(Long)->Unit={Thread.sleep(it)}):Boolean{
+            require(p.capturedBoom3)
+            repeat(5){if(!keepGoing())return false;pause(100L)}
+            if(!keepGoing())return false
+            setMagicLed(p,LedMode.SLOW)
+            var full=true
+            repeat(10){
+                if(!keepGoing())full=false
+                if(full)pause(100L)
+            }
+            clearMagicLed(p)
+            return full && keepGoing()
+        }
         // Isolate a possible socket-lifetime / previous-mode dependency.
         // OFF and SLOW are device-tested; SOLID/FAST ACK but no visible effect.
         // Explicit bounded diagnostic only; no unknown mode bytes or retries.
