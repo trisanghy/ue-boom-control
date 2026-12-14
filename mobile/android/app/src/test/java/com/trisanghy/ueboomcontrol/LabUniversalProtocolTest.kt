@@ -9,8 +9,18 @@ class LabUniversalProtocolTest {
     private fun b(vararg a:Int)=a.map{it.toByte()}.toByteArray()
     private fun session(input:ByteArray,out:ByteArrayOutputStream)=LabUniversalProtocol.Session(ByteArrayInputStream(input),out)
     private val p=LabUniversalProtocol.Profile(8,"1.4.38")
-    @Test fun legacyIdentity(){val o=ByteArrayOutputStream();check(session(b(6,1,0x71,8,0,0,0,5,0,4,1,4,38),o).identify()==p);check(o.toByteArray().contentEquals(b(2,1,0x70,2,0,3)))}
-    @Test fun cppStops(){val o=ByteArrayOutputStream();check(session(b(6,1,0x71,11,0,0,0),o).identify().family=="CPP");check(o.size()==3)}
+    @Test fun legacyIdentity(){val o=ByteArrayOutputStream();check(session(b(4,1,0xbf,1,0x13,5,0,4,1,4,38),o).identify("BOOM 3")==p);check(o.toByteArray().contentEquals(b(2,1,0xbe,2,0,3)))}
+    @Test fun actualHardwareRevisionIgnored(){val o=ByteArrayOutputStream();check(session(b(6,1,0x71,0,0x13,255,255,4,1,0xbf,1,0x13,5,0,4,1,4,38),o).identify("BOOM 3")==p)}
+    @Test fun cppStops(){val o=ByteArrayOutputStream();check(runCatching{session(b(4,1,0xbf,4,0x6a),o).identify()}.isFailure);check(o.size()==3)}
+    @Test fun wrongModelStops(){val o=ByteArrayOutputStream();check(runCatching{session(b(4,1,0xbf,1,0x16),o).identify("BOOM 3")}.isFailure);check(o.size()==3)}
+    @Test fun malformedColorStops(){val o=ByteArrayOutputStream();check(runCatching{session(b(3,1,0xbf,0x13),o).identify()}.isFailure);check(o.size()==3)}
+    @Test fun legacyFinishMapping(){
+        for((code,id) in listOf(0x110 to 8,0x115 to 8,0x11c to 8,0x11d to 8,0x116 to 9,0x11f to 9,0x60 to 4,0x82 to 4,0x30 to 3,0x3f to 3)){
+            val o=ByteArrayOutputStream();check(session(b(4,1,0xbf,code shr 8,code and 255,5,0,4,1,2,3),o).identify()==LabUniversalProtocol.Profile(id,"1.2.3"))
+        }
+    }
+    @Test fun malformedFirmwareStops(){check(runCatching{session(b(4,1,0xbf,1,0x13,4,0,4,1,4),ByteArrayOutputStream()).identify()}.isFailure)}
+    @Test fun screenshotProfileEnablesSupportedFunctions(){check(p.eqRead && p.eqWrite && p.family=="Legacy" && !p.standbyWrite && !p.groupRead);check(session(b(3,1,0x8f,17),ByteArrayOutputStream()).level(p)==LabUniversalProtocol.Level(17,31));check(session(b(3,1,0x78,0,7,1,0x89,255,0,1,2,3),ByteArrayOutputStream()).eq(p)==LabUniversalProtocol.Eq(0,listOf(-1,0,1,2,3)));check(session(b(3,1,0x64,1),ByteArrayOutputStream()).sound(p))}
     @Test fun explicitUnsupportedFallback(){val o=ByteArrayOutputStream();check(session(b(5,0,0,1,0x8e,1,3,1,0x92,15),o).level(p)==LabUniversalProtocol.Level(15,15));check(o.toByteArray().contentEquals(b(2,1,0x8e,2,1,0x91)))}
     @Test fun busyDoesNotFallback(){val o=ByteArrayOutputStream();check(runCatching{session(b(5,0,0,1,0x8e,9),o).level(p)}.exceptionOrNull() is LabUniversalProtocol.Rejected);check(o.size()==3)}
     @Test fun eqSameValue(){val o=ByteArrayOutputStream();check(session(b(3,1,0x78,1),o).setPreset(p,1)==1);check(o.size()==3)}
