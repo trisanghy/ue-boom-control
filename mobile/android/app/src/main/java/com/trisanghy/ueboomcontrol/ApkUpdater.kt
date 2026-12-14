@@ -16,6 +16,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import org.json.JSONArray
+import org.json.JSONObject
 
 internal object ApkUpdater{
     private const val maxBytes=80L*1024*1024
@@ -23,7 +24,7 @@ internal object ApkUpdater{
     private fun connection(url:String,cancellation:UpdateCancellation):HttpURLConnection {
         cancellation.check()
         require(url.startsWith("https://"))
-        return cancellation.track((URL(url).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=20000;useCaches=false;setRequestProperty("Cache-Control","no-cache");setRequestProperty("User-Agent","BOOM-Control-Android");setRequestProperty("Accept","application/vnd.github+json")})
+        return cancellation.track((URL(url).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=20000;useCaches=false;setRequestProperty("Cache-Control","no-cache");setRequestProperty("User-Agent","BOOM-Control-Android");setRequestProperty("Accept",if(url.startsWith(api))"application/vnd.github+json" else "*/*")})
     }
     private fun text(url:String,limit:Int,cancellation:UpdateCancellation):String{
         val c=connection(url,cancellation)
@@ -63,6 +64,27 @@ internal object ApkUpdater{
         var foundMobile=false
         var newestIncomplete:String?=null
         var completeIndex=false
+        // Fixed public asset, not subject to the GitHub REST API's anonymous quota.
+        // The publisher updates it only after verifying the versioned APK and checksum.
+        val index=runCatching {
+            cancellation.check()
+            val data=JSONObject(text(MobileUpdatePolicy.indexUrl(channel),65536,cancellation))
+            require(data.getInt("schema")==1 && data.getString("channel")==channel.name.lowercase())
+            val tag=data.getString("tag")
+            require(MobileUpdatePolicy.indexTag(channel,tag))
+            tag
+        }.getOrNull()
+        cancellation.check()
+        if(index!=null){
+            val candidate=MobileUpdatePolicy.versionFromTag(index)!!
+            foundMobile=true
+            if(MobileUpdatePolicy.newer(candidate,current)){
+                bestVersion=candidate;apkName=MobileUpdatePolicy.apkName(candidate)
+                apkUrl=MobileUpdatePolicy.assetUrl(index,apkName!!)
+                checksumUrl=MobileUpdatePolicy.assetUrl(index,"SHA256SUMS.txt")
+            }
+        }else{
+            progress("Đang kiểm tra qua nguồn dự phòng…")
         // Public immutable release assets: no GitHub login or temporary Actions URLs.
         for(page in 1..5){
             val releases=JSONArray(text("$api/releases?per_page=100&page=$page",8*1024*1024,cancellation))
@@ -98,6 +120,7 @@ internal object ApkUpdater{
         }
         require(completeIndex){"Chưa kiểm tra hết danh sách bản cập nhật. Thử lại sau."}
         require(!MobileUpdatePolicy.hasNewerIncomplete(newestIncomplete,bestVersion)){"Có phiên bản mới nhưng chưa phát hành đủ APK. Thử lại sau."}
+        }
         val url=apkUrl ?: run{
             if(!foundMobile)error("Chưa xác nhận được bản phát hành công khai của kênh đã chọn.")
             require(bestVersion==current){"Chưa xác nhận được phiên bản mới nhất."}

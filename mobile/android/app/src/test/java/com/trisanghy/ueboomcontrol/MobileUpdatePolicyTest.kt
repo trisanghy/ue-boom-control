@@ -30,6 +30,16 @@ class MobileUpdatePolicyTest {
         assertFalse(MobileUpdatePolicy.hasNewerIncomplete(null,"0.4.88"))
         assertNull(MobileUpdatePolicy.versionFromTag("lab-android-v0.4.89"))
     }
+    @Test fun fixedIndexChannelIsolation(){
+        val stable=MobileUpdatePolicy.Channel.STABLE
+        val mobile=MobileUpdatePolicy.Channel.MOBILE
+        assertTrue(MobileUpdatePolicy.indexTag(stable,"android-v0.4.96"))
+        assertTrue(MobileUpdatePolicy.indexTag(mobile,"mobile-preview-android-v0.4.97"))
+        assertFalse(MobileUpdatePolicy.indexTag(stable,"mobile-preview-android-v0.4.97"))
+        assertFalse(MobileUpdatePolicy.indexTag(mobile,"android-v0.4.96"))
+        assertFalse(MobileUpdatePolicy.indexTag(mobile,"lab-android-v0.4.99"))
+        assertTrue(MobileUpdatePolicy.indexUrl(stable).endsWith("android-update-index-stable/latest.json"))
+    }
     @Test fun isolatedChannel(){
         assertNull(MobileUpdatePolicy.versionFromTag("lab-android-v0.4.57-lab.1"))
         assertNull(MobileUpdatePolicy.versionFromTag("ios-v0.4.57"))

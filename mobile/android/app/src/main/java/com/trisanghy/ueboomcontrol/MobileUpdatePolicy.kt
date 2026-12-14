@@ -28,6 +28,10 @@ internal object MobileUpdatePolicy {
     }
     fun hasNewerIncomplete(incomplete:String?,best:String):Boolean =
         incomplete!=null && newer(incomplete,best)
+    fun indexTag(channel:Channel,tag:String):Boolean =
+        versionFromTag(tag)!=null && tag.startsWith(if(channel==Channel.STABLE)stablePrefix else tagPrefix)
+    fun indexUrl(channel:Channel):String =
+        "https://github.com/trisanghy/ue-boom-control/releases/download/android-update-index-"+channel.name.lowercase()+"/latest.json"
     fun apkName(version:String)="BOOM-Control-$version.apk"
     fun assetUrl(tag:String,name:String):String?{
         val version=versionFromTag(tag) ?: return null
