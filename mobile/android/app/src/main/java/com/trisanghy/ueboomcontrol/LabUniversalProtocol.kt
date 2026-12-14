@@ -95,6 +95,13 @@ internal object LabUniversalProtocol {
             val actual=bands(p);if(actual!=target)throw IOException("Dải EQ đọc lại không khớp; không gửi lại")
             return actual
         }
+        fun applyCustom(p:Profile,target:List<Int>):List<Int> {
+            setBands(p,target)
+            setPreset(p,4)
+            val actual=bands(p)
+            if(actual!=target)throw IOException("Custom đọc lại không khớp; không gửi lại")
+            return actual
+        }
         fun standby(p:Profile):Boolean {require(p.standbyWrite);return one(0x01b7,0x01b8,0..1)==1}
         fun setStandby(p:Profile,on:Boolean):Boolean {
             require(p.standbyWrite)

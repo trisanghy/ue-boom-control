@@ -2612,61 +2612,86 @@ class MainActivity : Activity() {
             labEqMenu(device,pair.first,pair.second,null)
         }
     }
+    private fun labEqSlot(device:BluetoothDevice,slot:Int)="lab.eq."+device.address+"."+slot
     private fun labEqMenu(device:BluetoothDevice,p:LabUniversalProtocol.Profile?,preset:Int?,failure:String?){
         if(destroyed || !foreground || classic!=device)return
         val profile=p ?: labUniversalProfiles[device.address]
-        val choices=mutableListOf<Choice>()
-        for(i in 0..3)choices.add(Choice(LabUniversalProtocol.presets[i],"Preset trên loa",preset==i,profile?.eqWrite==true && preset!=null){
-            labUniversalRun(device,{s,fresh->require(fresh==profile);s.setPreset(fresh,i)},onFailure={reason->labEqMenu(device,profile,null,reason)}){v->labEqMenu(device,profile,v,null)}
-        })
-        choices.add(Choice("EQ 5 dải","Tự đọc các dải hiện tại",false,profile?.eqRead==true){
-            labUniversalRun(device,{s,fresh->fresh to s.bands(fresh)},onFailure={reason->labEqMenu(device,profile,preset,"EQ 5 dải: "+reason)}){pair->
-                if(pair.first.eqWrite)labUniversalEqEditor(device,pair.first,pair.second)
-                else showUpdateResult("EQ 5 dải",pair.second.joinToString(" · ")+"\nChỉ đọc trên firmware này.")
-            }
-        })
-        choices.add(Choice("Lưu cấu hình hiện tại","Đọc và lưu 5 dải vào ứng dụng",false,profile?.eqRead==true){
-            labUniversalRun(device,{s,fresh->s.bands(fresh)},onFailure={reason->labEqMenu(device,profile,preset,reason)}){bands->
-                showChoices("Lưu EQ","Lưu các dải đã đọc từ loa.",(1..3).map{slot->Choice("Cấu hình "+slot){
-                    prefs.edit().putString("lab.eq."+device.address+"."+slot,bands.joinToString(",")).apply()
-                    feedback("Đã lưu cấu hình "+slot)
-                }})
-            }
-        })
-        choices.add(Choice("Cấu hình đã lưu","Mở bản nháp trước khi áp dụng",false,profile?.eqWrite==true){
-            val saved=(1..3).map{slot->
-                val values=prefs.getString("lab.eq."+device.address+"."+slot,null)?.split(",")?.mapNotNull{it.toIntOrNull()}?.takeIf{it.size==5 && it.all{v->v in -128..127}}
-                Choice("Cấu hình "+slot,values?.joinToString(" · ") ?: "Trống",false,values!=null){if(profile!=null && values!=null)labUniversalEqEditor(device,profile,values)}
-            }
-            showChoices("EQ đã lưu","Chỉ gửi khi chọn Áp dụng.",saved)
-        })
-        choices.add(Choice("Đọc lại EQ"){labUniversalEq(device)})
-        val detail=listOfNotNull(profile?.let{it.model+" · "+(it.firmware ?: "")},preset?.let{"Preset: "+LabUniversalProtocol.presets[it]} ?: "Chưa đọc được preset",failure).joinToString("\n")
-        showChoices("EQ của loa",detail,choices)
-    }
-    private fun labUniversalEqEditor(device:BluetoothDevice,p:LabUniversalProtocol.Profile,initial:List<Int>){
-        if(classic!=device || !p.eqWrite || initial.size!=5)return
-        val draft=initial.toMutableList()
-        val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(8))}
-        box.addBlock(label("Mức tương đối −128…127, không phải dB. Chỉ gửi khi Áp dụng.",12f,Color.WHITE),6)
-        for((i,name) in listOf("Bass","Low Mid","Mid","High Mid","Treble").withIndex()){
-            val value=label(name+": "+draft[i],13f,Color.WHITE)
-            box.addBlock(value,4)
-            val seek=SeekBar(this).apply{
-                max=255;progress=draft[i]+128;contentDescription=name
-                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                    override fun onStartTrackingTouch(s:SeekBar){}
-                    override fun onStopTrackingTouch(s:SeekBar){}
-                    override fun onProgressChanged(s:SeekBar,v:Int,fromUser:Boolean){if(fromUser){draft[i]=v-128;value.text=name+": "+draft[i]}}
-                })
-            }
-            box.addBlock(seek,4)
+        val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
+        var selected=preset?.takeIf{it in 0..4} ?: 0
+        val header=label("",18f,Color.WHITE,true).apply{gravity=Gravity.CENTER}
+        box.addBlock(header,0)
+        val chart=column();box.addBlock(chart,4)
+        val status=label(failure ?: (profile?.let{it.model+" · "+(it.firmware ?: "")} ?: "Chưa xác minh EQ"),11f,0xffb6c7ca.toInt())
+        box.addBlock(status,4)
+        fun refresh(){
+            header.text=(if(selected<4)LabEqScale.labels[selected] else "CUSTOM")+(if(preset==selected)"  ✓" else "")
+            chart.removeAllViews()
+            if(selected<4){
+                chart.addView(LabEqGraph(this,LabEqScale.previews[selected],accent,false),LinearLayout.LayoutParams(-1,dp(210)))
+                chart.addBlock(label("Đường cong minh họa preset",10f,0xffb6c7ca.toInt()),0)
+            }else chart.addBlock(label("Chọn một ô Custom bên dưới để chỉnh 5 dải.",12f,Color.WHITE),8)
         }
-        showThemedDialog(AlertDialog.Builder(this).setTitle("EQ 5 dải · thử nghiệm").setView(ScrollView(this).apply{addView(box)})
-            .setNegativeButton("Hủy",null).setPositiveButton("Áp dụng"){_,_->
-                val target=draft.toList()
-                labUniversalRun(device,{s,fresh->require(fresh==p);s.setBands(fresh,target)},onFailure={reason->labEqMenu(device,p,null,reason)}){actual->showUpdateResult("EQ","5 dải loa trả về: "+actual.joinToString(" · "))}
-            }.create())
+        val nav=row()
+        nav.addWeight(button("‹",false){selected=(selected+4)%5;refresh()})
+        nav.addWeight(button("Áp dụng",true){},6)
+        nav.addWeight(button("›",false){selected=(selected+1)%5;refresh()},6)
+        // Close the current dialog before any asynchronous action opens another one.
+        box.addBlock(nav,5)
+        box.addBlock(label("Preset",13f,Color.WHITE,true),10)
+        for(group in (0..3).chunked(2)){
+            val line=row()
+            for(i in group)line.addWeight(button(LabEqScale.labels[i],false){selected=i;refresh()},if(i==group.first())0 else 6)
+            box.addBlock(line,4)
+        }
+        box.addBlock(label("Custom EQ · 4 cấu hình",13f,Color.WHITE,true),10)
+        val dialog=AlertDialog.Builder(this).setTitle("EQ của loa").setView(ScrollView(this).apply{addView(box)}).setNegativeButton("Đóng",null).create()
+        // Replace apply handler so the old dialog cannot remain behind the result.
+        nav.getChildAt(1).setOnClickListener{
+            if(selected==4){feedback("Chọn Custom 1–4 để áp dụng.");return@setOnClickListener}
+            if(profile?.eqWrite!=true || preset==null){feedback("Chưa xác minh quyền ghi EQ.");return@setOnClickListener}
+            val target=selected;dialog.dismiss()
+            labUniversalRun(device,{s,fresh->require(fresh==profile);s.setPreset(fresh,target)},onFailure={reason->labEqMenu(device,profile,null,reason)}){v->labEqMenu(device,profile,v,null)}
+        }
+        for(group in (1..4).chunked(2)){
+            val line=row()
+            for(slot in group){
+                val stored=LabEqScale.decode(prefs.getString(labEqSlot(device,slot),null))
+                line.addWeight(button("Custom "+slot+if(stored!=null)" ✓" else "",false){
+                    if(profile?.eqWrite!=true){feedback("EQ chưa hỗ trợ ghi trên firmware này.");return@button}
+                    dialog.dismiss()
+                    if(stored!=null)labUniversalEqEditor(device,profile,stored,slot)
+                    else labUniversalRun(device,{s,fresh->fresh to s.bands(fresh)},onFailure={reason->labEqMenu(device,profile,preset,reason)}){pair->
+                        if(pair.first.eqWrite)labUniversalEqEditor(device,pair.first,pair.second,slot)
+                    }
+                },if(slot==group.first())0 else 6)
+            }
+            box.addBlock(line,4)
+        }
+        box.addBlock(button("Đọc lại EQ",false){dialog.dismiss();labUniversalEq(device)},8)
+        refresh();showThemedDialog(dialog)
+    }
+    private fun labUniversalEqEditor(device:BluetoothDevice,p:LabUniversalProtocol.Profile,initial:List<Int>,slot:Int){
+        if(classic!=device || !p.eqWrite || initial.size!=5 || slot !in 1..4)return
+        var draft=initial.toList()
+        val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(8))}
+        box.addBlock(label("CUSTOM "+slot,18f,Color.WHITE,true).apply{gravity=Gravity.CENTER},0)
+        box.addView(LabEqGraph(this,draft,accent,true){draft=it},LinearLayout.LayoutParams(-1,dp(270)))
+        box.addBlock(label("Kéo 5 điểm để chỉnh · −15 đến +15 dB quy đổi",12f,Color.WHITE),4)
+        box.addBlock(label("Thang hiển thị tương đối, chưa hiệu chuẩn theo loa. Chỉ ghi khi áp dụng.",10f,0xffb6c7ca.toInt()),4)
+        val dialog=AlertDialog.Builder(this).setTitle("Tùy chỉnh EQ").setView(ScrollView(this).apply{addView(box)})
+            .setNegativeButton("Hủy",null).setNeutralButton("Lưu",null).setPositiveButton("Áp dụng",null).create()
+        showThemedDialog(dialog)
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{
+            prefs.edit().putString(labEqSlot(device,slot),draft.joinToString(",")).apply()
+            dialog.dismiss();labEqMenu(device,p,null,null);feedback("Đã lưu Custom "+slot+" trên ứng dụng")
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            val target=draft.toList();dialog.dismiss()
+            labUniversalRun(device,{s,fresh->require(fresh==p);s.applyCustom(fresh,target)},onFailure={reason->labEqMenu(device,p,null,reason)}){actual->
+                prefs.edit().putString(labEqSlot(device,slot),actual.joinToString(",")).apply()
+                labEqMenu(device,p,4,null);feedback("Loa xác nhận Custom "+slot)
+            }
+        }
     }
     private fun labUniversalStandby(device:BluetoothDevice){
         labUniversalRun(device,{s,p->p to s.standby(p)}){pair->
