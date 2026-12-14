@@ -291,6 +291,31 @@ jobs:
             exit 0
           fi
           gh release create "$tag" "dist/ios/BOOM-Control-$VERSION-unsigned.ipa" dist/ios/SHA256SUMS.txt --target "$GITHUB_SHA" --title "BOOM Control iOS $VERSION" --notes "ARM64 unsigned IPA; SHA-256 verified. Signing is required before installation." --prerelease --latest=false
+      - name: Publish legacy iOS updater compatible release
+        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
+        env:
+          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+          VERSION: ${{ steps.ios-package.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$(git rev-parse --show-toplevel)"
+          tag="ios-v$VERSION"
+          name="BOOM-Control-$VERSION-unsigned.ipa"
+          (cd dist/ios && shasum -a 256 -c SHA256SUMS.txt)
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" "dist/ios/$name" dist/ios/SHA256SUMS.txt --target "$GITHUB_SHA" --title "BOOM Control iOS $VERSION" --notes "Compatibility release for installed iOS updaters. ARM64 unsigned IPA; signing required." --draft --prerelease --latest=false
+          fi
+          tmp=$(mktemp -d)
+          gh release download "$tag" --pattern "$name" --pattern SHA256SUMS.txt --dir "$tmp"
+          cmp "$tmp/SHA256SUMS.txt" dist/ios/SHA256SUMS.txt
+          cmp "$tmp/$name" "dist/ios/$name"
+          (cd "$tmp" && shasum -a 256 -c SHA256SUMS.txt)
+          test "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
+          if test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true; then
+            gh release edit "$tag" --draft=false --prerelease --latest=false
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.tag_name' | grep -Fx "$tag"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha' | grep -Fx "$GITHUB_SHA"
       - name: Compile and capture actual iOS simulator app
         run: bash ../ci/capture-ios.sh
       - uses: actions/upload-artifact@v4
