@@ -169,6 +169,32 @@ internal object LabUniversalProtocol {
             write(0x0441,byteArrayOf(mode.code.toByte()))
         }
         fun clearMagicLed(p:Profile)=setMagicLed(p,LedMode.OFF)
+        // APK App.showMBFeedbackBlinking: delay 500 ms, SLOW,
+        // delay 1000 ms after completion, OFF. Both modes worked physically.
+        fun feedbackMagicLed(p:Profile,keepGoing:()->Boolean,
+                             pause:(Long)->Unit={Thread.sleep(it)}):Boolean{
+            require(p.capturedBoom3)
+            repeat(5){if(!keepGoing())return false;pause(100L)}
+            if(!keepGoing())return false
+            setMagicLed(p,LedMode.SLOW)
+            // Once SLOW is acknowledged, finish the full native pulse even
+            // if stop is requested. OFF must never truncate this hold.
+            repeat(10){pause(100L)}
+            clearMagicLed(p)
+            return keepGoing()
+        }
+        // Bounded slow burst: the two physically observed commands only.
+        // Always turn off on this same socket, including normal cancellation.
+        fun rhythmSlowLed(p:Profile,keepGoing:()->Boolean,
+                          pause:(Long)->Unit={Thread.sleep(it)}):Boolean{
+            require(p.capturedBoom3)
+            if(!keepGoing())return false
+            setMagicLed(p,LedMode.SLOW)
+            // Whole multiples of the observed one-second feedback window.
+            // Do not shorten the firmware fade on cancellation.
+            try{repeat(30){pause(100L)}}finally{clearMagicLed(p)}
+            return keepGoing()
+        }
         fun standby(p:Profile):Boolean {require(p.standbyWrite || p.capturedBoom3);return one(0x01b7,0x01b8,0..1)==1}
         fun setStandby(p:Profile,on:Boolean):Boolean {
             require(p.standbyWrite || (p.capturedBoom3 && on))

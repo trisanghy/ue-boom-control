@@ -6,6 +6,15 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 
 class LabUniversalProtocolTest {
+    @Test fun musicLedStopWaitsForNativePulse(){
+        val out=java.io.ByteArrayOutputStream()
+        val ack=byteArrayOf(5,0,0,4,0x41,0)
+        val s=LabUniversalProtocol.Session(java.io.ByteArrayInputStream(ack+ack),out)
+        var active=true;var hold=0L
+        check(!s.rhythmSlowLed(LabUniversalProtocol.Profile(8,"1.4.38"),{active},{ms->active=false;hold+=ms;check(out.size()==4)}))
+        check(hold==3000L)
+        check(out.toByteArray().contentEquals(byteArrayOf(3,4,0x41,2,3,4,0x41,0)))
+    }
     private fun b(vararg a:Int)=a.map{it.toByte()}.toByteArray()
     private fun session(input:ByteArray,out:ByteArrayOutputStream)=LabUniversalProtocol.Session(ByteArrayInputStream(input),out)
     private val p=LabUniversalProtocol.Profile(8,"1.4.38")

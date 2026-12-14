@@ -2138,6 +2138,57 @@ class MainActivity : Activity() {
             runCatching{musicVisualizer?.release()};musicVisualizer=null;view.visibility=View.GONE
         }
     }
+    private fun musicLedSettings(device:BluetoothDevice){
+        val panel=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
+        val state=label("",14f,Color.WHITE,true)
+        panel.addBlock(state,0)
+        val styles=row()
+        val options=mutableListOf<Pair<LabLedRhythm.Style,Button>>()
+        fun paintStyles(){
+            val selected=LabLedRhythm.Style.from(prefs.getString("lab.led.rhythmStyle","AUTO"))
+            for((style,button) in options){
+                button.background=bg(if(style==selected)accent else controlColor,12)
+                button.setTextColor(if(style==selected)0xff092321.toInt() else Color.WHITE)
+                button.isSelected=style==selected
+            }
+        }
+        for(style in LabLedRhythm.Style.entries){
+            val item=button(style.title,false){
+                prefs.edit().putString("lab.led.rhythmStyle",style.name).apply();paintStyles()
+            }
+            options.add(style to item);styles.addWeight(item,if(options.size==1)0 else 4)
+        }
+        panel.addBlock(styles,8);paintStyles()
+        val toggle=button("Bật nháy theo nhạc",false){
+            if(LabLedService.enabled(device.address) || LabLedService.desired(this,device.address)){
+                LabLedService.stop(this,device.address)
+            }else{
+                if(classic!=device || LabLedService.inFlight || micState!=0)return@button
+                if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
+                    return@button
+                }
+                LabLedService.start(this,device.address)
+            }
+        }
+        panel.addBlock(toggle,10)
+        panel.addBlock(label("Đèn chạy nền khi thu nhỏ ứng dụng. Khi tắt, chờ hết nhịp hiện tại. Hỗ trợ BOOM 3 firmware 1.4.38.",12f,0xffb6c7ca.toInt()),8)
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Đèn theo nhạc")).setView(panel).setNegativeButton(ui("Đóng"),null).create()
+        val repaint=object:Runnable{
+            override fun run(){
+                if(destroyed || !dialog.isShowing)return
+                val enabled=LabLedService.enabled(device.address)
+                val wanted=LabLedService.desired(this@MainActivity,device.address)
+                val draining=!enabled && LabLedService.inFlight
+                toggle.text=ui(if(enabled || wanted)"Tắt nháy theo nhạc" else if(draining)"Chờ hết nhịp…" else "Bật nháy theo nhạc")
+                toggle.isEnabled=!draining && classic==device
+                state.text=ui(if(enabled || draining)LabLedService.status else if(wanted)"Đang chờ chạy nền" else "Đang tắt")
+                main.postDelayed(this,250L)
+            }
+        }
+        showThemedDialog(dialog){main.removeCallbacks(repaint)}
+        main.post(repaint)
+    }
     private fun stopMusicMotion(){
         runCatching{musicVisualizer?.release()};musicVisualizer=null;visualizerAttempted=false
         spectrumView?.let{if(it.visibility!=View.GONE)it.visibility=View.GONE;it.clear()}
@@ -2510,7 +2561,7 @@ class MainActivity : Activity() {
             try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; labRestoreAppearance();render();sync() } catch(_:Exception){}
         }
     }
-    override fun onResume(){super.onResume();foreground=true;autoSelectClassic();checkVoiceUpdate();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};if(wakeRequestedAt>0)scheduleWakeRead(powerEpoch);requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
+    override fun onResume(){super.onResume();foreground=true;autoSelectClassic();classic?.address?.let{if(LabLedService.desired(this,it) && !LabLedService.enabled(it) && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)LabLedService.start(this,it)};checkVoiceUpdate();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};if(wakeRequestedAt>0)scheduleWakeRead(powerEpoch);requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
     override fun onPause(){labVoiceWaitToken++;labVoiceWaiting=false;labVoiceReading=false;labVoiceStop?.invoke();foreground=false;cancelWakeProbe();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
@@ -2824,7 +2875,7 @@ class MainActivity : Activity() {
         for(choice in choices)box.addBlock(choiceRow(choice.copy(action={dialog.dismiss();choice.action()})),8)
         showThemedDialog(dialog)
     }
-    private fun connectionBusy()=ScheduleService.running || busy || gattBusy || activePower!=null || queuedPower!=null || waitingForWake() || liveVolume
+    private fun connectionBusy()=LabLedService.inFlight || ScheduleService.running || busy || gattBusy || activePower!=null || queuedPower!=null || waitingForWake() || liveVolume
     private fun choose() = withPermission {
         if(classic==null){chooseClassic();return@withPermission}
         showChoices("Kết nối loa",classic?.name?.let{"Loa đang chọn: $it"} ?: "Chọn loa đã ghép đôi để bắt đầu.",listOf(
@@ -2915,6 +2966,12 @@ class MainActivity : Activity() {
     }
     private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, telemetryCompat:Boolean?=null,onTransportFailure:(String)->Unit={}, task:(BluetoothSocket)->Int?) {
         val device=classic ?: run{feedback("Chọn loa trước khi thực hiện.");onTransportFailure("Chưa chọn loa");completion?.invoke(null);return}
+        if(LabLedService.inFlight){
+            main.postDelayed({
+                if(!destroyed && classic==device && foreground)direct(action,completion,passive,telemetryCompat,onTransportFailure,task)
+                else{onTransportFailure("Kết nối thay đổi");completion?.invoke(null)}
+            },120L);return
+        }
         if(ScheduleService.running || busy || gattBusy){feedback("Loa đang xử lý lệnh khác.");onTransportFailure("Bluetooth đang bận");completion?.invoke(null);return}
         withPermission(onDenied={onTransportFailure("Thiếu quyền Bluetooth");completion?.invoke(null);if(!destroyed)sync()}) {
             if(destroyed || classic!=device || ScheduleService.running || busy || gattBusy){onTransportFailure("Kết nối đã thay đổi hoặc Bluetooth bận");completion?.invoke(null);return@withPermission}
@@ -3350,6 +3407,7 @@ class MainActivity : Activity() {
     }
     private fun toggleSpeakerPower(){if(powerReady())requestPower(!wantsOff())}
     private fun requestPower(on:Boolean){
+        if(LabLedService.inFlight){main.postDelayed({if(!destroyed && foreground)requestPower(on)},120L);return}
         recoveryEpoch++
         if(ScheduleService.running){feedback("Đang thực hiện lịch nền.");return}
         bleTrace("Power request: "+(if(on)"WAKE" else "OFF"))
@@ -3621,7 +3679,7 @@ class MainActivity : Activity() {
         }}
     }
     private fun connectBle(d:BluetoothDevice,task:BleTask=BleTask.VERIFY,attempt:Int=0,proofOwner:String?=null,canRediscover:Boolean=false){
-        if(destroyed || busy || ScheduleService.running)return
+        if(destroyed || busy || ScheduleService.running || LabLedService.inFlight)return
         if(attempt==0 && (gattBusy || activePower!=null || queuedPower!=null)){feedback("Loa đang xử lý lệnh khác.");return}
         val owner=classic ?: return
         if(owner.bondState!=BluetoothDevice.BOND_BONDED){feedback("Loa chưa ghép đôi.");return}
@@ -3822,6 +3880,7 @@ class MainActivity : Activity() {
             ))
         }
         settingAction(speaker,"Điều khiển nhanh","Widget và Quick Settings"){quickControlsSettings()}
+        settingAction(speaker,"Đèn theo nhạc",if(classic?.address?.let{LabLedService.desired(this,it)}==true)"Đang bật" else "Đang tắt"){classic?.let{musicLedSettings(it)} ?: feedback("Kết nối loa trước.")}
         settingAction(speaker,"Quản lý pin","Biểu đồ, điện áp và thời lượng pin"){batteryDashboard()}
         settingAction(speaker,"EQ của loa","4 preset · 4 Custom"){classic?.let{labUniversalEq(it)} ?: feedback("Kết nối loa trước.")}
         voiceState=null

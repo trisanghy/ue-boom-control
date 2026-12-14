@@ -105,7 +105,7 @@ class ScheduleService:Service(){
                 }.onFailure{android.util.Log.w("BOOM","Alarm scheduling",it)}
             }
         }else if(armedAt!=0L){alarm.cancel(pending);armedAt=0L}
-        if(uiForeground || uiBusy || running)return
+        if(uiForeground || uiBusy || running || LabLedService.inFlight)return
         val command=quickAction
         if(command!=null){
             quickAction=null
@@ -153,7 +153,7 @@ class ScheduleService:Service(){
         }
     }
     private fun runBackground(action:String,address:String,task:()->Unit){
-        if(running)return
+        if(running || LabLedService.inFlight)return
         running=true
         worker.execute{
             var lock:PowerManager.WakeLock?=null
