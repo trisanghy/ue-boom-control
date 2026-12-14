@@ -2473,41 +2473,57 @@ class MainActivity : Activity() {
             var status:Boolean?=null
             var opened=false
             var error:String?=null
-            try{
-                if(!session.stopped && device.bondState==BluetoothDevice.BOND_BONDED){
-                    val active=device.createInsecureRfcommSocketToServiceRecord(spp)
-                    local=active
-                    if(session.attach(active)){
-                        deadline=timer.schedule({runCatching{active.close()}},30,TimeUnit.SECONDS)
-                        active.connect()
-                        if(!session.stopped){
-                            opened=true
-                            Thread.sleep(180L)
-                            if(!session.stopped){
-                                LabMagicButton.query(active.outputStream)
-                                main.post{if(magicSession===session && !session.stopped)magicReport(session.address,"Đang nghe · giữ nút khoảng 3 giây")}
-                                event=LabMagicButton.awaitEvent(active.inputStream,{value->
-                                    status=value
-                                    main.post{if(magicSession===session && !session.stopped){
-                                        magicLastStatus=value
-                                        magicReport(session.address,"Đang nghe · trạng thái loa: "+if(value)"1" else "0")
-                                    }}
-                                },{session.stopped},{seen->
-                                    main.post{if(magicSession===session && !session.stopped)magicReport(session.address,"Nhận sự kiện: loại "+seen.type+" · retry "+seen.retry)}
-                                },{frame->
-                                    main.post{if(magicSession===session && !session.stopped)magicFrame(session.address,frame)}
-                                })
-                            }
-                        }
+            var connectionMode=""
+            val preferred=prefs.getBoolean("rfcommCompat."+device.address,false)
+            val modes=LabMagicButton.connectionModes(preferred)
+            for((attempt,insecure) in modes.withIndex()){
+                if(session.stopped)break
+                try{
+                    if(device.bondState!=BluetoothDevice.BOND_BONDED)throw java.io.IOException("Loa chưa ghép đôi")
+                    connectionMode=LabMagicButton.modeLabel(insecure)
+                    main.post{if(magicSession===session && !session.stopped)magicReport(session.address,"Kết nối Magic · "+connectionMode+" · lần "+(attempt+1))}
+                    if(attempt>0){
+                        refreshRfcommService(device)
+                        Thread.sleep(350L)
                     }
+                    if(session.stopped)break
+                    adapter.cancelDiscovery()
+                    val active=if(insecure)device.createInsecureRfcommSocketToServiceRecord(spp)
+                        else device.createRfcommSocketToServiceRecord(spp)
+                    local=active
+                    if(!session.attach(active))break
+                    deadline=timer.schedule({runCatching{active.close()}},12,TimeUnit.SECONDS)
+                    active.connect()
+                    deadline?.cancel(false);deadline=null
+                    if(session.stopped)break
+                    opened=true
+                    Thread.sleep(if(attempt==0)180L else 450L)
+                    if(session.stopped)break
+                    deadline=timer.schedule({runCatching{active.close()}},30,TimeUnit.SECONDS)
+                    LabMagicButton.query(active.outputStream)
+                    main.post{if(magicSession===session && !session.stopped)magicReport(session.address,"Đã kết nối "+connectionMode+" · TX 0444 · giữ nút")}
+                    event=LabMagicButton.awaitEvent(active.inputStream,{value->
+                        status=value
+                        main.post{if(magicSession===session && !session.stopped){
+                            magicLastStatus=value
+                            magicReport(session.address,"Đang nghe · trạng thái loa: "+if(value)"1" else "0")
+                        }}
+                    },{session.stopped},{seen->
+                        main.post{if(magicSession===session && !session.stopped)magicReport(session.address,"Nhận sự kiện: loại "+seen.type+" · retry "+seen.retry)}
+                    },{frame->
+                        main.post{if(magicSession===session && !session.stopped)magicFrame(session.address,frame)}
+                    })
+                    break
+                }catch(e:Exception){
+                    if(!session.stopped){
+                        error=connectionMode+": "+(e.message ?: e.javaClass.simpleName)
+                        android.util.Log.d("BOOM","LAB Magic listener ended",e)
+                    }
+                    if(opened || session.stopped || e !is java.io.IOException)break
+                }finally{
+                    deadline?.cancel(false);deadline=null
+                    runCatching{local?.close()};local=null
                 }
-            }catch(e:Exception){
-                if(!session.stopped){
-                    error=e.message ?: e.javaClass.simpleName
-                    android.util.Log.d("BOOM","LAB Magic listener ended",e)
-                }
-            }finally{
-                deadline?.cancel(false);runCatching{local?.close()}
             }
             main.post{
                 if(magicSession===session)magicSession=null
@@ -2517,7 +2533,7 @@ class MainActivity : Activity() {
                 magicLastAddress=session.address
                 val received=event
                 if(received==null){
-                    if(!opened)magicReport(session.address,"Chưa mở được kết nối Magic: "+(error ?: "không rõ")+" · tự thử lại")
+                    if(!opened)magicReport(session.address,"Chưa mở được RFCOMM Magic: "+(error ?: "không rõ")+" · tự thử lại")
                     else magicReport(session.address,"Chưa nhận giữ nút · "+(status?.let{"trạng thái "+if(it)"1" else "0"} ?: "chưa giải mã trạng thái")+" · "+(error ?: "hết phiên nghe"))
                     return@post
                 }

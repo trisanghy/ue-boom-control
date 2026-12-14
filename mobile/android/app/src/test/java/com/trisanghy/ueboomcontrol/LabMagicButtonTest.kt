@@ -6,6 +6,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LabMagicButtonTest {
+    @Test fun connectionModeOrder(){
+        assertEquals(listOf(false,true),LabMagicButton.connectionModes(false))
+        assertEquals(listOf(true,false),LabMagicButton.connectionModes(true))
+    }
     @Test fun commandAndStatus(){
         val out=ByteArrayOutputStream()
         LabMagicButton.query(out)

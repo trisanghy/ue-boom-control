@@ -15,6 +15,10 @@ internal object LabMagicButton {
     const val POWER_DOWN=0x0443
     const val ADD_PLAYLIST=0x0446
     const val TAP_NOTIFICATION=0x0437
+    // Try the mode that already worked for this speaker's volume path first.
+    // Alternate only when opening failed, never replay an event or action.
+    fun connectionModes(preferred:Boolean)=listOf(preferred,!preferred)
+    fun modeLabel(insecure:Boolean)=if(insecure)"tương thích" else "bảo mật"
     fun hex(frame:ByteArray)=frame.joinToString(" "){String.format(java.util.Locale.US,"%02X",it.toInt() and 255)}
     fun diagnostic(frame:ByteArray):String?{
         val code=command(frame) ?: return null
