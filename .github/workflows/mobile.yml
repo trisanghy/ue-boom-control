@@ -134,7 +134,7 @@ jobs:
           cd "$(git rev-parse --show-toplevel)"
           version=$(python3 -c 'import re; print(re.search(r"versionName\s*=\s*\"([^\"]+)\"",open("mobile/android/app/build.gradle.kts").read()).group(1))')
           test -n "$version"
-          tag="android-v$version"
+          tag="mobile-preview-android-v$version"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Version already published; verify its checksum before allowing a rerun"
             tmp=$(mktemp -d)
@@ -198,7 +198,7 @@ jobs:
           for f in dist/screenshots/android/*.png dist/screenshots/android/BUILD.txt; do
             cp "$f" "$RUNNER_TEMP/android-gallery/android-$(basename "$f")"
           done
-          gh release upload "android-v$VERSION" "$RUNNER_TEMP/android-gallery/"* --clobber
+          gh release upload "mobile-preview-android-v$VERSION" "$RUNNER_TEMP/android-gallery/"* --clobber
   ios:
     permissions:
       contents: write
@@ -280,7 +280,7 @@ jobs:
         run: |
           set -eu
           cd "$(git rev-parse --show-toplevel)"
-          tag="ios-v$VERSION"
+          tag="mobile-preview-ios-v$VERSION"
           if gh release view "$tag" >/dev/null 2>&1; then
             tmp=$(mktemp -d)
             gh release download "$tag" --pattern SHA256SUMS.txt --dir "$tmp"
@@ -310,4 +310,4 @@ jobs:
           for f in dist/screenshots/ios/*.png dist/screenshots/ios/BUILD.txt; do
             cp "$f" "$RUNNER_TEMP/ios-gallery/ios-$(basename "$f")"
           done
-          gh release upload "ios-v$VERSION" "$RUNNER_TEMP/ios-gallery/"* --clobber
+          gh release upload "mobile-preview-ios-v$VERSION" "$RUNNER_TEMP/ios-gallery/"* --clobber
