@@ -130,11 +130,11 @@ Mac: mở Lịch tự động, chọn hành động nguồn/âm lượng/media, 
 #### Gallery mobile — ảnh chụp CI đã công bố
 
 <!-- UE_MOBILE_GALLERY_BEGIN -->
-**Android 0.4.103** · [Release chứa ảnh](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.103)
+**Android 0.4.105** · [Release chứa ảnh](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.105)
 
 | Trang chính | Cài đặt | Mẫu loa |
 |---|---|---|
-| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.103/android-01-home.png" width="240" alt="Android 0.4.103 - Trang chính"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.103/android-04-settings.png" width="240" alt="Android 0.4.103 - Cài đặt"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.103/android-05-appearance.png" width="240" alt="Android 0.4.103 - Mẫu loa"> |
+| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.105/android-01-home.png" width="240" alt="Android 0.4.105 - Trang chính"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.105/android-04-settings.png" width="240" alt="Android 0.4.105 - Cài đặt"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.105/android-05-appearance.png" width="240" alt="Android 0.4.105 - Mẫu loa"> |
 
 **iOS 0.3.24** · [Release chứa ảnh](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-ios-v0.3.24)
 

@@ -66,11 +66,11 @@ Pair your speaker in system Bluetooth settings and confirm audio playback. Open 
 CI captures running app UI, not AI-generated mockups. The Mac uses labeled sample data; Android/iOS emulators do not have a physical speaker connected.
 
 <!-- UE_MOBILE_GALLERY_BEGIN -->
-**Android 0.4.103** · [Capture release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.103)
+**Android 0.4.105** · [Capture release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.105)
 
 | Home | Settings | Appearance |
 |---|---|---|
-| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.103/android-01-home.png" width="240" alt="Android 0.4.103 - Home"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.103/android-04-settings.png" width="240" alt="Android 0.4.103 - Settings"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.103/android-05-appearance.png" width="240" alt="Android 0.4.103 - Appearance"> |
+| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.105/android-01-home.png" width="240" alt="Android 0.4.105 - Home"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.105/android-04-settings.png" width="240" alt="Android 0.4.105 - Settings"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.105/android-05-appearance.png" width="240" alt="Android 0.4.105 - Appearance"> |
 
 **iOS 0.3.24** · [Capture release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-ios-v0.3.24)
 
