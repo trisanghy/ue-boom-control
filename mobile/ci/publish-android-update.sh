@@ -67,9 +67,21 @@ assert get(new)>get(old), "Android versionCode must increase"
 assert f"certificate SHA-256 digest: {cert}" in pathlib.Path(signing).read_text()
 PY
 fi
-# Canonical legacy tag is necessary for installed 0.4.86 and older. Both are
-# prereleases; do not move the default/main branch or the existing stable tag.
+# Only an explicit promotion may publish stable. Verify every Android build
+# input against main while using the mobile runner's original signing identity.
+stable_source=""
+if git log -1 --format=%s "$commit" | grep -Fq '[stable-from-main]'; then
+  stable_source=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)
+  [[ "$stable_source" =~ ^[a-f0-9]{40}$ ]]
+  git fetch --no-tags --depth=1 origin "$stable_source"
+  git diff --exit-code "$stable_source" "$commit" -- mobile/android mobile/prepare-artwork.py ue-boom-control/assets/approved
+  "$tools/apksigner" verify --print-certs "dist/android/$apk" > "$tmp/current-signing"
+  grep -Fx "Signer #1 certificate SHA-256 digest: $cert" "$tmp/current-signing"
+fi
+# Keep the legacy tag for old clients. Stage both releases before promotion.
 for tag in "android-v$version" "mobile-preview-android-v$version"; do
+  target="$commit"
+  if [[ -n "$stable_source" && "$tag" == "android-v$version" ]]; then target="$stable_source"; fi
   if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
     mkdir "$tmp/$tag"
     gh release download "$tag" --repo "$repo" --pattern "$apk" --pattern SHA256SUMS.txt --dir "$tmp/$tag"
@@ -81,7 +93,7 @@ for tag in "android-v$version" "mobile-preview-android-v$version"; do
     fi
   else
     gh release create "$tag" "dist/android/$apk" dist/android/SHA256SUMS.txt dist/android/SIGNING.txt \
-      --repo "$repo" --target "$commit" --title "BOOM Control Android $version" \
+      --repo "$repo" --target "$target" --title "BOOM Control Android $version" \
       --notes "Verified compatible Android update from $commit. Same signed APK on both Android update channels." \
       --draft --prerelease --latest=false
     gh release edit "$tag" --repo "$repo" --draft=false --prerelease --latest=false
@@ -112,6 +124,16 @@ PY
       done
       (cd "$tmp/public-$tag" && sha256sum -c SHA256SUMS.txt)
     done
+    if [[ -n "$stable_source" ]]; then
+      tag="android-v$version"
+      test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" = "$stable_source"
+      latest_main=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)
+      git fetch --no-tags --depth=1 origin "$latest_main"
+      git diff --exit-code "$stable_source" "$latest_main" -- mobile/android mobile/prepare-artwork.py ue-boom-control/assets/approved
+      gh release edit "$tag" --repo "$repo" --prerelease=false --latest
+      test "$(gh release view "$tag" --repo "$repo" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+      bash mobile/ci/publish-update-index.sh stable "$version" "$stable_source"
+    fi
     echo "Both public update channels verified, including 0.4.86 legacy clients."
     exit 0
   fi

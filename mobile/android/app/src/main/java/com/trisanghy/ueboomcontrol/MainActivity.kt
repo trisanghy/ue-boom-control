@@ -273,7 +273,7 @@ class MainActivity : Activity() {
         else{window.statusBarColor=chromeColor(themeFabric);window.navigationBarColor=base}
         if(::backdropRoot.isInitialized)backdropRoot.requestApplyInsets()
     }
-    override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)applyFullscreen()}
+    override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)applyFullscreen() else cancelMediaHold()}
     private var a2dpProfile:BluetoothA2dp?=null
     private var a2dpRequestedAt=0L
     private val a2dpListener=object:BluetoothProfile.ServiceListener{
@@ -2354,36 +2354,59 @@ class MainActivity : Activity() {
         }.getOrDefault(false)
     }
 
-    private var loadingPlayers=false
-    private fun choosePlayer(forceList:Boolean=false){
-        if(loadingPlayers || destroyed)return
-        loadingPlayers=true
-        val last=prefs.getString("lastPlayerPackage",null)
+    private fun choosePlayer(){
+        if(destroyed || isFinishing || themedDialogs.isNotEmpty())return
+        val last=mediaSnapshot.controller?.packageName ?: prefs.getString("lastPlayerPackage",null)
+        val holder=FrameLayout(this)
+        holder.addView(ProgressBar(this),FrameLayout.LayoutParams(dp(44),dp(44),Gravity.CENTER).apply{
+            setMargins(0,dp(24),0,dp(24))
+        })
+        val dialog=AlertDialog.Builder(this)
+            .setTitle(ui("Chọn ứng dụng nghe nhạc hoặc xem phim"))
+            .setView(holder).setNegativeButton(ui("Hủy"),null).create()
+        showThemedDialog(dialog)
         mediaWorker.execute{
             val pm=packageManager
-            val music=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC)
-            val defaultPackage=if(forceList)null else runCatching{
-                // Ignore the Android resolver when no concrete player has been selected.
-                val resolved=pm.resolveActivity(music,PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
-                resolved?.packageName?.takeIf{pkg->
-                    pm.queryIntentActivities(music,0).any{it.activityInfo.packageName==pkg && it.activityInfo.name==resolved.name}
-                }
-            }.getOrNull()
             val players=runCatching{installedPlayers(pm,last)}.getOrDefault(emptyList())
+            val icons=players.map{(pkg,_)->runCatching{pm.getApplicationIcon(pkg)}.getOrElse{pm.defaultActivityIcon}}
             runOnUiThread{
-                loadingPlayers=false
-                if(destroyed || isFinishing || isDestroyed || !hasWindowFocus())return@runOnUiThread
-                if(defaultPackage!=null && launchPlayerPackage(defaultPackage))return@runOnUiThread
+                if(destroyed || isFinishing || !dialog.isShowing)return@runOnUiThread
                 if(players.isEmpty()){
+                    dialog.dismiss()
                     feedback("Không tìm thấy ứng dụng nghe nhạc hoặc xem phim.")
                     return@runOnUiThread
                 }
-                showThemedDialog(AlertDialog.Builder(this)
-                    .setTitle(ui("Chọn ứng dụng nghe nhạc hoặc xem phim"))
-                    .setItems(players.map{it.second}.toTypedArray()){_,index->
-                        val pkg=players[index].first
+                val grid=GridView(this).apply{
+                    numColumns=if(resources.configuration.screenWidthDp<340)2 else 3
+                    setPadding(dp(10),dp(12),dp(10),dp(8))
+                    verticalSpacing=dp(8)
+                    adapter=object:BaseAdapter(){
+                        override fun getCount()=players.size
+                        override fun getItem(position:Int)=players[position]
+                        override fun getItemId(position:Int)=position.toLong()
+                        override fun getView(position:Int,convertView:View?,parent:ViewGroup):View{
+                            val cell=convertView as? TextView ?: TextView(parent.context).apply{
+                                gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                                textSize=13f;setTextColor(Color.WHITE)
+                                setLines(2);ellipsize=android.text.TextUtils.TruncateAt.END
+                                setPadding(dp(4),dp(8),dp(4),dp(4))
+                                compoundDrawablePadding=dp(6)
+                            }
+                            cell.text=players[position].second
+                            val icon=icons[position]
+                            icon.setBounds(0,0,dp(48),dp(48))
+                            cell.setCompoundDrawables(null,icon,null,null)
+                            return cell
+                        }
+                    }
+                    setOnItemClickListener{_,_,position,_->
+                        val pkg=players[position].first
+                        dialog.dismiss()
                         if(!launchPlayerPackage(pkg))feedback("Không mở được ứng dụng nguồn: "+pkg)
-                    }.setNegativeButton(ui("Hủy"),null).create())
+                    }
+                }
+                holder.removeAllViews()
+                holder.addView(grid,-1,-2)
             }
         }
     }
@@ -2763,7 +2786,7 @@ class MainActivity : Activity() {
             autoVolumeRecovery()
         }
         main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){labVoiceWaitToken++;labVoiceWaiting=false;labVoiceReading=false;labVoiceStop?.invoke();foreground=false;stopScan();cancelWakeProbe();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
+    override fun onPause(){cancelMediaHold();labVoiceWaitToken++;labVoiceWaiting=false;labVoiceReading=false;labVoiceStop?.invoke();foreground=false;stopScan();cancelWakeProbe();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
         window.statusBarColor=base
@@ -2944,35 +2967,52 @@ class MainActivity : Activity() {
         if(view is ViewGroup)for(i in 0 until view.childCount)if(mediaControlAt(view.getChildAt(i),x,y))return true
         return false
     }
+    private var ownsMediaTouch=false
+    private val mediaHold=Runnable{
+        val panel=mediaTapCandidate
+        cancelMediaHold()
+        if(panel!=null && panel===musicPanel && panel.isShown && foreground && hasWindowFocus() && themedDialogs.isEmpty()){
+            tapHaptic(panel)
+            choosePlayer()
+        }
+    }
+    private fun cancelMediaHold(){
+        main.removeCallbacks(mediaHold)
+        mediaTapCandidate=null
+    }
     override fun dispatchTouchEvent(ev:MotionEvent):Boolean{
-        if(!::artFrame.isInitialized || themedDialogs.isNotEmpty()){mediaTapCandidate=null;return super.dispatchTouchEvent(ev)}
+        // Own the whole gesture outside the controls so a child cannot click on release.
+        if(ev.actionMasked==MotionEvent.ACTION_DOWN){
+            cancelMediaHold()
+            swipeX=ev.rawX;swipeY=ev.rawY
+            ownsMediaTouch=themedDialogs.isEmpty() && ::musicPanel.isInitialized &&
+                within(musicPanel,swipeX,swipeY) && !mediaControlAt(musicPanel,swipeX,swipeY)
+            if(ownsMediaTouch){
+                mediaTapCandidate=musicPanel
+                main.postAtTime(mediaHold,ev.downTime+DashboardPolicy.MEDIA_HOLD_MS)
+            }
+        }
+        if(!ownsMediaTouch)return super.dispatchTouchEvent(ev)
         when(ev.actionMasked){
-            MotionEvent.ACTION_DOWN->{
-                swipeX=ev.rawX;swipeY=ev.rawY
-                val inMedia=::musicPanel.isInitialized && within(musicPanel,swipeX,swipeY)
-                mediaTapCandidate=if(inMedia && !mediaControlAt(musicPanel,swipeX,swipeY))musicPanel else null
-            }
-            MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_CANCEL->{mediaTapCandidate=null}
-            MotionEvent.ACTION_MOVE->{
-                val dx=ev.rawX-swipeX;val dy=ev.rawY-swipeY
-                if(!DashboardPolicy.isMediaTap(dx,dy,ViewConfiguration.get(this).scaledTouchSlop.toFloat(),true,false))mediaTapCandidate=null
-
-            }
-            MotionEvent.ACTION_UP->{
-                val panel=mediaTapCandidate;mediaTapCandidate=null
-                if(panel!=null && panel===musicPanel &&
-                    DashboardPolicy.isMediaTap(ev.rawX-swipeX,ev.rawY-swipeY,ViewConfiguration.get(this).scaledTouchSlop.toFloat(),within(panel,ev.rawX,ev.rawY),mediaControlAt(panel,ev.rawX,ev.rawY))){
-                    // Cancel the original child gesture so marquee, image, spectrum and parent cannot launch twice.
-                    val cancel=MotionEvent.obtain(ev);cancel.action=MotionEvent.ACTION_CANCEL
-                    super.dispatchTouchEvent(cancel);cancel.recycle()
-                    if(ev.eventTime-ev.downTime>=ViewConfiguration.getLongPressTimeout().toLong()){
-                        tapHaptic(panel);choosePlayer(forceList=true)
-                    }else panel.performClick()
-                    return true
+            MotionEvent.ACTION_POINTER_DOWN->cancelMediaHold()
+            MotionEvent.ACTION_CANCEL->{cancelMediaHold();ownsMediaTouch=false}
+            MotionEvent.ACTION_MOVE,MotionEvent.ACTION_UP->{
+                val panel=mediaTapCandidate
+                val up=ev.actionMasked==MotionEvent.ACTION_UP
+                if(up)ownsMediaTouch=false
+                if(panel==null)return true
+                if(panel!==musicPanel || !panel.isShown || themedDialogs.isNotEmpty() ||
+                    !DashboardPolicy.isMediaTap(ev.rawX-swipeX,ev.rawY-swipeY,ViewConfiguration.get(this).scaledTouchSlop.toFloat(),
+                        within(panel,ev.rawX,ev.rawY),mediaControlAt(panel,ev.rawX,ev.rawY))){
+                    cancelMediaHold()
+                }else if(up){
+                    // Handle an UP delivered before the queued timer on a busy UI thread.
+                    if(DashboardPolicy.isMediaHold(ev.eventTime-ev.downTime))mediaHold.run()
+                    else{cancelMediaHold();panel.performClick()}
                 }
             }
         }
-        return super.dispatchTouchEvent(ev)
+        return true
     }
     private fun setTextIfChanged(view:TextView,value:String){val localized=ui(value);if(view.text.toString()!=localized)view.text=localized}
     private fun sync() {
