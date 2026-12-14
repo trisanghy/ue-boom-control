@@ -10,6 +10,13 @@ class LabMagicButtonTest {
         assertEquals(listOf(false,true),LabMagicButton.connectionModes(false))
         assertEquals(listOf(true,false),LabMagicButton.connectionModes(true))
     }
+    @Test fun capturedStatusAck(){
+        val o=java.io.ByteArrayOutputStream()
+        LabMagicButton.acknowledgeStatus(o,byteArrayOf(3,4,0x45,0))
+        assertArrayEquals(byteArrayOf(5,0,0,4,0x45,0),o.toByteArray())
+        LabMagicButton.acknowledgeStatus(o,byteArrayOf(3,4,0x40,1))
+        assertEquals(6,o.size())
+    }
     @Test fun commandAndStatus(){
         val out=ByteArrayOutputStream()
         LabMagicButton.query(out)

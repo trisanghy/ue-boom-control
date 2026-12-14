@@ -69,6 +69,11 @@ internal object LabMagicButton {
     }
     fun actionable(event:Event,now:Long,last:Long):Boolean =
         event.type==1 && event.retry==0 && (last<0L || now>=last && now-last>=2500L)
+    fun acknowledgeStatus(out:OutputStream,frame:ByteArray){
+        if(status(frame)!=null){
+            out.write(LabIdentity.frame(0,byteArrayOf(4,0x45,0)));out.flush()
+        }
+    }
     fun query(out:OutputStream){
         out.write(LabIdentity.frame(STATUS_QUERY));out.flush()
     }

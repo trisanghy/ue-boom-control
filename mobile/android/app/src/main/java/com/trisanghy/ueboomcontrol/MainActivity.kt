@@ -2515,6 +2515,8 @@ class MainActivity : Activity() {
                     },{session.stopped},{seen->
                         main.post{if(magicSession===session && !session.stopped)magicReport(session.address,"Nhận sự kiện: loại "+seen.type+" · retry "+seen.retry)}
                     },{frame->
+                        // Captured official client ACKs 0445. No unverified subscription or LED writes.
+                        LabMagicButton.acknowledgeStatus(active.outputStream,frame)
                         main.post{if(magicSession===session && !session.stopped)magicFrame(session.address,frame)}
                     })
                     break

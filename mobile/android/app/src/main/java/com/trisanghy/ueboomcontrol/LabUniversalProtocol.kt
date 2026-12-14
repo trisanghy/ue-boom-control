@@ -49,7 +49,13 @@ internal object LabUniversalProtocol {
                 if(cmd==0 && f.size==5 && ((u(f[2]) shl 8) or u(f[3]))==code){
                     val status=u(f[4]);if(status!=0)throw Rejected(status)
                     if(expected==null)return byteArrayOf()
-                }else if(expected!=null && cmd==expected)return f.copyOfRange(2,f.size)
+                }else if(expected!=null && cmd==expected){
+                    val payload=f.copyOfRange(2,f.size)
+                    // Physical BOOM3 1.4.38 capture: the official client ACKs
+                    // expected query responses, including 01BF, 0004, 0178, 0189.
+                    out.write(packet(0,byteArrayOf((cmd ushr 8).toByte(),cmd.toByte(),0)));out.flush()
+                    return payload
+                }
             }
             throw IOException("Không có phản hồi đúng mã; không gửi lại")
             }catch(e:Rejected){throw e}
@@ -107,14 +113,16 @@ internal object LabUniversalProtocol {
         }
         fun applyCustom(p:Profile,target:List<Int>):List<Int> {
             require(p.eqWrite && target.size==5 && target.all{it in -128..127})
-            // Official Legacy setCustomEQ is a separate SetEQTable operation.
-            // On MEGABOOM3 a table write automatically selects Custom.
-            // Verify rather than assume this on BOOM3; select Custom only if needed.
-            setBands(p,target)
-            if(preset(p)!=4)setPreset(p,4)
-            val actual=bands(p)
-            if(actual!=target || preset(p)!=4)throw IOException("Custom đọc lại không khớp; không gửi lại")
-            return actual
+            // Physical capture: SetEQTable ACK, immediately SetEQSetting(4)
+            // ACK, then readback. Do not insert a query between the two writes.
+            val before=eq(p)
+            if(before.preset!=4 || before.bands!=target){
+                write(0x018a,target.map{it.toByte()}.toByteArray())
+                write(0x0179,byteArrayOf(4))
+            }
+            val actual=eq(p)
+            if(actual.bands!=target || actual.preset!=4)throw IOException("Custom đọc lại không khớp; không gửi lại")
+            return actual.bands
         }
         fun standby(p:Profile):Boolean {require(p.standbyWrite);return one(0x01b7,0x01b8,0..1)==1}
         fun setStandby(p:Profile,on:Boolean):Boolean {
