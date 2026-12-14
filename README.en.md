@@ -8,15 +8,17 @@ Native speaker control for macOS, Android and iOS, focused on Ultimate Ears BOOM
 
 ## Install
 
-**Mobile on main:** Android 0.4.82 (compiled, tested and signed; emulator screenshot step failed) and iOS 0.3.21 (unsigned preview). [Stable promotion workflow](https://github.com/trisanghy/ue-boom-control/actions/workflows/stable-mobile-0482.yml). Existing macOS stable 0.4.49 is unchanged.
+**Current releases:** Android **0.4.84**, macOS **0.4.52**; iOS **0.3.22** is an unsigned preview.
 
-| Platform | Verified release at documentation update | Download |
+| Platform | Version | Direct download |
 |---|---|---|
-| macOS 13+, Apple Silicon | 0.4.49 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.49/UE-Boom-Control-arm64.dmg) |
-| Android 8+ | 0.4.82 | [APK release](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.82) |
-| iOS 16+ | 0.3.21 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.21) |
+| macOS 13+, Apple Silicon | 0.4.52 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.52/UE-Boom-Control-arm64.dmg) |
+| Android 8+ | 0.4.84 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.84/BOOM-Control-0.4.84.apk) |
+| iOS 16+ | 0.3.22 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/download/ios-v0.3.22/BOOM-Control-0.3.22-unsigned.ipa) |
 
-Android 0.4.82 passed compilation, unit tests and signing checks; emulator screenshot step failed. Music LED supports BOOM 3 firmware 1.4.38, not iOS. Platform versions are independent.
+**Upgrading from Android 0.4.82:** Settings → Check for updates. CI verified matching signing certificate and package ID and increasing versionCode. Do not uninstall a compatible installation. Incompatible 0.4.83 was hidden. [Recovery CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49267476779). Physical installation has not been tested.
+
+**Previews:** [Mobile 0.4.85](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.85) · [NTS LAB.101](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-android-v0.4.35-lab.101). LAB has a separate package ID. [All releases](https://github.com/trisanghy/ue-boom-control/releases). Music LED supports BOOM 3 firmware 1.4.38, not iOS. The mobile-stable-v0.4.82 bundle is archived.
 
 <!-- UE_BUILD_BEGIN -->
 **Latest successful branch build: 0.4.52** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49266022547) · Source `8ee4eeb31fc8`

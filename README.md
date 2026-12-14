@@ -8,15 +8,17 @@
 
 ## Tải và cài đặt
 
-**Mobile trên main:** Android 0.4.82 (APK đã build, test và ký; bước chụp ảnh giả lập chưa đạt), iOS 0.3.21 (IPA preview chưa ký). [Quy trình phát hành stable](https://github.com/trisanghy/ue-boom-control/actions/workflows/stable-mobile-0482.yml). macOS stable 0.4.49 giữ nguyên.
+**Bản chính thức hiện tại:** Android **0.4.84**, macOS **0.4.52**; iOS **0.3.22** (IPA preview chưa ký).
 
-| Nền tảng | Bản đã xác minh tại lần cập nhật tài liệu | Cách cài |
+| Nền tảng | Phiên bản | Tải trực tiếp |
 |---|---|---|
-| macOS Apple Silicon | 0.4.49 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.49/UE-Boom-Control-arm64.dmg) |
-| Android 8+ | 0.4.82 | [APK](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.82) · [Các phiên bản mới](https://github.com/trisanghy/ue-boom-control/releases) |
-| iOS 16+ | 0.3.21 | [IPA chưa ký](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.21) |
+| macOS Apple Silicon | 0.4.52 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.52/UE-Boom-Control-arm64.dmg) |
+| Android 8+ | 0.4.84 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.84/BOOM-Control-0.4.84.apk) |
+| iOS 16+ | 0.3.22 | [IPA chưa ký](https://github.com/trisanghy/ue-boom-control/releases/download/ios-v0.3.22/BOOM-Control-0.3.22-unsigned.ipa) |
 
-Android 0.4.82 đã qua compile, unit test và kiểm tra chữ ký; ảnh giả lập chưa được xác nhận. Đèn theo nhạc hỗ trợ BOOM 3 firmware 1.4.38, chưa hỗ trợ iOS. Các phiên bản nền tảng độc lập.
+**Đang dùng Android 0.4.82?** Vào Cài đặt → Kiểm tra và tải bản cập nhật. CI đã xác minh 0.4.84 có cùng chữ ký, cùng định danh và versionCode cao hơn. Không cần gỡ bản có chữ ký tương thích. Bản 0.4.83 sai chữ ký đã bị ẩn. [CI sửa chữ ký](https://github.com/trisanghy/ue-boom-control/actions/runs/49267476779). Chưa kiểm thử cài đè trên điện thoại thật.
+
+**Bản thử nghiệm:** [Mobile 0.4.85](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.85) · [NTS LAB.101](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-android-v0.4.35-lab.101). LAB có định danh riêng. [Tất cả bản phát hành](https://github.com/trisanghy/ue-boom-control/releases). Đèn theo nhạc hỗ trợ BOOM 3 firmware 1.4.38, chưa hỗ trợ iOS. Gói mobile-stable-v0.4.82 là bản lưu trữ cũ.
 
 <!-- UE_BUILD_BEGIN -->
 **Bản CI thành công mới nhất trên nhánh: 0.4.52** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49266022547) · Source `8ee4eeb31fc8`
