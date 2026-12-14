@@ -2558,9 +2558,9 @@ class MainActivity : Activity() {
     // Fresh full-width finish identity + live firmware gate every new control; hardware revision is not a model ID.
     private val labUniversalProfiles=mutableMapOf<String,LabUniversalProtocol.Profile>()
     private fun labUniversalCandidate(device:BluetoothDevice)=LabUniversalProtocol.candidate(labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model})
-    private fun <T:Any> labUniversalRun(device:BluetoothDevice,operation:(LabUniversalProtocol.Session,LabUniversalProtocol.Profile)->T,onFailure:()->Unit={},done:(T)->Unit){
-        if(destroyed || !foreground || classic!=device || !labUniversalCandidate(device)){feedback("Cần chọn và nhận diện một loa Legacy trước.");return}
-        if(connectionBusy() || labQueuedAction!=null || waitingForOff() || scanDialog!=null || scanCallback!=null || powerRequestedOff){feedback("Bluetooth chưa sẵn sàng. Thử lại khi loa đang bật và rảnh.");return}
+    private fun <T:Any> labUniversalRun(device:BluetoothDevice,operation:(LabUniversalProtocol.Session,LabUniversalProtocol.Profile)->T,onFailure:(String)->Unit={},done:(T)->Unit){
+        if(destroyed || !foreground || classic!=device || !labUniversalCandidate(device)){val reason="Cần kết nối loa Legacy đã nhận diện.";feedback(reason);onFailure(reason);return}
+        if(connectionBusy() || labQueuedAction!=null || waitingForOff() || scanDialog!=null || scanCallback!=null || powerRequestedOff){val reason="Bluetooth chưa sẵn sàng. Thử lại khi loa đang bật và rảnh.";feedback(reason);onFailure(reason);return}
         val expectedModel=labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model}
         var result:T?=null
         var profile:LabUniversalProtocol.Profile?=null
@@ -2570,7 +2570,7 @@ class MainActivity : Activity() {
                 val verified=profile
                 if(verified!=null)labUniversalProfiles[device.address]=verified else labUniversalProfiles.remove(device.address)
                 val value=result
-                if(value!=null)done(value) else {feedback(failure ?: "Chưa xác minh được thao tác; không tự gửi lại.");onFailure()}
+                if(value!=null)done(value) else {val reason=failure ?: "Chưa xác minh được thao tác; không tự gửi lại.";feedback(reason);onFailure(reason)}
             }
         }){socket->
             val session=LabUniversalProtocol.Session(socket.inputStream,socket.outputStream)
@@ -2598,7 +2598,7 @@ class MainActivity : Activity() {
             Choice("Đọc lại model và giao thức","Tự nhận diện mã loa và firmware",false,candidate){labUniversalRun(device,{_,fresh->fresh},onFailure={labUniversalMenu(false)}){labUniversalMenu(false)}},
             Choice("Kiểm tra âm lượng 16/32 nấc","Chỉ đọc; chuyển 16 nấc khi có ACK không hỗ trợ",false,p?.family=="Legacy"){labUniversalRun(device,{s,fresh->s.level(fresh)}){v->showUpdateResult("Âm lượng firmware","Nấc "+v.raw+"/"+v.maximum+" · "+((100f*v.raw/v.maximum).roundToInt())+"%")}},
             Choice("EQ trực tiếp trên loa","Preset và 5 dải; thử nghiệm trên firmware đủ điều kiện",false,p?.eqRead==true){labUniversalEq(device)},
-            Choice("Đọc trạng thái âm báo","Không thay đổi cài đặt",false,p?.eqRead==true){labUniversalRun(device,{s,fresh->s.sound(fresh)}){v->showUpdateResult("Âm báo loa",if(v)"Loa trả về: Bật" else "Loa trả về: Tắt")}},
+            Choice("Âm báo loa","Tự đọc trạng thái và xác minh sau khi thay đổi",false,p?.eqRead==true){readOrSetSound(device,null)},
             Choice("Bluetooth Standby","BOOM 2 firmware 2.4.7 · có thể mất bật từ xa",false,p?.standbyWrite==true){labUniversalStandby(device)},
             Choice("Đọc trạng thái PartyUp","MEGABOOM 3 firmware 1.6.45 · chưa điều khiển nhóm",false,p?.groupRead==true){labUniversalRun(device,{s,fresh->s.group(fresh)}){g->showUpdateResult("PartyUp","Trạng thái: "+g.state+" · chế độ âm thanh: 0x"+g.audioOption.toString(16))}},
             Choice("Thông tin pin và phần cứng","Dùng các công cụ LAB đã có"){labAdvancedMenu()},
@@ -2606,31 +2606,43 @@ class MainActivity : Activity() {
         ))
     }
     private fun labUniversalEq(device:BluetoothDevice){
-        labUniversalRun(device,{s,p->p to s.eq(p)}){pair->
-            val p=pair.first;val eq=pair.second
-            val choices=mutableListOf<Choice>()
-            for(i in 0..3)choices.add(Choice(LabUniversalProtocol.presets[i],"Preset firmware",eq.preset==i,p.eqWrite){
-                showChoices("Thử nghiệm EQ","Sẽ ghi một lần và đọc lại trên loa đã xác minh. Không gửi lại nếu thất bại.",listOf(Choice("Áp dụng "+LabUniversalProtocol.presets[i]){
-                    labUniversalRun(device,{s,fresh->require(fresh==p);s.setPreset(fresh,i)}){v->showUpdateResult("EQ","Loa xác nhận: "+LabUniversalProtocol.presets[v])}
-                }))
-            })
-            choices.add(Choice("Tùy chỉnh 5 dải","Giá trị tương đối, không phải dB",false,p.eqWrite){labUniversalEqEditor(device,p,eq.bands)})
-            choices.add(Choice("Lưu cấu hình hiện tại","3 ô lưu nội bộ; không ghi vào loa"){
+        // The preset and custom table are independent queries. Never hide the menu
+        // just because one of the speaker's EQ operations is unsupported.
+        labUniversalRun(device,{s,p->p to s.preset(p)},onFailure={reason->labEqMenu(device,labUniversalProfiles[device.address],null,reason)}){pair->
+            labEqMenu(device,pair.first,pair.second,null)
+        }
+    }
+    private fun labEqMenu(device:BluetoothDevice,p:LabUniversalProtocol.Profile?,preset:Int?,failure:String?){
+        if(destroyed || !foreground || classic!=device)return
+        val profile=p ?: labUniversalProfiles[device.address]
+        val choices=mutableListOf<Choice>()
+        for(i in 0..3)choices.add(Choice(LabUniversalProtocol.presets[i],"Preset trên loa",preset==i,profile?.eqWrite==true && preset!=null){
+            labUniversalRun(device,{s,fresh->require(fresh==profile);s.setPreset(fresh,i)},onFailure={reason->labEqMenu(device,profile,null,reason)}){v->labEqMenu(device,profile,v,null)}
+        })
+        choices.add(Choice("EQ 5 dải","Tự đọc các dải hiện tại",false,profile?.eqRead==true){
+            labUniversalRun(device,{s,fresh->fresh to s.bands(fresh)},onFailure={reason->labEqMenu(device,profile,preset,"EQ 5 dải: "+reason)}){pair->
+                if(pair.first.eqWrite)labUniversalEqEditor(device,pair.first,pair.second)
+                else showUpdateResult("EQ 5 dải",pair.second.joinToString(" · ")+"\nChỉ đọc trên firmware này.")
+            }
+        })
+        choices.add(Choice("Lưu cấu hình hiện tại","Đọc và lưu 5 dải vào ứng dụng",false,profile?.eqRead==true){
+            labUniversalRun(device,{s,fresh->s.bands(fresh)},onFailure={reason->labEqMenu(device,profile,preset,reason)}){bands->
                 showChoices("Lưu EQ","Lưu các dải đã đọc từ loa.",(1..3).map{slot->Choice("Cấu hình "+slot){
-                    prefs.edit().putString("lab.eq."+device.address+"."+slot,eq.bands.joinToString(",")).apply()
+                    prefs.edit().putString("lab.eq."+device.address+"."+slot,bands.joinToString(",")).apply()
                     feedback("Đã lưu cấu hình "+slot)
                 }})
-            })
-            choices.add(Choice("Cấu hình đã lưu","Mở bản nháp trước khi áp dụng",false,p.eqWrite){
-                val saved=(1..3).map{slot->
-                    val values=prefs.getString("lab.eq."+device.address+"."+slot,null)?.split(",")?.mapNotNull{it.toIntOrNull()}?.takeIf{it.size==5 && it.all{v->v in -128..127}}
-                    Choice("Cấu hình "+slot,values?.joinToString(" · ") ?: "Trống",false,values!=null){values?.let{labUniversalEqEditor(device,p,it)}}
-                }
-                showChoices("EQ đã lưu","Chỉ gửi khi chọn Áp dụng.",saved)
-            })
-            choices.add(Choice("Đọc lại EQ"){labUniversalEq(device)})
-            showChoices("EQ của loa",p.model+" · "+(p.firmware ?: "")+"\nPreset: "+LabUniversalProtocol.presets[eq.preset]+"\n5 dải: "+eq.bands.joinToString(" · ")+(if(p.eqWrite)"\nGhi thử nghiệm, chưa kiểm thử trên loa của bạn." else "\nChỉ đọc với firmware này."),choices)
-        }
+            }
+        })
+        choices.add(Choice("Cấu hình đã lưu","Mở bản nháp trước khi áp dụng",false,profile?.eqWrite==true){
+            val saved=(1..3).map{slot->
+                val values=prefs.getString("lab.eq."+device.address+"."+slot,null)?.split(",")?.mapNotNull{it.toIntOrNull()}?.takeIf{it.size==5 && it.all{v->v in -128..127}}
+                Choice("Cấu hình "+slot,values?.joinToString(" · ") ?: "Trống",false,values!=null){if(profile!=null && values!=null)labUniversalEqEditor(device,profile,values)}
+            }
+            showChoices("EQ đã lưu","Chỉ gửi khi chọn Áp dụng.",saved)
+        })
+        choices.add(Choice("Đọc lại EQ"){labUniversalEq(device)})
+        val detail=listOfNotNull(profile?.let{it.model+" · "+(it.firmware ?: "")},preset?.let{"Preset: "+LabUniversalProtocol.presets[it]} ?: "Chưa đọc được preset",failure).joinToString("\n")
+        showChoices("EQ của loa",detail,choices)
     }
     private fun labUniversalEqEditor(device:BluetoothDevice,p:LabUniversalProtocol.Profile,initial:List<Int>){
         if(classic!=device || !p.eqWrite || initial.size!=5)return
@@ -2653,7 +2665,7 @@ class MainActivity : Activity() {
         showThemedDialog(AlertDialog.Builder(this).setTitle("EQ 5 dải · thử nghiệm").setView(ScrollView(this).apply{addView(box)})
             .setNegativeButton("Hủy",null).setPositiveButton("Áp dụng"){_,_->
                 val target=draft.toList()
-                labUniversalRun(device,{s,fresh->require(fresh==p);s.setBands(fresh,target)}){actual->showUpdateResult("EQ","Preset loa trả về: "+LabUniversalProtocol.presets[actual.preset]+"\n"+actual.bands.joinToString(" · "))}
+                labUniversalRun(device,{s,fresh->require(fresh==p);s.setBands(fresh,target)},onFailure={reason->labEqMenu(device,p,null,reason)}){actual->showUpdateResult("EQ","5 dải loa trả về: "+actual.joinToString(" · "))}
             }.create())
     }
     private fun labUniversalStandby(device:BluetoothDevice){
@@ -3757,7 +3769,7 @@ class MainActivity : Activity() {
         }
         volumeSlider.isEnabled=classic!=null && !powerRequestedOff && activePower==null && queuedPower==null
         soundButtons.forEach { it.isEnabled=classic!=null && !busy && !gattBusy }
-        soundStatus.text=when(soundRequest){true->"Âm báo: đã gửi bật";false->"Âm báo: đã gửi tắt";null->"Âm báo: chưa xác định trạng thái"}
+        soundStatus.text=when(soundRequest){true->"Âm báo: Bật";false->"Âm báo: Tắt";null->"Âm báo: chưa xác nhận"}
         for(b in listOf(minusButton,plusButton,muteButton)) b.isEnabled=classic!=null && !powerRequestedOff && activePower==null && queuedPower==null
         refreshButton.isEnabled=classic!=null && !busy && !gattBusy
         val muted=(desiredVolume.get().takeIf{it>=0} ?: knownVolume() ?: volume)==0
@@ -4059,8 +4071,36 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun speakerCommand(name:String,packet:ByteArray,follow:ByteArray?=null,setting:Boolean?=null) {
-        direct(name) { s -> Protocol.ack(s.inputStream,s.outputStream,packet);if(follow!=null){Thread.sleep(2000);Protocol.ack(s.inputStream,s.outputStream,follow)};if(setting!=null)main.post{soundRequest=setting};null }
+    private fun speakerCommand(name:String,packet:ByteArray) {
+        direct(name) { s -> Protocol.ack(s.inputStream,s.outputStream,packet);null }
+    }
+    private fun soundMenu(device:BluetoothDevice,detail:String?=null){
+        if(destroyed || !foreground || classic!=device)return
+        showChoices("Âm báo loa",detail ?: when(soundRequest){true->"Loa xác nhận: Bật";false->"Loa xác nhận: Tắt";null->"Chưa đọc được trạng thái"},listOf(
+            Choice("Bật âm báo",selected=soundRequest==true,enabled=soundRequest!=null){readOrSetSound(device,true)},
+            Choice("Tắt âm báo",selected=soundRequest==false,enabled=soundRequest!=null){readOrSetSound(device,false)},
+            Choice("Thử âm báo"){speakerCommand("Thử âm báo loa",Protocol.testSound)},
+            Choice("Đọc lại trạng thái"){readOrSetSound(device,null)}
+        ))
+    }
+    private fun readOrSetSound(device:BluetoothDevice,target:Boolean?){
+        if(destroyed || !foreground || classic!=device)return
+        if(connectionBusy() || scanDialog!=null || scanCallback!=null || powerRequestedOff){soundMenu(device,"Bluetooth đang bận hoặc loa chưa bật. Hãy thử lại.");return}
+        var actual:Boolean?=null
+        var failure:String?=null
+        soundRequest=null
+        direct("Đọc thông tin bổ sung",completion={
+            if(!destroyed && foreground && classic==device){
+                soundRequest=actual;sync()
+                soundMenu(device,failure ?: if(actual==null)"Chưa nhận được phản hồi từ loa" else null)
+            }
+        }){s->
+            try{
+                val before=SpeakerSoundState.read(s.inputStream,s.outputStream)
+                actual=if(target==null || target==before)before else SpeakerSoundState.set(s.inputStream,s.outputStream,target)
+            }catch(e:Exception){failure=e.message ?: "Không đọc được âm báo";throw e}
+            null
+        }
     }
     private fun preferDirectVolume(address:String):Boolean=Protocol.preferDirect32(labCachedCode(address)?.let{LabIdentity.lookup(it)?.model},labCachedInfo(address,"firmware"))
     private fun startLiveVolume(){
@@ -4744,8 +4784,8 @@ class MainActivity : Activity() {
         }
         settingAction(speaker,"Điều khiển nhanh","Widget và Quick Settings"){quickControlsSettings()}
         settingAction(speaker,"Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)}
-        settingAction(speaker,"Âm báo loa",when(soundRequest){true->"Đã gửi bật";false->"Đã gửi tắt";null->"Chưa xác định"}){
-            showChoices("Âm báo loa",choices=listOf(Choice("Bật âm báo",selected=soundRequest==true){speakerCommand("Bật âm báo",Protocol.soundSetting(true),Protocol.testSound,true)},Choice("Tắt âm báo",selected=soundRequest==false){speakerCommand("Tắt âm báo",Protocol.soundSetting(false),setting=false)},Choice("Thử âm báo"){speakerCommand("Thử âm báo loa",Protocol.testSound)}))
+        settingAction(speaker,"Âm báo loa","Tự đọc trạng thái từ loa khi mở"){
+            classic?.let{readOrSetSound(it,null)} ?: feedback("Kết nối loa trước.")
         }
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
