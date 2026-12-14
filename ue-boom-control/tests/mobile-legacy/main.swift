@@ -28,3 +28,10 @@ assert(voiceBattery.ingest([14,1,0x76]+voicePayload) == .complete)
 assert(voiceBattery.values[0x0176]?[4] == 83)
 assert(!MobileLegacyPlan.valid(0x0176,[0,0,0,0,83]))
 assert(!MobileLegacyPlan.valid(0x0176,[0,0,0,0,101,0,0,0,0,0,0,0]))
+
+// LED hold is part of the verified transaction, not shortened by UI changes.
+var ledPlan = MobileLegacyPlan([.write(0x0441,[2],delayAfter:3),.write(0x0441,[0])])
+assert(ledPlan.firstPacket == [3,4,0x41,2])
+assert(ledPlan.ingest([5,0,0,4,0x41,0]) == .next([3,4,0x41,0]))
+assert(ledPlan.nextDelay == 3)
+assert(ledPlan.ingest([5,0,0,4,0x41,0]) == .complete)

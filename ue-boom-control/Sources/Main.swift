@@ -11,6 +11,9 @@ import UniformTypeIdentifiers
 import ImageIO
 import CoreImage
 import ServiceManagement
+import ScreenCaptureKit
+import CoreMedia
+import AVFoundation
 
 private let languageKey = "uiLanguage.v1"
 private let startHiddenKey = "startHidden.v1"
@@ -157,6 +160,7 @@ final class ClassicCommandSession: NSObject {
     private var deadline: DispatchWorkItem?
     private var rxCount = 0
     private var verifiedPlan: MobileLegacyPlan?
+    private var verifiedDelayPending = false
     private var onVerified: (([UInt16: [UInt8]]) -> Void)?
     init(device: IOBluetoothDevice, packet: [UInt8], followUp: [UInt8]? = nil, verified: MobileLegacyPlan? = nil, onVerified: (([UInt16: [UInt8]]) -> Void)? = nil, report: @escaping (String) -> Void, completion: @escaping (Bool, String) -> Void) {
         self.device = device; self.packet = packet; self.followUpPacket = followUp; self.verifiedPlan = verified; self.onVerified = onVerified; self.report = report; self.completion = completion
@@ -264,7 +268,7 @@ final class ClassicCommandSession: NSObject {
         arm(3) { [weak self] in self?.finish(false, L("Hết thời gian đọc lại; không tự gửi lại.", "Readback timed out; no automatic replay.")) }
     }
     private func receiveVerified(_ bytes: [UInt8]) {
-        guard var plan = verifiedPlan else { return }
+        guard !verifiedDelayPending, var plan = verifiedPlan else { return }
         let event = plan.ingest(bytes)
         verifiedPlan = plan
         if var ack = plan.responseACK {
@@ -279,14 +283,16 @@ final class ClassicCommandSession: NSObject {
         case .next(let next):
             let send = { [weak self] in
                 guard let self = self, self.state.phase == .waiting, let c = self.channel else { return }
+                self.verifiedDelayPending = false
                 var packet = next
                 let result = packet.withUnsafeMutableBytes { c.writeSync($0.baseAddress!, length: UInt16($0.count)) }
                 guard result == 0 else { self.finish(false, L("Lỗi ghi RFCOMM; không tự gửi lại.", "RFCOMM write failed; no replay.")); return }
                 self.waitForVerifiedReply()
             }
-            if plan.responseACK != nil {
-                deadline?.cancel()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03, execute: send)
+            let hold = max(plan.nextDelay, plan.responseACK != nil ? 0.03 : 0)
+            if hold > 0 {
+                deadline?.cancel(); verifiedDelayPending = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + hold, execute: send)
             } else { send() }
         }
     }
@@ -678,6 +684,82 @@ final class DirectVolumeSession: NSObject {
     }
 }
 
+
+// Audio-only ScreenCaptureKit stream. No screen frames are consumed or stored.
+// System audio capture requires macOS permission. All samples remain local.
+private final class MusicLEDInput: NSObject, SCStreamOutput, SCStreamDelegate {
+    private let queue = DispatchQueue(label:"local.ueboom.led.audio")
+    private var stream: SCStream?
+    private var generation = UUID()
+    private var bass: Float = 0
+    private var envelope: Float = 0.025
+    private var lastReport = 0.0
+    var onEnergy: ((Float) -> Void)?
+    var onError: (() -> Void)?
+    var active: Bool { stream != nil }
+    func start() {
+        let token = UUID(); generation = token
+        Task { @MainActor in
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard generation == token, let display = content.displays.first else { return }
+                let config = SCStreamConfiguration()
+                config.width = 2; config.height = 2
+                config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+                config.capturesAudio = true; config.excludesCurrentProcessAudio = true
+                config.sampleRate = 48000; config.channelCount = 1
+                let next = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: config, delegate: self)
+                try next.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+                guard generation == token else { return }
+                stream = next
+                try await next.startCapture()
+                if generation != token { try? await next.stopCapture() }
+            } catch {
+                if generation == token { stream = nil; onError?() }
+            }
+        }
+    }
+    func stop() {
+        generation = UUID()
+        let old = stream; stream = nil
+        if let old = old { Task { try? await old.stopCapture() } }
+    }
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.stream === stream else { return }
+            self.stream = nil; self.onError?()
+        }
+    }
+    func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .audio, CMSampleBufferIsValid(buffer),
+              let desc = CMSampleBufferGetFormatDescription(buffer),
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc),
+              let format = AVAudioFormat(streamDescription: asbd) else { return }
+        let count = CMSampleBufferGetNumSamples(buffer)
+        guard count > 0, count <= 48000, let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)) else { return }
+        pcm.frameLength = AVAudioFrameCount(count)
+        guard CMSampleBufferCopyPCMDataIntoAudioBufferList(buffer, at: 0, frameCount: Int32(count), into: pcm.mutableAudioBufferList) == 0,
+              let channel = pcm.floatChannelData?[0] else { return }
+        var sum: Float = 0
+        // Low-pass bass envelope with adaptive gain; no fabricated beats.
+        let alpha = Float(1 - exp(-2 * Double.pi * 180 / max(1,format.sampleRate)))
+        for i in 0..<count {
+            bass += alpha * (channel[i] - bass); sum += bass * bass
+        }
+        let rms = sqrt(sum / Float(count))
+        envelope = max(0.004, envelope * 0.97 + rms * 0.03)
+        let energy = rms < 0.001 ? 0 : min(1, rms / max(0.01, envelope * 2.2))
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastReport >= 0.04 {
+            lastReport = now
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.stream === stream else { return }
+                self.onEnergy?(energy)
+            }
+        }
+    }
+}
+
 final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     @Published var advanced = false
     @Published var scheduleOpen = false
@@ -694,6 +776,68 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var soundRequest: Bool?
     @Published var mobileInfo: [String: String] = [:]
     @Published var mobileVoicePickerOpen = false
+    @Published var ledStyle = UserDefaults.standard.string(forKey:"boom.led.style") ?? "AUTO" {
+        didSet { UserDefaults.standard.set(ledStyle,forKey:"boom.led.style") }
+    }
+    @Published private(set) var ledStatus = ""
+    @Published private(set) var ledRunning = false
+    @Published private(set) var ledInFlight = false
+    private let ledInput = MusicLEDInput()
+    private var ledAttempt = false
+    private var ledNext = 0.0
+    private var ledPrevious: Float = 0
+    private var ledArmed = true
+    var ledWanted: Bool { !classicSelected.isEmpty && UserDefaults.standard.string(forKey:"boom.led.owner") == classicSelected }
+    var ledSupported: Bool { exactMobileProfile("BOOM 3","1.4.38") != nil }
+    func setMusicLED(_ enabled: Bool) {
+        guard !captureMode else { return }
+        if !enabled {
+            UserDefaults.standard.removeObject(forKey:"boom.led.owner")
+            ledInput.stop(); ledAttempt=false; ledRunning=false
+            ledStatus=ledInFlight ? L("Chờ hết nhịp…","Finishing pulse…") : L("Đang tắt","Off")
+            return
+        }
+        guard ledSupported, confirmedConnected else { return }
+        UserDefaults.standard.set(classicSelected,forKey:"boom.led.owner")
+        ledAttempt=false
+        updateMusicLED()
+    }
+    func updateMusicLED() {
+        guard !captureMode else { return }
+        guard ledWanted else {
+            if ledRunning { ledInput.stop(); ledRunning=false; ledAttempt=false }
+            return
+        }
+        guard ledSupported, confirmedConnected, !ledAttempt else { return }
+        ledAttempt=true; ledRunning=true
+        ledStatus=L("Đã bật · chờ nhạc","On · waiting for audio")
+        ledInput.onError = { [weak self] in
+            self?.ledRunning=false
+            self?.ledStatus=L("Cần quyền ghi âm thanh hệ thống trong Cài đặt macOS","Allow system audio capture in macOS Settings")
+        }
+        ledInput.onEnergy = { [weak self] energy in self?.musicLEDBeat(energy) }
+        ledInput.start()
+    }
+    private func musicLEDBeat(_ energy: Float) {
+        guard ledWanted, ledRunning else { return }
+        if energy <= 0.20 || energy <= ledPrevious - 0.12 { ledArmed=true }
+        let onset = energy >= 0.25 && ((ledArmed && energy >= 0.35) || energy-ledPrevious >= 0.10)
+        ledPrevious=energy
+        guard onset else { return }; ledArmed=false
+        let at=ProcessInfo.processInfo.systemUptime
+        guard at>=ledNext, !ledInFlight, !working, !scanning, !actionCooling, confirmedConnected,
+              voiceRoute(), let profile=exactMobileProfile("BOOM 3","1.4.38") else { return }
+        let slow=ledStyle=="SLOW" || (ledStyle=="AUTO" && energy>=0.65)
+        let hold=slow ? 3.0 : 1.0
+        ledNext=at+hold+0.7; ledInFlight=true
+        ledStatus=L("Đang nháy","Pulsing")
+        // OFF is the next step only after the acknowledged native hold.
+        runMobileLegacy(profile + [.write(0x0441,[2],delayAfter:hold),.write(0x0441,[0])],label:"Music LED",silent:true) { [weak self] ok,_ in
+            guard let self=self else { return }
+            self.ledInFlight=false
+            self.ledStatus=self.ledWanted ? (ok ? L("Đã bật · chờ nhịp","On · waiting for beat") : L("Chờ kết nối","Waiting for connection")) : L("Đang tắt","Off")
+        }
+    }
     private let voicePack = BoomVoicePack()
     @Published var voiceProgress: Int?
     @Published var voiceError = false
@@ -3910,6 +4054,7 @@ struct ContentView: View {
                     speakerSizeSettings
                     speakerEQSettings
                     speakerVoiceSettings
+                    musicLEDSettings
                     advancedSettings
                     aboutSettings
                 }.padding(2)
@@ -4141,6 +4286,19 @@ struct ContentView: View {
                 MacCustomEQPanel(model: model).id(model.classicSelected)
             }
         }.font(.system(size: 12)).disabled(model.working || !model.confirmedConnected).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
+    }
+    private var musicLEDSettings: some View {
+        VStack(alignment:.leading,spacing:8){
+            Toggle(isOn: Binding(get:{ model.ledWanted },set:{ model.setMusicLED($0) })){
+                Label(L("Đèn theo nhạc","Music LED"),systemImage:"lightbulb")
+            }.toggleStyle(.switch).disabled(!model.ledWanted && (!model.ledSupported || !model.confirmedConnected))
+            Picker(L("Kiểu nháy","Pattern"),selection:$model.ledStyle){
+                Text(L("Linh động","Adaptive")).tag("AUTO")
+                Text(L("Nháy chậm","Slow")).tag("SLOW")
+                Text(L("Nháy 1 lần","Single pulse")).tag("ONCE")
+            }.pickerStyle(.segmented)
+            Text(model.ledStatus.isEmpty ? L("BOOM 3 firmware 1.4.38 · chạy khi ứng dụng còn mở","BOOM 3 firmware 1.4.38 · while app is running") : model.ledStatus).font(.caption2).foregroundStyle(muted)
+        }.font(.system(size:12)).padding(9).background(RoundedRectangle(cornerRadius:8).fill(panel))
     }
     private var speakerVoiceSettings: some View {
         HStack {
@@ -4496,6 +4654,7 @@ struct ContentView: View {
         }
         .onReceive(clock) { _ in
             model.checkVoiceUpdate()
+            model.updateMusicLED()
             guard !captureMode else { return }
             media.refresh(); media.refreshNowPlaying()
         }

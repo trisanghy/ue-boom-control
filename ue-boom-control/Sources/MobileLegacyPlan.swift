@@ -6,11 +6,12 @@ struct MobileLegacyPlan {
         let packet: [UInt8]
         let reply: UInt16?
         var expected: [UInt8]? = nil
+        var delayAfter: Double = 0
         static func read(_ opcode: UInt16, _ reply: UInt16, expected: [UInt8]? = nil) -> Step {
             Step(packet: [2, UInt8(opcode >> 8), UInt8(opcode & 255)], reply: reply, expected: expected)
         }
-        static func write(_ opcode: UInt16, _ data: [UInt8]) -> Step {
-            Step(packet: [UInt8(data.count + 2), UInt8(opcode >> 8), UInt8(opcode & 255)] + data, reply: nil)
+        static func write(_ opcode: UInt16, _ data: [UInt8], delayAfter: Double = 0) -> Step {
+            Step(packet: [UInt8(data.count + 2), UInt8(opcode >> 8), UInt8(opcode & 255)] + data, reply: nil, delayAfter: delayAfter)
         }
     }
     enum Event: Equatable { case waiting, next([UInt8]), complete, rejected(String) }
@@ -19,6 +20,7 @@ struct MobileLegacyPlan {
     private var buffer: [UInt8] = []
     private(set) var values: [UInt16: [UInt8]] = [:]
     private(set) var responseACK: [UInt8]?
+    private(set) var nextDelay: Double = 0
     static let languages = ["English", "Français", "Español", "Deutsch"]
     static func supportedLanguages(_ data: [UInt8]) -> [Int] {
         guard data.count == 2 else { return [] }
@@ -80,7 +82,7 @@ struct MobileLegacyPlan {
         }
     }
     mutating func ingest(_ bytes: [UInt8]) -> Event {
-        responseACK = nil
+        responseACK = nil; nextDelay = 0
         guard index < steps.count, buffer.count + bytes.count <= 4096 else { return .rejected("Invalid RFCOMM buffer") }
         buffer += bytes
         while let count = buffer.first {
@@ -103,6 +105,7 @@ struct MobileLegacyPlan {
                 values[opcode] = payload
                 responseACK = [5,0,0,UInt8(opcode >> 8),UInt8(opcode & 255),0]
             } else { continue }
+            nextDelay = step.delayAfter
             index += 1; buffer.removeAll()
             return index == steps.count ? .complete : .next(steps[index].packet)
         }
