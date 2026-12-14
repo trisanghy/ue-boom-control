@@ -6,10 +6,11 @@ class BatteryTelemetryPollTest {
     @Test fun independentScheduleAndBackoff(){
         val p=BatteryTelemetryPoll()
         check(p.due(1000,true));p.start(1000);check(!p.due(2000,true,true))
-        p.finish(2000,true,null);check(!p.due(5999,true));check(p.due(6000,true))
-        check(!p.due(6000,false));p.start(6000);p.finish(7000,false,"Timeout")
-        check(p.status=="Timeout");check(!p.due(21999,true));check(p.due(22000,true))
-        check(!p.compatibility(true));check(p.due(8000,true,true));p.start(8000);p.finish(9000,true,null);check(p.compatibility(true))
+        p.finish(2000,true,null);check(!p.due(6999,true));check(p.due(7000,true))
+        check(!p.due(7000,false));p.start(7000);p.finish(8000,false,"Timeout")
+        check(p.status=="Timeout");check(!p.due(22999,true));check(p.due(23000,true))
+        check(!p.compatibility(true));check(p.due(9000,true,true));p.start(9000);p.finish(10000,true,null,false);check(!p.compatibility(true))
+        check(!p.due(14999,true));check(p.due(15000,true))
     }
     @Test fun newCurrentDoesNotNeedFiveMinutes(){
         val first=BatterySample(1000,89,-1,-1,4084,84,false)

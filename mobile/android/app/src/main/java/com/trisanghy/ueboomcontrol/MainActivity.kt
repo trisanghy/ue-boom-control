@@ -511,6 +511,8 @@ class MainActivity : Activity() {
     private fun telemetryPoll(address:String)=telemetryPolls.getOrPut(address){BatteryTelemetryPoll()}
     private fun telemetrySupported(address:String)=SpeakerBatteryTelemetry.supports(identifiedModel(address),labCachedInfo(address,"firmware"))
     private fun readPairedBattery(device:BluetoothDevice,force:Boolean=false):Boolean{
+        if(Build.VERSION.SDK_INT>=31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)return false
+        if(Build.VERSION.SDK_INT<31 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return false
         val address=device.address
         val visible=batteryDialog?.isShowing==true
         val now=SystemClock.elapsedRealtime()
@@ -530,7 +532,7 @@ class MainActivity : Activity() {
         direct("Ghi dữ liệu pin",passive=true,telemetryCompat=compatibility,completion={
             if(!destroyed && classic==device && epoch==recoveryEpoch && foreground){
                 val sample=reading
-                poll.finish(SystemClock.elapsedRealtime(),sample!=null,failure)
+                poll.finish(SystemClock.elapsedRealtime(),sample!=null,failure,compatibility)
                 if(sample!=null){
                     batteryValue=sample.percent;pinUpdated=SystemClock.elapsedRealtime();lastBatteryAttempt=pinUpdated;batteryRetryAfter=0L
                     recordBatterySample(sample.percent,sample.voltageMv,sample.plugged,sample.currentRaw)
