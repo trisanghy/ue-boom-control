@@ -41,6 +41,8 @@ internal object LabUniversalProtocol {
             return ByteArray(n){next().toByte()}
         }
         private fun exchange(code:Int,expected:Int?,body:ByteArray=byteArrayOf()):ByteArray {
+            val name=String.format(java.util.Locale.US,"%04X",code)
+            try{
             out.write(packet(code,body));out.flush()
             repeat(32){
                 val f=receive();val cmd=(u(f[0]) shl 8) or u(f[1])
@@ -50,6 +52,8 @@ internal object LabUniversalProtocol {
                 }else if(expected!=null && cmd==expected)return f.copyOfRange(2,f.size)
             }
             throw IOException("Không có phản hồi đúng mã; không gửi lại")
+            }catch(e:Rejected){throw e}
+            catch(e:IOException){throw IOException("Lệnh "+name+": "+(e.message ?: "mất phản hồi"),e)}
         }
         private fun query(code:Int,expected:Int)=exchange(code,expected)
         private fun write(code:Int,body:ByteArray){exchange(code,null,body)}
@@ -102,10 +106,14 @@ internal object LabUniversalProtocol {
             return actual
         }
         fun applyCustom(p:Profile,target:List<Int>):List<Int> {
+            require(p.eqWrite && target.size==5 && target.all{it in -128..127})
+            // Official Legacy setCustomEQ is a separate SetEQTable operation.
+            // On MEGABOOM3 a table write automatically selects Custom.
+            // Verify rather than assume this on BOOM3; select Custom only if needed.
             setBands(p,target)
-            setPreset(p,4)
+            if(preset(p)!=4)setPreset(p,4)
             val actual=bands(p)
-            if(actual!=target)throw IOException("Custom đọc lại không khớp; không gửi lại")
+            if(actual!=target || preset(p)!=4)throw IOException("Custom đọc lại không khớp; không gửi lại")
             return actual
         }
         fun standby(p:Profile):Boolean {require(p.standbyWrite);return one(0x01b7,0x01b8,0..1)==1}

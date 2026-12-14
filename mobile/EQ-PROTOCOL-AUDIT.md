@@ -1,0 +1,5 @@
+# EQ connection and protocol audit — LAB.62
+Source: https://github.com/RaphaCrafts/Linux-Ultimate-Ears/blob/main/docs/protocol-research.md (static analysis of official APK 7.22.0.355, SHA-256 018e9d6159311034327780480ee3798a7cdf31c5e7d174b6c496bf2254410e76).
+Preset query 0177/0178, set 0179 (one mapped byte); table query 0188/0189, set 018A (five ordered signed bytes). Vendor setCustomEQ separate from setEQSetting. Mapping 0 Out Loud, 1 Vocal, 2 Intimate, 3 Bass Boost, 4 Custom supported by independent implementation. Windows validation reports table write automatically selects Custom on MEGABOOM3 firmware 1.6.45; BOOM3 must read back. Exact dB transfer remains unknown.
+Source: https://github.com/RaphaCrafts/Linux-Ultimate-Ears/blob/main/docs/windows-validation.md
+Transport failure before task was previously hidden by generic error. New universal path uses last working volume transport first, SDP refresh and alternate mode only before any task starts, no automatic replay of writes. Report exact transport phase or command failure. No new opcode or firmware gate expansion.

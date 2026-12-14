@@ -2664,7 +2664,7 @@ class MainActivity : Activity() {
         var result:T?=null
         var profile:LabUniversalProtocol.Profile?=null
         var failure:String?=null
-        direct("Đọc thông tin bổ sung",completion={
+        direct("Đọc thông tin bổ sung",recoverConnect=true,onTransportFailure={reason->if(failure==null)failure=reason},completion={
             if(!destroyed && foreground && classic==device){
                 val verified=profile
                 if(verified!=null){
@@ -4106,11 +4106,12 @@ class MainActivity : Activity() {
         catch(e:Exception){android.util.Log.d("BOOM","SDP refresh unavailable",e)}
         finally{if(registered)runCatching{unregisterReceiver(receiver)}}
     }
-    private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, testTimeoutSeconds:Int?=null, task:(BluetoothSocket)->Int?) {
+    private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, testTimeoutSeconds:Int?=null,
+        recoverConnect:Boolean=false,onTransportFailure:(String)->Unit={},task:(BluetoothSocket)->Int?) {
         val device=classic ?: run{feedback("Chọn loa trước khi thực hiện.");completion?.invoke(null);return}
-        if(ScheduleService.running || busy || gattBusy){feedback("Loa đang xử lý lệnh khác.");completion?.invoke(null);return}
-        withPermission(onDenied={completion?.invoke(null);if(!destroyed)sync()}) {
-            if(destroyed || classic!=device || ScheduleService.running || busy || gattBusy){completion?.invoke(null);return@withPermission}
+        if(ScheduleService.running || busy || gattBusy){feedback("Loa đang xử lý lệnh khác.");onTransportFailure("Bluetooth đang bận");completion?.invoke(null);return}
+        withPermission(onDenied={onTransportFailure("Thiếu quyền Bluetooth");completion?.invoke(null);if(!destroyed)sync()}) {
+            if(destroyed || classic!=device || ScheduleService.running || busy || gattBusy){onTransportFailure("Kết nối thay đổi hoặc Bluetooth đang bận");completion?.invoke(null);return@withPermission}
             stopMagic()
             val volumeOperation=action=="Đọc âm lượng" || action=="Đặt âm lượng"
             val epoch=recoveryEpoch
@@ -4121,14 +4122,18 @@ class MainActivity : Activity() {
             worker.execute {
                 var result:Int?=null
                 var failed=false
+                var transportFailure:String?=null
                 var message="Đã gửi lệnh; chưa xác minh trạng thái vật lý."
                 for(attempt in 0..(if(passive)0 else 1)){
                     var local:BluetoothSocket?=null
                     var deadline:java.util.concurrent.ScheduledFuture<*>?=null
                     initialVolumeConfirmed=false
+                    var taskStarted=false
+                    var phase="Mở RFCOMM"
                     try{
                         val identityOperation=action=="Đọc model và màu loa" || action=="Đổi tên thật" || action=="Đọc thông tin bổ sung" || action=="Ghi dữ liệu pin" || action=="Kiểm tra giao thức pin"
-                        val compat=identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat))
+                        val compat=if(recoverConnect)VolumeRecoveryPolicy.connectionMode(preferred,attempt)
+                            else identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat))
                         if(attempt>0 || (passive && startCompat!=preferred)){
                             if(epoch!=recoveryEpoch || Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException("Đã hủy kết nối")
                             refreshRfcommService(device)
@@ -4139,11 +4144,15 @@ class MainActivity : Activity() {
                         // Only use the compatibility transport on the explicitly selected bonded speaker.
                         val active=if(compat && device.bondState==BluetoothDevice.BOND_BONDED)device.createInsecureRfcommSocketToServiceRecord(spp) else device.createRfcommSocketToServiceRecord(spp)
                         local=active;socket=active
-                        deadline=timer.schedule({runCatching{active.close()}},if(testTimeoutSeconds!=null && passive)testTimeoutSeconds.coerceIn(5,18).toLong() else if(action=="Ghi dữ liệu pin" || action=="Kiểm tra giao thức pin")8 else if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else 12,TimeUnit.SECONDS)
+                        deadline=timer.schedule({runCatching{active.close()}},if(testTimeoutSeconds!=null && passive)testTimeoutSeconds.coerceIn(5,18).toLong() else if(action=="Ghi dữ liệu pin" || action=="Kiểm tra giao thức pin")8 else if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else if(recoverConnect)20 else 12,TimeUnit.SECONDS)
                         adapter.cancelDiscovery();active.connect()
+                        phase="Chuẩn bị phiên"
                         if(volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
+                        phase="Trao đổi dữ liệu";taskStarted=true
                         result=task(active)
+                        if(recoverConnect)prefs.edit().putBoolean("rfcommCompat."+device.address,compat).apply()
+                        transportFailure=null
                         if(volumeOperation && initialVolumeConfirmed)prefs.edit().putBoolean("rfcommCompat."+device.address,compat).apply()
                         failed=false
                         if(result!=null)message="Đã đọc lại mức âm lượng từ loa."
@@ -4151,7 +4160,10 @@ class MainActivity : Activity() {
                     }catch(e:Exception){
                         failed=true
                         android.util.Log.w("BOOM","RFCOMM "+action+" attempt "+(attempt+1),e)
-                        val retry=!passive && VolumeRecoveryPolicy.canRetry(volumeOperation,attempt,initialVolumeConfirmed,e is java.io.IOException && e !is java.io.InterruptedIOException,epoch==recoveryEpoch)
+                        transportFailure=phase+": "+(e.message ?: e.javaClass.simpleName)
+                        val ioFailure=e is java.io.IOException && e !is java.io.InterruptedIOException
+                        val retry=!passive && (VolumeRecoveryPolicy.canRetry(volumeOperation,attempt,initialVolumeConfirmed,ioFailure,epoch==recoveryEpoch) ||
+                            (recoverConnect && VolumeRecoveryPolicy.canRetryConnection(attempt,taskStarted,ioFailure,epoch==recoveryEpoch)))
                         message=if(volumeOperation)"Chưa đồng bộ được âm lượng loa." else "Chưa xác nhận: "+(e.message ?: "lỗi kết nối")
                         if(!retry)break
                     }finally{
@@ -4174,6 +4186,7 @@ class MainActivity : Activity() {
                             }
                             if(!passive || result!=null)note(message)
                         }
+                        if(failed)transportFailure?.let(onTransportFailure)
                         completion?.invoke(result);sync();drainActions()
                         if(foreground && !connectionBusy())autoBattery()
                     }

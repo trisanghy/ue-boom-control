@@ -20,6 +20,24 @@ class LabUniversalProtocolTest {
         check(LabUniversalProtocol.menuHint("BOOM 3","unknown")?.firmware==null)
         check(LabUniversalProtocol.menuHint("BOOM 4","1.4.38")==null)
     }
+    @Test fun connectionRetryOnlyBeforeCommands(){
+        check(VolumeRecoveryPolicy.connectionMode(false,0)==false)
+        check(VolumeRecoveryPolicy.connectionMode(false,1)==true)
+        check(VolumeRecoveryPolicy.connectionMode(true,0)==true)
+        check(VolumeRecoveryPolicy.connectionMode(true,1)==false)
+        check(VolumeRecoveryPolicy.canRetryConnection(0,false,true,true))
+        check(!VolumeRecoveryPolicy.canRetryConnection(0,true,true,true))
+        check(!VolumeRecoveryPolicy.canRetryConnection(1,false,true,true))
+        check(!VolumeRecoveryPolicy.canRetryConnection(0,false,false,true))
+        check(!VolumeRecoveryPolicy.canRetryConnection(0,false,true,false))
+    }
+    @Test fun customAutoSelectDoesNotWritePreset(){
+        val o=ByteArrayOutputStream()
+        val target=listOf(1,2,3,4,5)
+        val input=b(7,1,0x89,0,0,0,0,0,5,0,0,1,0x8a,0,7,1,0x89,1,2,3,4,5,3,1,0x78,4,7,1,0x89,1,2,3,4,5,3,1,0x78,4)
+        check(session(input,o).applyCustom(p,target)==target)
+        check(o.toByteArray().contentEquals(b(2,1,0x88,7,1,0x8a,1,2,3,4,5,2,1,0x88,2,1,0x77,2,1,0x88,2,1,0x77)))
+    }
     @Test fun legacyIdentity(){val o=ByteArrayOutputStream();check(session(b(4,1,0xbf,1,0x13,5,0,4,1,4,38),o).identify("BOOM 3")==p);check(o.toByteArray().contentEquals(b(2,1,0xbe,2,0,3)))}
     @Test fun actualHardwareRevisionIgnored(){val o=ByteArrayOutputStream();check(session(b(6,1,0x71,0,0x13,255,255,4,1,0xbf,1,0x13,5,0,4,1,4,38),o).identify("BOOM 3")==p)}
     @Test fun cppStops(){val o=ByteArrayOutputStream();check(runCatching{session(b(4,1,0xbf,4,0x6a),o).identify()}.isFailure);check(o.size()==3)}
