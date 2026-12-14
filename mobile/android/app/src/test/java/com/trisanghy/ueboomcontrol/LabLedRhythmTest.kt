@@ -40,7 +40,7 @@ class LabLedRhythmTest {
         val starts=mutableListOf<Long>()
         val r=LabLedRhythm.run({keep->
             starts.add(time)
-            repeat(15){check(keep());time+=100L}
+            repeat((LabLedRhythm.pulseMs/100L).toInt()){check(keep());time+=100L}
             true
         },{LabLedRhythm.Sample(if(time%2000L<300L)0.8f else 0.1f,time)},
             {true},{time},{time+=it})
@@ -77,7 +77,7 @@ class LabLedRhythmTest {
     }
     @Test fun sustainedEnergyDoesNotRetrigger(){
         var time=0L;var calls=0
-        val r=LabLedRhythm.run({calls++;time+=1500L;true},
+        val r=LabLedRhythm.run({calls++;time+=LabLedRhythm.pulseMs;true},
             {LabLedRhythm.Sample(0.8f,time)},{true},{time},{time+=it})
         check(r.pulses==1 && calls==1)
     }

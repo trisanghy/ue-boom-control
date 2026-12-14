@@ -178,15 +178,16 @@ internal object LabUniversalProtocol {
         fun clearMagicLed(p:Profile)=setMagicLed(p,LedMode.OFF)
         // APK App.showMBFeedbackBlinking: delay 500 ms, SLOW,
         // delay 1000 ms after completion, OFF. Both modes worked physically.
+        // App-specific fade calibration extends the hold to 1200 ms (video trial).
         fun feedbackMagicLed(p:Profile,keepGoing:()->Boolean,
                              pause:(Long)->Unit={Thread.sleep(it)}):Boolean{
             require(p.capturedBoom3)
-            repeat(5){if(!keepGoing())return false;pause(100L)}
+            repeat((LabLedRhythm.onsetLeadMs/100L).toInt()){if(!keepGoing())return false;pause(100L)}
             if(!keepGoing())return false
             setMagicLed(p,LedMode.SLOW)
             // Once SLOW is acknowledged, finish the full native pulse even
             // if stop is requested. OFF must never truncate this hold.
-            repeat(10){pause(100L)}
+            repeat((LabLedRhythm.onceHoldMs/100L).toInt()){pause(100L)}
             clearMagicLed(p)
             return keepGoing()
         }

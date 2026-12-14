@@ -84,7 +84,7 @@ class LabUniversalProtocolTest {
         val ack=b(5,0,0,4,0x41,0)
         check(session(ack+ack,o).feedbackMagicLed(p,{true},{delays.add(it)}))
         check(o.toByteArray().contentEquals(b(3,4,0x41,2,3,4,0x41,0)))
-        check(delays.size==15 && delays.sum()==1500L)
+        check(delays.size==17 && delays.sum()==1700L)
     }
     @Test fun feedbackCancellationClearsAndFailureNeverReplays(){
         val o=ByteArrayOutputStream()
@@ -92,7 +92,7 @@ class LabUniversalProtocolTest {
         var keep=true
         var held=0L
         check(!session(ack+ack,o).feedbackMagicLed(p,{keep},{ms->if(o.size()==4){keep=false;held+=ms}}))
-        check(held==1000L) // stop does not cut the active pulse
+        check(held==1200L) // stop does not cut the active pulse
         check(o.toByteArray().contentEquals(b(3,4,0x41,2,3,4,0x41,0)))
         val none=ByteArrayOutputStream()
         check(!session(b(),none).feedbackMagicLed(p,{false},{}))
