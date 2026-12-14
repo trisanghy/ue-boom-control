@@ -1,7 +1,8 @@
 package com.trisanghy.ueboomcontrol
 
 internal object MobileUpdatePolicy {
-    const val tagPrefix="android-v"
+    const val tagPrefix="mobile-preview-android-v"
+    private const val stablePrefix="android-v"
     private val pattern=Regex("""(\d+)\.(\d+)\.(\d+)""")
     private fun parts(version:String):List<Int>? {
         val match=pattern.matchEntire(version) ?: return null
@@ -9,8 +10,15 @@ internal object MobileUpdatePolicy {
         return values
     }
     fun versionFromTag(tag:String):String? {
-        if(!tag.startsWith(tagPrefix))return null
-        return tag.removePrefix(tagPrefix).takeIf{parts(it)!=null}
+        val prefix=when{tag.startsWith(tagPrefix)->tagPrefix;tag.startsWith(stablePrefix)->stablePrefix;else->return null}
+        return tag.removePrefix(prefix).takeIf{parts(it)!=null}
+    }
+    enum class Channel { STABLE, MOBILE }
+    // android-v prereleases are compatibility aliases for old clients, not Stable.
+    // A real Stable release must use android-v and not be marked prerelease.
+    fun channel(tag:String,prerelease:Boolean):Channel?{
+        if(versionFromTag(tag)==null)return null
+        return if(tag.startsWith(stablePrefix) && !prerelease)Channel.STABLE else Channel.MOBILE
     }
     fun newer(candidate:String,current:String):Boolean{
         val a=parts(candidate) ?: return false
@@ -18,6 +26,8 @@ internal object MobileUpdatePolicy {
         for(i in a.indices)if(a[i]!=b[i])return a[i]>b[i]
         return false
     }
+    fun hasNewerIncomplete(incomplete:String?,best:String):Boolean =
+        incomplete!=null && newer(incomplete,best)
     fun apkName(version:String)="BOOM-Control-$version.apk"
     fun assetUrl(tag:String,name:String):String?{
         val version=versionFromTag(tag) ?: return null
