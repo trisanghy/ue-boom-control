@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Publish the exact same signed APK on both Android channel names. Never touch main or LAB.
+set -euo pipefail
+version="$1"; commit="$2"; tools="$3"
+repo=trisanghy/ue-boom-control
+api="https://api.github.com/repos/$repo"
+apk="BOOM-Control-$version.apk"
+cert=99a1c5761361183489f60ad953f987de3144a00187da1f3a64df967bd4e7a53f
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+(cd dist/android && sha256sum -c SHA256SUMS.txt)
+"$tools/aapt" dump badging "dist/android/$apk" | head -n 1 > "$tmp/package"
+python3 - "$tmp/package" "$version" <<'PY'
+import re,sys,pathlib
+s=pathlib.Path(sys.argv[1]).read_text()
+assert "name='com.trisanghy.ueboomcontrol'" in s
+assert "versionName='"+sys.argv[2]+"'" in s
+assert re.search(r"versionCode='[1-9][0-9]*'",s)
+PY
+# Read the same unauthenticated public endpoint as the installed Android clients.
+# Do not accept an API failure, truncation, or stale version as "latest".
+public_get() {
+  curl --fail --silent --show-error --location --retry 3 --retry-delay 2 \
+    --connect-timeout 15 --max-time 180 -H 'Cache-Control: no-cache' \
+    -H 'User-Agent: BOOM-Control-Android-CI' "$1" -o "$2"
+}
+scan() {
+  local prefix="$1"
+  for page in 1 2 3 4 5; do
+    public_get "$api/releases?per_page=100&page=$page" "$tmp/$prefix-$page.json"
+    count=$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1])); assert isinstance(a,list); print(len(a))' "$tmp/$prefix-$page.json")
+    if [ "$count" -lt 100 ]; then return 0; fi
+  done
+  echo "::error::Public release index exceeds supported pagination"; return 1
+}
+scan before
+# Enforce increasing versionCode against the newest previously visible compatible APK.
+python3 - "$tmp" "$version" <<'PY' > "$tmp/previous"
+import glob,json,re,sys
+d,version=sys.argv[1:]
+key=lambda s: tuple(map(int,s.split('.')))
+candidates=[]
+for path in glob.glob(d+'/before-*.json'):
+    for r in json.load(open(path)):
+        m=re.fullmatch(r'(?:android-v|mobile-preview-android-v)(\d+\.\d+\.\d+)',r.get('tag_name',''))
+        if not m or r.get('draft'): continue
+        v=m[1]
+        assert key(v)<=key(version), f"Refusing to publish older Android version {version} than {v}"
+        if key(v)<key(version):
+            name=f'BOOM-Control-{v}.apk'
+            url=f"https://github.com/trisanghy/ue-boom-control/releases/download/{r['tag_name']}/{name}"
+            if any(a.get('state')=='uploaded' and a.get('name')==name and a.get('browser_download_url')==url for a in r.get('assets',[])):
+                candidates.append((key(v),url))
+if candidates: print(max(candidates)[1])
+PY
+if [ -s "$tmp/previous" ]; then
+  public_get "$(cat "$tmp/previous")" "$tmp/previous.apk"
+  "$tools/aapt" dump badging "$tmp/previous.apk" | head -n 1 > "$tmp/previous-package"
+  "$tools/apksigner" verify --print-certs "$tmp/previous.apk" > "$tmp/previous-signing"
+  python3 - "$tmp/package" "$tmp/previous-package" "$tmp/previous-signing" "$cert" <<'PY'
+import pathlib,re,sys
+new,old,signing,cert=sys.argv[1:]
+get=lambda p:int(re.search(r"versionCode='(\d+)'",pathlib.Path(p).read_text())[1])
+assert "name='com.trisanghy.ueboomcontrol'" in pathlib.Path(old).read_text()
+assert get(new)>get(old), "Android versionCode must increase"
+assert f"certificate SHA-256 digest: {cert}" in pathlib.Path(signing).read_text()
+PY
+fi
+# Canonical legacy tag is necessary for installed 0.4.86 and older. Both are
+# prereleases; do not move the default/main branch or the existing stable tag.
+for tag in "android-v$version" "mobile-preview-android-v$version"; do
+  if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+    mkdir "$tmp/$tag"
+    gh release download "$tag" --repo "$repo" --pattern "$apk" --pattern SHA256SUMS.txt --dir "$tmp/$tag"
+    cmp "$tmp/$tag/$apk" "dist/android/$apk"
+    cmp "$tmp/$tag/SHA256SUMS.txt" dist/android/SHA256SUMS.txt
+    # Recover a complete draft left by a prior interrupted attempt.
+    if [ "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" = true ]; then
+      gh release edit "$tag" --repo "$repo" --draft=false --prerelease --latest=false
+    fi
+  else
+    gh release create "$tag" "dist/android/$apk" dist/android/SHA256SUMS.txt dist/android/SIGNING.txt \
+      --repo "$repo" --target "$commit" --title "BOOM Control Android $version" \
+      --notes "Verified compatible Android update from $commit. Same signed APK on both Android update channels." \
+      --draft --prerelease --latest=false
+    gh release edit "$tag" --repo "$repo" --draft=false --prerelease --latest=false
+  fi
+done
+# Gate CI success on visibility from the actual public release list and on
+# downloaded bytes, not just the authenticated release-create response.
+for attempt in 1 2 3 4 5; do
+  rm -f "$tmp"/after-*.json
+  if scan after && python3 - "$tmp" "$version" <<'PY'
+import glob,json,sys
+d,v=sys.argv[1:]
+rs=[r for p in glob.glob(d+'/after-*.json') for r in json.load(open(p))]
+for prefix in ('android-v','mobile-preview-android-v'):
+    tag=prefix+v
+    release=next((r for r in rs if r.get('tag_name')==tag and not r.get('draft')),None)
+    if not release: sys.exit(1)
+    for n in (f'BOOM-Control-{v}.apk','SHA256SUMS.txt'):
+        url=f'https://github.com/trisanghy/ue-boom-control/releases/download/{tag}/{n}'
+        if not any(a.get('state')=='uploaded' and a.get('name')==n and a.get('browser_download_url')==url for a in release.get('assets',[])): sys.exit(1)
+PY
+  then
+    for tag in "android-v$version" "mobile-preview-android-v$version"; do
+      mkdir -p "$tmp/public-$tag"
+      for name in "$apk" SHA256SUMS.txt; do
+        public_get "https://github.com/$repo/releases/download/$tag/$name" "$tmp/public-$tag/$name"
+        cmp "$tmp/public-$tag/$name" "dist/android/$name"
+      done
+      (cd "$tmp/public-$tag" && sha256sum -c SHA256SUMS.txt)
+    done
+    echo "Both public update channels verified, including 0.4.86 legacy clients."
+    exit 0
+  fi
+  sleep 10
+done
+echo "::error::Published Android version is not visible to installed clients"; exit 1
