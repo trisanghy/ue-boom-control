@@ -9,7 +9,7 @@ android {
         applicationId = "com.trisanghy.ueboomcontrol"
         minSdk = 26
         targetSdk = 34
-        versionCode = 85
+        versionCode = 86
         versionName = "0.4.55-lang.2"
     }
     compileOptions {
