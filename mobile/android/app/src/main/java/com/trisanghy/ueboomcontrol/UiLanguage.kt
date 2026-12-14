@@ -412,6 +412,8 @@ internal object UiLanguage {
         "Đang sạc" to "Charging",
         "Còn lại" to "Remaining",
         "Đến 100%" to "To 100%",
+        "Trung bình đến 100%" to "Average until full",
+        "Theo tốc độ sạc hiện tại" to "Based on current charging trend",
         "Dòng hiện tại: chưa có mẫu mới" to "Current: no fresh sample",
         "Dòng hiện tại: —" to "Current: —",
         "Điện áp pin: chưa nhận dữ liệu" to "Battery voltage: no data",
@@ -582,6 +584,8 @@ internal object UiLanguage {
     )
     private val uppercase=exact.entries.associate{it.key.uppercase(Locale.ROOT) to it.value.uppercase(Locale.ROOT)}
     private val prefixes=listOf(
+        "Dòng sạc: " to "Charge current: ",
+        "Công suất: " to "Power: ",
         "Đợt kiểm thử: " to "Test round: ",
         "Bài đang chờ: " to "Pending test: ",
         "Gửi log gần nhất: " to "Last log upload: ",

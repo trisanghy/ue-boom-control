@@ -1957,6 +1957,7 @@ class MainActivity : Activity() {
             val provisionalTrial=if(capacity!=null && last!=null)BatteryAnalytics.recentDischarge(data,capacity,last.percent,now) else null
             val trial=liveTrial ?: cachedTrial ?: provisionalTrial
             val sessions=BatteryAnalytics.charges(data,now)
+            val chargePower=capacity?.let{BatteryAnalytics.chargePower(data,it,now,forecast.chargeHours)}
             main.post{
                 if(destroyed || token!=batteryViewToken || batteryDialog?.isShowing!=true || classic?.address!=address)return@post
                 if(batteryViewportAddress!=address){batteryViewport=BatteryTimeViewport();batteryViewportAddress=address}
@@ -2017,7 +2018,17 @@ class MainActivity : Activity() {
                 },10f,0xffb6c7ca.toInt()),4)
                 if(trial!=null && forecast.remainingHours!=null)left.addBlock(label("Theo lịch sử: "+batteryDuration(forecast.remainingHours),10f,0xffb6c7ca.toInt()),4)
                 val right=card();right.addBlock(label("Đến 100%",12f,accent,true),0);right.addBlock(label(if(percent==100)"Đã đầy" else batteryDuration(forecast.chargeHours),16f,Color.WHITE,true),6)
-                right.addBlock(label(if(percent==100)"Pin đã đầy" else if(forecast.plugged==true)"Đang sạc · ước tính từ lịch sử và tốc độ sạc" else if(forecast.charging)"Ước tính theo xu hướng sạc" else "Nếu bắt đầu sạc · theo lịch sử",10f,0xffb6c7ca.toInt()),4)
+                right.addBlock(label(when{
+                    percent==100->"Pin đã đầy"
+                    chargePower?.fromForecast==true->"Trung bình đến 100%"
+                    forecast.plugged==true->"Theo tốc độ sạc hiện tại"
+                    forecast.charging->"Theo xu hướng sạc"
+                    else->"Nếu bắt đầu sạc · theo lịch sử"
+                },10f,0xffb6c7ca.toInt()),4)
+                if(forecast.plugged==true && percent!=100){
+                    right.addBlock(label(chargePower?.let{String.format(java.util.Locale.US,"Dòng sạc: ≈ %.0f mA",it.milliamps)} ?: "Dòng sạc: —",11f,Color.WHITE,true),5)
+                    right.addBlock(label(chargePower?.watts?.let{String.format(java.util.Locale.US,"Công suất: ≈ %.2f W",it)} ?: "Công suất: —",11f,Color.WHITE,true),3)
+                }
                 metrics.addView(left,LinearLayout.LayoutParams(0,-1,1f));metrics.addView(right,LinearLayout.LayoutParams(0,-1,1f).apply{leftMargin=dp(8)});body.addBlock(metrics,8)
                 labBatteryCards(body,address,data,now,level)
                 settingToggle(body,"Ghi pin khi chạy nền","backgroundBattery",true,"Chỉ đọc loa BLE đã xác minh, khoảng 5 phút/lần"){refreshScheduleService()}
