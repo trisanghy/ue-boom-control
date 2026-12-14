@@ -39,27 +39,19 @@ jobs:
           previous=$(cert previous/SIGNING.txt)
           test -n "$actual" && test "$actual" = "$previous"
           tag=android-v0.4.80
+          source_sha=413d348b629dbc152cccb722a6b8acfe3cf5500b
+          # Explicitly create the source tag first; do not request implicit tag creation through Releases.
+          git -C "$GITHUB_WORKSPACE" fetch origin "$source_sha"
+          existing=$(git -C "$GITHUB_WORKSPACE" ls-remote origin "refs/tags/$tag" | cut -f1)
+          if [ -z "$existing" ]; then
+            git -C "$GITHUB_WORKSPACE" push origin "$source_sha:refs/tags/$tag"
+          else
+            test "$existing" = "$source_sha"
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release download "$tag" --pattern SHA256SUMS.txt --dir existing
             cmp SHA256SUMS.txt existing/SHA256SUMS.txt
-          elif gh release create "$tag" "$apk" SHA256SUMS.txt SIGNING.txt --target 413d348b629dbc152cccb722a6b8acfe3cf5500b --title 'BOOM Control Android 0.4.80' --notes 'Previously compiled, unit-tested and signed in CI 49248050306. Checksum and certificate verified against 0.4.79. Emulator screenshots not verified.' --prerelease; then
-            echo "Release published"
           else
-            echo "::warning::Release access blocked; publishing verified APK to a dedicated public download branch."
+            gh release create "$tag" "$apk" SHA256SUMS.txt SIGNING.txt --verify-tag --title 'BOOM Control Android 0.4.80' --notes 'Verified CI APK from 49248050306; checksum and certificate match verified, emulator screenshots not verified.' --prerelease --latest=false
           fi
-          cd "$GITHUB_WORKSPACE"
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          branch=downloads/android-mobile-0.4.80
-          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1; then
-            git fetch origin "refs/heads/$branch"
-            git show FETCH_HEAD:SHA256SUMS.txt > "$RUNNER_TEMP/previous-hash"
-            cmp "$RUNNER_TEMP/previous-hash" "$RUNNER_TEMP/verified-android/SHA256SUMS.txt"
-          else
-            git switch --orphan "$branch"
-            cp "$RUNNER_TEMP/verified-android/"{BOOM-Control-0.4.80.apk,SHA256SUMS.txt,SIGNING.txt} .
-            git add BOOM-Control-0.4.80.apk SHA256SUMS.txt SIGNING.txt
-            git commit -m 'Public download: verified Android 0.4.80 APK'
-            git push origin "HEAD:refs/heads/$branch"
-          fi
-          git ls-remote --exit-code origin "refs/heads/$branch"
+          gh release view "$tag" --json assets,url
