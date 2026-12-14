@@ -40,18 +40,15 @@ jobs:
           test -n "$actual" && test "$actual" = "$previous"
           tag=android-v0.4.80
           source_sha=413d348b629dbc152cccb722a6b8acfe3cf5500b
-          # Explicitly create the source tag first; do not request implicit tag creation through Releases.
+          # The release points to the current branch head, with the same Android sources.
           git -C "$GITHUB_WORKSPACE" fetch origin "$source_sha"
-          existing=$(git -C "$GITHUB_WORKSPACE" ls-remote origin "refs/tags/$tag" | cut -f1)
-          if [ -z "$existing" ]; then
-            git -C "$GITHUB_WORKSPACE" push origin "$source_sha:refs/tags/$tag"
-          else
-            test "$existing" = "$source_sha"
-          fi
+          git -C "$GITHUB_WORKSPACE" diff --exit-code "$source_sha" "$GITHUB_SHA" -- mobile/android mobile/prepare-artwork.py
+          remote_head=$(git -C "$GITHUB_WORKSPACE" ls-remote origin "refs/heads/experiment/mobile-ios-android" | cut -f1)
+          test "$remote_head" = "$GITHUB_SHA"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release download "$tag" --pattern SHA256SUMS.txt --dir existing
             cmp SHA256SUMS.txt existing/SHA256SUMS.txt
           else
-            gh release create "$tag" "$apk" SHA256SUMS.txt SIGNING.txt --verify-tag --title 'BOOM Control Android 0.4.80' --notes 'Verified CI APK from 49248050306; checksum and certificate match verified, emulator screenshots not verified.' --prerelease --latest=false
+            gh release create "$tag" "$apk" SHA256SUMS.txt SIGNING.txt --target experiment/mobile-ios-android --title 'BOOM Control Android 0.4.80' --notes 'Verified CI APK from 49248050306 (413d348); Android sources equal current release branch HEAD. Checksum and certificate match verified; emulator screenshots not verified.' --prerelease --latest=false
           fi
           gh release view "$tag" --json assets,url
