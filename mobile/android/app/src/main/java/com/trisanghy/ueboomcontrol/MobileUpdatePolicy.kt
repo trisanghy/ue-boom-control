@@ -19,6 +19,8 @@ internal object MobileUpdatePolicy {
         for(i in a.indices)if(a[i]!=b[i])return a[i]>b[i]
         return false
     }
+    fun hasNewerIncomplete(incomplete:String?,best:String):Boolean =
+        incomplete!=null && newer(incomplete,best)
     fun apkName(version:String)="BOOM-Control-$version.apk"
     fun assetUrl(tag:String,name:String):String?{
         val version=versionFromTag(tag) ?: return null
