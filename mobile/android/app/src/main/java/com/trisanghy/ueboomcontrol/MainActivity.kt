@@ -3060,29 +3060,46 @@ class MainActivity : Activity() {
                 }
             }
             showChoices("Ngôn ngữ loa","Tiếng Việt phát qua điện thoại và Bluetooth, không ghi vào firmware. Các ngôn ngữ hãng vẫn đọc trực tiếp từ loa.",
-                listOf(Choice("Tiếng Việt · giọng nữ","LaRouter HD · chọn lại để tải gói v3 khi đã phát hành",vi,true){labSelectVietnamese(device)})+native)
+                listOf(Choice("Tiếng Việt · giọng nữ","Tự kiểm tra và tải gói mới nhất",vi,true){labSelectVietnamese(device)})+native)
         }
     }
-    private fun labSelectVietnamese(device:BluetoothDevice){
-        if(labVoiceChanging || labVoiceReading)return
+    private var voiceLastCheck=0L
+    private fun labSelectVietnamese(device:BluetoothDevice,automatic:Boolean=false){
+        if(labVoiceChanging || labVoiceReading || labVoiceWaiting || labVoiceStop!=null)return
         labVoiceChanging=true
-        feedback("Đang tải gói giọng nữ tiếng Việt từ GitHub…")
+        voiceLastCheck=SystemClock.elapsedRealtime()
+        val progress=android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100}
+        val status=label("Đang tải gói ngôn ngữ · 0%",14f,Color.WHITE,true)
+        val content=column().apply{setPadding(dp(18),dp(12),dp(18),dp(12));addBlock(status,0);addBlock(progress,10)}
+        val dialog=if(automatic)null else AlertDialog.Builder(this).setTitle(ui("Tiếng Việt")).setView(content).create()
+        dialog?.setCancelable(false);dialog?.let{showThemedDialog(it)}
         labVoiceWorker.execute{
-            val loaded=runCatching{labVoicePack.install()}
+            var last=-1
+            val loaded=runCatching{labVoicePack.install{percent->
+                if(percent!=last){last=percent;main.post{if(!destroyed && dialog?.isShowing==true){progress.progress=percent;status.text=ui("Đang tải gói ngôn ngữ")+" · "+percent+"%"}}}
+            }}
             main.post{
                 labVoiceChanging=false
+                dialog?.dismiss()
                 if(destroyed || classic!=device || !foreground)return@post
-                if(loaded.isFailure){feedback("Chưa tải được gói tiếng Việt: "+(loaded.exceptionOrNull()?.message ?: "lỗi mạng"));return@post}
-                prefs.edit().putString("lab.voice.vi.owner",device.address).apply()
-                feedback("Đã chọn tiếng Việt · đang đọc pin thật")
-                labReadVietnameseBattery(device)
+                if(loaded.isFailure){
+                    voiceNotice("Gói ngôn ngữ: "+loaded.exceptionOrNull()?.message)
+                    if(!automatic && !labVoicePack.ready())showThemedDialog(AlertDialog.Builder(this).setTitle(ui("Chưa tải được gói ngôn ngữ")).setMessage(ui("Kiểm tra mạng rồi chọn lại tiếng Việt.")).setPositiveButton(ui("Đóng"),null).create())
+                    if(!labVoicePack.ready())return@post
+                }
+                if(!automatic){
+                    prefs.edit().putString("lab.voice.vi.owner",device.address).apply()
+                    sync()
+                    labReadVietnameseBattery(device)
+                }
             }
         }
     }
+    private fun checkVoiceUpdate(){
+        val device=classic ?: return
+        if(labVietnamese(device.address) && (voiceLastCheck==0L || SystemClock.elapsedRealtime()-voiceLastCheck>=3600000L))labSelectVietnamese(device,true)
+    }
     private fun voiceNotice(message:String){
-        if(destroyed)return
-        feedback(message)
-        Toast.makeText(this,ui(message),Toast.LENGTH_SHORT).show()
         android.util.Log.i("BOOM","Battery voice: "+message)
     }
     private fun labVoiceOutput(device:BluetoothDevice):android.media.AudioDeviceInfo?{
@@ -3132,7 +3149,7 @@ class MainActivity : Activity() {
                 var failure:String?=null
                 val mode=batteryMode()
                 val level=if(volumeVerified)volume ?: -1 else -1
-                direct("Đọc thông tin bổ sung",recoverConnect=true,onTransportFailure={failure=it},completion={
+                direct("Đọc pin giọng nói",recoverConnect=true,onTransportFailure={failure=it},completion={
                     if(token==labVoiceWaitToken){
                         labVoiceReading=false
                         if(!destroyed && foreground && classic==device && labVietnamese(device.address)){
@@ -4577,7 +4594,7 @@ class MainActivity : Activity() {
             try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; labRestoreAppearance();render();sync() } catch(_:Exception){}
         }
     }
-    override fun onResume(){super.onResume();foreground=true;autoSelectClassic();main.removeCallbacks(labBackgroundPoll);prefs.unregisterOnSharedPreferenceChangeListener(labModeListener);prefs.registerOnSharedPreferenceChangeListener(labModeListener);labStartBackgroundIfEnabled();labRefreshScreenPolicy();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};if(wakeRequestedAt>0)scheduleWakeRead(powerEpoch);requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
+    override fun onResume(){super.onResume();foreground=true;autoSelectClassic();checkVoiceUpdate();main.removeCallbacks(labBackgroundPoll);prefs.unregisterOnSharedPreferenceChangeListener(labModeListener);prefs.registerOnSharedPreferenceChangeListener(labModeListener);labStartBackgroundIfEnabled();labRefreshScreenPolicy();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};if(wakeRequestedAt>0)scheduleWakeRead(powerEpoch);requestOriginalArtwork();main.removeCallbacks(batteryPoll);main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
     override fun onPause(){labVoiceWaitToken++;labVoiceWaiting=false;labVoiceStop?.invoke();labVoiceReading=false;labLedManualTest?.set(false);labStopLedRhythm();magicTapFinish("Ứng dụng rời màn hình");labControlStressStop();val address=classic?.address;val keep=address!=null && labRemoteEnabled(address) && LabBackgroundService.requestedFor(address);foreground=false;cancelWakeProbe();labRefreshScreenPolicy();if(!keep){if(labProgressRemoteActive)labStopProgress();labProbeStop();recoveryEpoch++}else if(labProbeRun!=null && labRemoteSuiteAddress!=address)labProbeStop();labProgressDialog?.dismiss();labBatchDialog?.dismiss();stopMagic();labQueuedAction=null;labQueuedAddress=null;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);main.removeCallbacks(labBackgroundPoll);if(keep)main.post(labBackgroundPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
@@ -5026,7 +5043,7 @@ class MainActivity : Activity() {
             val sharedRecovery=VolumeRecoveryPolicy.manualConnection(passive,recoverConnect)
             if(!passive)magicRetryAt=maxOf(magicRetryAt,SystemClock.elapsedRealtime()+2500L)
             passiveVolumeSocket=passive
-            busy=true; sync(); if(!passive)note("$action…")
+            busy=true; sync(); if(!passive && action!="Đọc pin giọng nói" && action!="Loa đọc pin")note("$action…")
             worker.execute {
                 var result:Int?=null
                 var failed=false
@@ -5099,7 +5116,7 @@ class MainActivity : Activity() {
                                     if(transportFailure?.startsWith("Mở RFCOMM")==true)magicRetryAt=maxOf(magicRetryAt,SystemClock.elapsedRealtime()+30000L)
                                 } else if(rfcommFailureOwner==device.address){rfcommFailureOwner=null;rfcommFailureDetail=null}
                             }
-                            if(!passive || result!=null)note(if(failed && transportFailure!=null)"Chưa xác nhận: "+transportFailure else message)
+                            if((!passive || result!=null) && action!="Đọc pin giọng nói" && action!="Loa đọc pin")note(if(failed && transportFailure!=null)"Chưa xác nhận: "+transportFailure else message)
                         }
                         if(failed)transportFailure?.let(onTransportFailure)
                         completion?.invoke(result);sync();drainActions()
@@ -5179,8 +5196,8 @@ class MainActivity : Activity() {
         var failure:String?=null
         direct(name,recoverConnect=true,onTransportFailure={failure=it},completion={
             if(!destroyed && foreground && classic==device){
-                if(acked){feedback(name+" · loa đã ACK");Toast.makeText(this,name+" · loa đã ACK",Toast.LENGTH_SHORT).show()}
-                else showChoices(name,failure ?: "Chưa nhận ACK từ loa.",listOf(
+                if(acked){if(!packet.contentEquals(Protocol.announceBattery)){feedback(name+" · loa đã ACK");Toast.makeText(this,name+" · loa đã ACK",Toast.LENGTH_SHORT).show()}}
+                else if(!packet.contentEquals(Protocol.announceBattery))showChoices(name,failure ?: "Chưa nhận ACK từ loa.",listOf(
                     Choice("Khôi phục kết nối"){rfcommRecoveryMenu()},
                     Choice("Thử lại","Chỉ gửi khi bạn chọn lại"){speakerCommand(name,packet)}
                 ))
