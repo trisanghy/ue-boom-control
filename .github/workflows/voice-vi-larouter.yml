@@ -1,0 +1,64 @@
+name: BOOM Vietnamese voice V3 LaRouter HD
+on:
+  push:
+    branches: [experiment/ue-boom-lab]
+    paths:
+      - 'mobile/ci/build_vi_voice_larouter.py'
+      - '.github/workflows/voice-vi-larouter.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: boom-voice-vi-female-v3
+  cancel-in-progress: false
+jobs:
+  voice:
+    if: github.ref == 'refs/heads/experiment/ue-boom-lab'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check generator and exact phrases
+        run: |
+          python -m py_compile mobile/ci/build_vi_voice_larouter.py
+          python mobile/ci/build_vi_voice_larouter.py --check
+      - name: Check existing pack and API key before spending credits
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAROUTER_API_KEY: ${{ secrets.LAROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          if gh release view voice-vi-female-v3 >/dev/null 2>&1; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$LAROUTER_API_KEY" ]; then
+            echo "::error::Missing repository Actions secret LAROUTER_API_KEY. No API requests sent."
+            exit 1
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Generate exact HD voice
+        if: steps.gate.outputs.run == 'true'
+        env:
+          LAROUTER_API_KEY: ${{ secrets.LAROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python mobile/ci/build_vi_voice_larouter.py dist/voice
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          name: BOOM-Voice-Vietnamese-V3
+          path: dist/voice/
+      - name: Publish optional pack
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create voice-vi-female-v3 dist/voice/* --target "$GITHUB_SHA" --title "BOOM Voice · LaRouter HD V3" --notes "Exact requested voice A5w1fw5x0uXded1LDvZp, larouter-tts-hd. 101 full Vietnamese battery phrases, tempo 90%, five samples. Optional app audio, not firmware." --prerelease --latest=false

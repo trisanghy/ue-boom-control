@@ -11,21 +11,23 @@ import java.util.zip.ZipFile
 /** One optional offline voice pack, separate from APK and speaker firmware. */
 internal class LabVoicePack(private val root:File){
     companion object{
-        const val tag="voice-vi-female-v2"
-        const val asset="boom-voice-vi-female-v2.zip"
+        const val tag="voice-vi-female-v3"
+        const val asset="boom-voice-vi-female-v3.zip"
         private const val maxZip=32L*1024*1024
         private const val maxClip=512L*1024
         fun filename(percent:Int):String?=if(percent in 0..100)String.format(Locale.US,"%03d.wav",percent) else null
     }
-    private val folder=File(root,"voice-vi-female-v2")
-    private val previousFolder=File(root,"voice-vi-female-v1")
+    private val folder=File(root,"voice-vi-female-v3")
+    private val previousFolders=listOf(File(root,"voice-vi-female-v2"),File(root,"voice-vi-female-v1"))
     private val stage=File(root,"voice-vi-female-staging")
     private val temp=File(root,"voice-vi-female-download.zip")
     private val names=(0..100).map{filename(it)!!}.toSet()
     private fun complete(dir:File)=dir.isDirectory && names.all{File(dir,it).let{f->f.isFile && f.length() in 44..maxClip}}
-    fun ready()=complete(folder) || complete(previousFolder)
-    fun clip(percent:Int):File?=filename(percent)?.let{File(if(complete(folder))folder else previousFolder,it)}?.takeIf{it.isFile && it.length() in 44..maxClip}
-    @Synchronized fun remove():Boolean=listOf(folder,previousFolder,stage,temp).map{it.deleteRecursively()}.all{it}
+    private fun installed()=(listOf(folder)+previousFolders).firstOrNull{complete(it)}
+    fun ready()=installed()!=null
+    fun clip(percent:Int):File?=filename(percent)?.let{name->installed()?.let{File(it,name)}}?.takeIf{it.isFile && it.length() in 44..maxClip}
+    private fun removeOld()=previousFolders.map{it.deleteRecursively()}.all{it}
+    @Synchronized fun remove():Boolean=(listOf(folder,stage,temp)+previousFolders).map{it.deleteRecursively()}.all{it}
     private fun fetch(name:String,max:Long,sink:(java.io.InputStream)->Unit){
         var address=URL("https://github.com/trisanghy/ue-boom-control/releases/download/"+tag+"/"+name)
         repeat(6){
@@ -60,7 +62,7 @@ internal class LabVoicePack(private val root:File){
         }
     }
     @Synchronized fun install(){
-        if(complete(folder)){check(previousFolder.deleteRecursively());return}
+        if(complete(folder)){check(removeOld());return}
         stage.deleteRecursively();temp.delete()
         try{
             val digest=java.io.ByteArrayOutputStream()
@@ -88,7 +90,7 @@ internal class LabVoicePack(private val root:File){
             }
             if(folder.exists() && !folder.deleteRecursively())throw IOException("Không xóa được gói lỗi")
             check(stage.renameTo(folder) && complete(folder)){"Không lưu được gói giọng nói"}
-            check(previousFolder.deleteRecursively()){"Không xóa được gói giọng cũ"}
+            check(removeOld()){"Không xóa được gói giọng cũ"}
         }finally{stage.deleteRecursively();temp.delete()}
     }
 }
