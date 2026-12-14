@@ -19,4 +19,26 @@ internal object LabConnectionObservation {
         if(mac.all{it==0} || mac.all{it==255} || mac!=(12..17).map{data[it].toInt() and 255})return null
         return data[4].toInt() and 255
     }
+    // Compare stable byte positions only. Never infer a remote connection from
+    // an unlabelled sample or expose raw payloads (which may contain addresses).
+    class Profile {
+        private val values=Array(32){linkedSetOf<Int>()}
+        var count=0
+            private set
+        fun add(data:ByteArray){
+            if(data.size!=32)return
+            count++
+            for(i in data.indices)values[i].add(data[i].toInt() and 255)
+        }
+        fun stable(i:Int):Int?=if(count>=3)values[i].singleOrNull() else null
+        fun differences(other:Profile):List<Int> = (0 until 32).filter{i->
+            val a=stable(i);val b=other.stable(i)
+            a!=null && b!=null && a!=b
+        }
+        fun candidates(other:Profile,idle:Profile):List<Int> = (0 until 32).filter{i->
+            val a=stable(i);val b=other.stable(i);val c=idle.stable(i)
+            a!=null && a==b && c!=null && a!=c
+        }
+    }
+
 }

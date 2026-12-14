@@ -585,6 +585,21 @@ class MainActivity : Activity() {
     }
     private data class ConnectionSample(val owner:String,val at:Long,val proof:LabPassiveBeacon.Observation?,val flags:Int?)
     private var connectionSample:ConnectionSample?=null
+    private var observationProfileOwner:String?=null
+    private var observationLocal:LabConnectionObservation.Profile?=null
+    private var observationRemote:LabConnectionObservation.Profile?=null
+    private var observationIdle:LabConnectionObservation.Profile?=null
+    private fun observationComparison():String{
+        val local=observationLocal
+        val remote=observationRemote
+        val idle=observationIdle
+        fun count(p:LabConnectionObservation.Profile?)=p?.count?.toString() ?: "—"
+        fun positions(p:List<Int>)=p.joinToString(", "){"b"+it}.ifBlank{"không có"}
+        return "Mẫu Android / máy khác / không kết nối: "+count(local)+" / "+count(remote)+" / "+count(idle)+
+            (if(local!=null && remote!=null)"\nByte khác Android–máy khác: "+positions(local.differences(remote)) else "")+
+            (if(remote!=null && idle!=null)"\nByte khác máy khác–rảnh: "+positions(remote.differences(idle)) else "")+
+            (if(local!=null && remote!=null && idle!=null)"\nỨng viên cờ kết nối (chưa xác minh): "+positions(local.candidates(remote,idle)) else "")
+    }
     private var connectionScan:ScanCallback?=null
     private var connectionScanner:BluetoothLeScanner?=null
     private data class PendingConnectionObservation(val owner:String,val started:Long)
@@ -667,7 +682,13 @@ class MainActivity : Activity() {
         val bound=linkedBle()?.address
         val flagsSeen=linkedSetOf<Int>()
         val rawLayouts=linkedSetOf<String>()
+        val profile=LabConnectionObservation.Profile()
+        val localAtStart=routedToSpeaker()
+        var routeChangedDuringScan=false
         connectionSample=null
+        if(observationProfileOwner!=selected.address){
+            observationProfileOwner=selected.address;observationLocal=null;observationRemote=null;observationIdle=null
+        }
         var seen=0
         var verifiedCount=0
         val wakeToken=manualWakeGeneration
@@ -683,6 +704,8 @@ class MainActivity : Activity() {
                 val exact=LabAutoSelection.same(result.device.address,selected.address) || LabAutoSelection.same(result.device.address,bound)
                 if(!exact && proof==null && flags==null)return@post
                 seen++
+                if(routedToSpeaker()!=localAtStart)routeChangedDuringScan=true
+                if(manual && exact && model=="BOOM 3" && fe61 && data?.size==32)profile.add(data)
                 // Diagnostic only: matching known radio, no raw identifiers or full payloads.
                 if(exact && data!=null && rawLayouts.size<12){
                     val byte4=data.getOrNull(4)?.let{String.format(java.util.Locale.US,"%02X",it.toInt() and 255)} ?: "?"
@@ -720,7 +743,20 @@ class MainActivity : Activity() {
                     LabConnectionObservation.State.UNKNOWN->if(raw.isNotEmpty())"BOOM 3: byte trạng thái "+raw+" · chưa xác minh ý nghĩa." else "Chưa xác định được trạng thái loa."
                 }
                 feedback(message,8000L)
-                showChoices("Kiểm tra kết nối loa",message+"\n"+diagnostics,listOf(Choice("Mở Bluetooth hệ thống"){openSystemBluetooth()}))
+                val usable=profile.count>=3 && !routeChangedDuringScan && localAtStart==routedToSpeaker()
+                if(usable && localAtStart)observationLocal=profile
+                fun results(){
+                    if(destroyed || !foreground || classic!=selected)return
+                    val choices=mutableListOf(Choice("Mở Bluetooth hệ thống"){openSystemBluetooth()})
+                    if(usable && !localAtStart && !routedToSpeaker()){
+                        choices.add(Choice("Lưu mẫu: loa đang nối máy khác"){observationRemote=profile;results()})
+                        choices.add(Choice("Lưu mẫu: loa bật, không nối máy nào"){observationIdle=profile;results()})
+                    }
+                    choices.add(Choice("Xóa mẫu đối chiếu"){observationLocal=null;observationRemote=null;observationIdle=null;feedback("Đã xóa mẫu đối chiếu.")})
+                    showChoices("Kiểm tra kết nối loa",message+"\n"+diagnostics+"\n"+observationComparison()+
+                        (if(routeChangedDuringScan)"\nKết nối đổi giữa lúc đo; không lưu mẫu." else ""),choices)
+                }
+                results()
             }
             sync()
             if(!manual && verifiedCount>=2 && state==LabConnectionObservation.State.OTHER_LIKELY && wakeToken==manualWakeGeneration && !powerRequestedOff && activePower==null && queuedPower==null && !busy && !gattBusy){

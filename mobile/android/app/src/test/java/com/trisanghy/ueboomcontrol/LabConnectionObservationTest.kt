@@ -20,4 +20,16 @@ class LabConnectionObservationTest {
         assertNull(LabConnectionObservation.boom3Flags(data,false,"01:02:03:04:05:06","BOOM 3"))
         assertNull(LabConnectionObservation.boom3Flags(data,true,"01:02:03:04:05:06","MEGABOOM 3"))
     }
+    @Test fun compareStable32ByteSamples(){
+        val local=LabConnectionObservation.Profile()
+        val remote=LabConnectionObservation.Profile()
+        val idle=LabConnectionObservation.Profile()
+        repeat(3){i->
+            fun packet(a:Int,b:Int)=ByteArray(32).apply{this[4]=0x20;this[7]=a.toByte();this[12]=b.toByte();this[31]=i.toByte()}
+            local.add(packet(1,2));remote.add(packet(1,3));idle.add(packet(0,4))
+        }
+        assertEquals(listOf(12),local.differences(remote))
+        assertEquals(listOf(7),local.candidates(remote,idle))
+        assertEquals(emptyList<Int>(),local.differences(LabConnectionObservation.Profile()))
+    }
 }
