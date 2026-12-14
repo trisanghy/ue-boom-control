@@ -144,7 +144,7 @@ class LabLedService:Service(){
             val ready=route && prefs.getString("classicAddress",null)==target &&
                 !inFlight && !ScheduleService.uiBusy && !ScheduleService.running && at>=nextPulse
             val current=sample
-            val style=LabLedRhythm.Style.from(prefs.getString("lab.led.rhythmStyle","AUTO"))
+            val style=LabLedRhythm.Style.AUTO
             if(gate.accept(current,at,ready)){
                 val pulse=LabLedRhythm.choose(style,current?.energy ?: 0f)
                 inFlight=true
