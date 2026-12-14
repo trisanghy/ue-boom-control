@@ -520,23 +520,22 @@ class MainActivity : Activity() {
         val observed=prefs.getLong("lastObservedBatteryAt."+address,0L)
         val recentVerifiedBle=batteryLinkedBle()!=null && BatteryTelemetryPoll.fresh(System.currentTimeMillis(),observed,120000L)
         if(!foreground || destroyed || classic!=device || device.bondState!=BluetoothDevice.BOND_BONDED ||
-            !telemetrySupported(address) || !(routedToSpeaker() || freshVolumeEvidence() || ((visible || force) && recentVerifiedBle)) ||
+            !telemetrySupported(address) || powerRequestedOff || !(routedToSpeaker() || freshVolumeEvidence() || ((visible || force) && recentVerifiedBle)) ||
             connectionBusy() || !powerReady() || scanCallback!=null || scanDialog!=null ||
             labQueuedAction!=null || micState!=0 || desiredVolume.get()>=0 || pendingRelative!=0 ||
             queuedMute || draggingVolume || mediaDragging || !poll.due(now,visible,force))return false
         val epoch=recoveryEpoch
         var reading:SpeakerBatteryTelemetry.Reading?=null
         var failure:String?=null
-        val compatibility=poll.compatibility(prefs.getBoolean("rfcommCompat."+address,true))
+        // LAB uses the compatibility socket for ChargingInfo by default, independent of volume transport.
+        val compatibility=poll.compatibility(true)
         poll.start(now)
-        direct("Ghi dữ liệu pin",passive=true,telemetryCompat=compatibility,completion={
+        direct("Ghi dữ liệu pin",passive=true,telemetryCompat=compatibility,onTransportFailure={failure=it},completion={
             if(!destroyed && classic==device && epoch==recoveryEpoch && foreground){
                 val sample=reading
                 poll.finish(SystemClock.elapsedRealtime(),sample!=null,failure,compatibility)
                 if(sample!=null){
-                    batteryValue=sample.percent;pinUpdated=SystemClock.elapsedRealtime();lastBatteryAttempt=pinUpdated;batteryRetryAfter=0L
-                    recordBatterySample(sample.percent,sample.voltageMv,sample.plugged,sample.currentRaw)
-                    refreshScheduleService()
+                    storeLiveChargingSample(address,sample)
                 }else{
                     if(batteryDialog?.isShowing==true)refreshBatteryDashboard()
                     // BLE is a fallback for SOC only; its success never resets telemetry backoff.
@@ -554,6 +553,16 @@ class MainActivity : Activity() {
             null
         }
         return true
+    }
+    // Store the raw packet and the chart sample from the same successful read.
+    private fun storeLiveChargingSample(address:String,sample:SpeakerBatteryTelemetry.Reading){
+        if(destroyed || classic?.address!=address)return
+        val at=System.currentTimeMillis()
+        if(sample.rawHex.isNotEmpty())prefs.edit().putString("lab.info.chargingRaw."+address,sample.rawHex)
+            .putLong("lab.infoAt.chargingRaw."+address,at).apply()
+        batteryValue=sample.percent;pinUpdated=SystemClock.elapsedRealtime();lastBatteryAttempt=pinUpdated;batteryRetryAfter=0L
+        recordBatterySample(sample.percent,sample.voltageMv,sample.plugged,sample.currentRaw)
+        refreshScheduleService()
     }
     private fun recordBatterySample(percent:Int,voltageMv:Int?=null,plugged:Boolean?=null,currentRaw:Int?=null){
         val address=classic?.address ?: return
@@ -986,9 +995,7 @@ class MainActivity : Activity() {
                 if(classic==device && !destroyed){
                     value?.let{prefs.edit().putString("lab.info."+field+"."+device.address,it).putLong("lab.infoAt."+field+"."+device.address,System.currentTimeMillis()).apply()}
                     reading?.let{sample->
-                        batteryValue=sample.percent;pinUpdated=SystemClock.elapsedRealtime();batteryRetryAfter=0L
-                        recordBatterySample(sample.percent,sample.voltageMv,sample.plugged,sample.currentRaw)
-                        refreshScheduleService()
+                        storeLiveChargingSample(device.address,sample)
                     }
                     val count=received+if(value!=null || reading!=null)1 else 0
                     if(fields.size>1 && foreground && labQueuedAction==null)labReadLegacyExtras(device,fields.drop(1),count)
@@ -2467,11 +2474,11 @@ class MainActivity : Activity() {
         catch(e:Exception){android.util.Log.d("BOOM","SDP refresh unavailable",e)}
         finally{if(registered)runCatching{unregisterReceiver(receiver)}}
     }
-    private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, telemetryCompat:Boolean?=null, task:(BluetoothSocket)->Int?) {
-        val device=classic ?: run{feedback("Chọn loa trước khi thực hiện.");completion?.invoke(null);return}
-        if(ScheduleService.running || busy || gattBusy){feedback("Loa đang xử lý lệnh khác.");completion?.invoke(null);return}
-        withPermission(onDenied={completion?.invoke(null);if(!destroyed)sync()}) {
-            if(destroyed || classic!=device || ScheduleService.running || busy || gattBusy){completion?.invoke(null);return@withPermission}
+    private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, telemetryCompat:Boolean?=null,onTransportFailure:(String)->Unit={}, task:(BluetoothSocket)->Int?) {
+        val device=classic ?: run{feedback("Chọn loa trước khi thực hiện.");onTransportFailure("Chưa chọn loa");completion?.invoke(null);return}
+        if(ScheduleService.running || busy || gattBusy){feedback("Loa đang xử lý lệnh khác.");onTransportFailure("Bluetooth đang bận");completion?.invoke(null);return}
+        withPermission(onDenied={onTransportFailure("Thiếu quyền Bluetooth");completion?.invoke(null);if(!destroyed)sync()}) {
+            if(destroyed || classic!=device || ScheduleService.running || busy || gattBusy){onTransportFailure("Kết nối đã thay đổi hoặc Bluetooth bận");completion?.invoke(null);return@withPermission}
             val volumeOperation=action=="Đọc âm lượng" || action=="Đặt âm lượng"
             val epoch=recoveryEpoch
             val preferred=prefs.getBoolean("rfcommCompat."+device.address,false)
@@ -2481,18 +2488,21 @@ class MainActivity : Activity() {
             worker.execute {
                 var result:Int?=null
                 var failed=false
+                var transportFailure:String?=null
                 var message="Đã gửi lệnh; chưa xác minh trạng thái vật lý."
                 for(attempt in 0..(if(passive)0 else 1)){
                     var local:BluetoothSocket?=null
                     var deadline:java.util.concurrent.ScheduledFuture<*>?=null
                     initialVolumeConfirmed=false
+                    var phase="Mở RFCOMM"
                     try{
                         val identityOperation=action=="Đọc model và màu loa" || action=="Đổi tên thật" || action=="Đọc thông tin bổ sung" || action=="Ghi dữ liệu pin"
                         val compat=telemetryCompat ?: (identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat)))
-                        if(attempt>0 || (passive && startCompat!=preferred)){
+                        phase="Mở RFCOMM ("+ (if(compat)"tương thích" else "chuẩn") +")"
+                        if(attempt>0 || (telemetryCompat==false) || (passive && startCompat!=preferred)){
                             if(epoch!=recoveryEpoch || Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException("Đã hủy kết nối")
                             refreshRfcommService(device)
-                            Thread.sleep(350)
+                            Thread.sleep(if(telemetryCompat!=null)450L else 350L)
                             if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
                         }
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
@@ -2501,15 +2511,17 @@ class MainActivity : Activity() {
                         local=active;socket=active
                         deadline=timer.schedule({runCatching{active.close()}},if(action=="Ghi dữ liệu pin")8 else if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else 12,TimeUnit.SECONDS)
                         adapter.cancelDiscovery();active.connect()
+                        phase="Chuẩn bị phiên SPP"
                         if(volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
-                        result=task(active)
+                        phase="Đọc phản hồi SPP";result=task(active)
                         if(volumeOperation && initialVolumeConfirmed)prefs.edit().putBoolean("rfcommCompat."+device.address,compat).apply()
                         failed=false
                         if(result!=null)message="Đã đọc lại mức âm lượng từ loa."
                         break
                     }catch(e:Exception){
                         failed=true
+                        transportFailure=phase+": "+(e.message ?: e.javaClass.simpleName)
                         android.util.Log.w("BOOM","RFCOMM "+action+" attempt "+(attempt+1),e)
                         val retry=!passive && VolumeRecoveryPolicy.canRetry(volumeOperation,attempt,initialVolumeConfirmed,e is java.io.IOException && e !is java.io.InterruptedIOException,epoch==recoveryEpoch)
                         message=if(volumeOperation)"Chưa đồng bộ được âm lượng loa." else "Chưa xác nhận: "+(e.message ?: "lỗi kết nối")
@@ -2534,6 +2546,7 @@ class MainActivity : Activity() {
                             }
                             if(!passive || result!=null)note(message)
                         }
+                        if(failed)transportFailure?.let(onTransportFailure)
                         completion?.invoke(result);sync();drainActions()
                         if(foreground && !connectionBusy())autoBattery()
                     }

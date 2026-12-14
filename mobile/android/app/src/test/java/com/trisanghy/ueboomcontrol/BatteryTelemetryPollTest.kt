@@ -33,6 +33,9 @@ class BatteryTelemetryPollTest {
         val r=SpeakerBatteryTelemetry.read(ByteArrayInputStream(ack+frame),out)!!
         check(r.percent==89 && r.voltageMv==4084 && r.currentRaw==84)
         check(out.toByteArray().contentEquals(bytes(2,1,0x75)))
+        check(r.rawHex=="017F0FF459080054000E0000")
+        val delayed=bytes(3,1,0x64,0)+ack+frame
+        check(SpeakerBatteryTelemetry.read(ByteArrayInputStream(delayed),ByteArrayOutputStream())==r)
         val fail=ByteArrayOutputStream()
         check(runCatching{SpeakerBatteryTelemetry.read(ByteArrayInputStream(bytes(5,0,0,1,0x75,9)),fail)}.isFailure)
         check(fail.toByteArray().contentEquals(bytes(2,1,0x75)))
