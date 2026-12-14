@@ -3783,7 +3783,7 @@ struct ContentView: View {
             Divider()
             HStack {
                 Text(L("Ngôn ngữ", "Language")); Spacer()
-                Picker("Language", selection: $language) { Text("English").tag("en"); Text("Tiếng Việt").tag("vi") }.labelsHidden().frame(width: 150)
+                Picker(L("Ngôn ngữ", "Language"), selection: $language) { Text("Tiếng Việt").tag("vi"); Text("English").tag("en") }.labelsHidden().frame(width: 150)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -4003,7 +4003,7 @@ struct ContentView: View {
             ForEach(["Name","Model","Color","Serial","Production","Firmware","Revision","Volume","EQ","Bands","Standby","PartyUp"], id: \.self) { key in
                 if let value = model.mobileInfo[key] {
                     HStack {
-                        Text(key == "Production" ? L("Sản xuất", "Manufactured") : key)
+                        Text(["Name":L("Tên loa","Name"),"Model":"Model","Color":L("Màu","Color"),"Serial":"Serial","Production":L("Sản xuất","Manufactured"),"Firmware":"Firmware","Revision":L("Phiên bản phần cứng","Hardware revision"),"Volume":L("Âm lượng","Volume"),"EQ":"EQ","Bands":L("5 dải EQ","EQ bands"),"Standby":"Standby","PartyUp":"PartyUp"][key] ?? key)
                         Spacer(); Text(value).textSelection(.enabled).multilineTextAlignment(.trailing)
                     }
                 }
