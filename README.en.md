@@ -8,21 +8,23 @@ Native speaker control for macOS, Android and iOS, focused on Ultimate Ears BOOM
 
 ## Install
 
-**Current public releases:** Android Stable **0.4.96**, Android Mobile Preview **0.4.95**, macOS Stable **0.4.52**, macOS Preview **0.4.64**, iOS Preview **0.3.24** (unsigned).
+<!-- UE_RELEASES_BEGIN -->
+**Current public downloads (automatically synchronized):**
 
 | Platform / channel | Version | Direct download |
 |---|---|---|
-| Android 8+ · Stable | 0.4.96 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.96/BOOM-Control-0.4.96.apk) |
-| Android 8+ · Mobile Preview | 0.4.95 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.95/BOOM-Control-0.4.95.apk) |
-| Android · separate LAB app | LAB.108 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/lab-android-v0.4.35-lab.108/BOOM-Control-0.4.35-lab.108.apk) |
-| macOS 13+, Apple Silicon · Stable | 0.4.52 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.52/UE-Boom-Control-arm64.dmg) |
-| macOS · Preview | 0.4.64 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-preview-v0.4.64-build1002001/UE-Boom-Control-arm64.dmg) |
-| iOS 16+ · Preview | 0.3.24 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.24/BOOM-Control-0.3.24-unsigned.ipa) |
-| iOS · separate LAB app | 0.3.9 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/download/lab-ios-v0.3.9/BOOM-Control-LAB-unsigned.ipa) |
+| Android 8+ · Stable | 0.4.96 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.96/BOOM-Control-0.4.96.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.96) |
+| Android 8+ · Mobile Preview | 0.4.95 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.95/BOOM-Control-0.4.95.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.95) |
+| Android · separate LAB app | LAB.108 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/lab-android-v0.4.35-lab.108/BOOM-Control-0.4.35-lab.108.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-android-v0.4.35-lab.108) |
+| macOS 13+, Apple Silicon · Stable | 0.4.52 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.52/UE-Boom-Control-arm64.dmg) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-v0.4.52) |
+| macOS · Preview | 0.4.64 (build 1002001) | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-preview-v0.4.64-build1002001/UE-Boom-Control-arm64.dmg) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-preview-v0.4.64-build1002001) |
+| iOS 16+ · Preview | 0.3.24 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.24/BOOM-Control-0.3.24-unsigned.ipa) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-ios-v0.3.24) |
+| iOS · separate LAB app | 0.3.9 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/download/lab-ios-v0.3.9/BOOM-Control-LAB-unsigned.ipa) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-ios-v0.3.9) |
 
-**Already installed on Android?** Open Settings → Check for updates. Prefer the selected channel; the Stable channel can also offer Mobile Preview. The 0.4.95 release reports compatible signing; 0.4.96 includes the user-tested LAB.108 power handoff (targeted wake and Classic-first OFF). Its release reports certificate, package ID, versionCode and SHA-256 verification, but the promoted build has not been physically tested. Do not uninstall a compatible installation. LAB has a separate package ID. Music LED supports BOOM 3 firmware 1.4.38, not iOS.
+**Already installed on Android?** Use Settings → Check for updates. Prefer your selected channel; Stable can also offer Mobile Preview. Do not uninstall a compatible installation. LAB uses a separate package ID. An available release is not proof of physical Bluetooth testing; consult its release notes. iOS unsigned IPA requires external signing.
 
-[All public releases and current download assets](https://github.com/trisanghy/ue-boom-control/releases). Versions above were checked against published releases on 2026-12-14; draft or withdrawn builds are not recommended. Older mobile-stable-v0.4.82 is an archive.
+[All public releases](https://github.com/trisanghy/ue-boom-control/releases). Drafts, withdrawn releases, voice packs, archived bundles and releases without an uploaded installer and checksum manifest are excluded.
+<!-- UE_RELEASES_END -->
 
 <!-- UE_BUILD_BEGIN -->
 **macOS Stable build: 0.4.52** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49266022547) · Source `8ee4eeb31fc8`
@@ -63,14 +65,19 @@ Pair your speaker in system Bluetooth settings and confirm audio playback. Open 
 ## Actual application screenshots
 CI captures running app UI, not AI-generated mockups. The Mac uses labeled sample data; Android/iOS emulators do not have a physical speaker connected.
 
-- [Android 0.4.95 capture](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.95)
-- [iOS 0.3.24 capture](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-ios-v0.3.24)
-- [Fresh capture workflow](https://github.com/trisanghy/ue-boom-control/actions); new captures have been published to versioned releases with BUILD.txt.
+<!-- UE_MOBILE_GALLERY_BEGIN -->
+**Android 0.4.95** · [Capture release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.95)
 
-| Android 0.4.55 | iOS 0.3.12 |
-|---|---|
-| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.95/android-01-home.png" width="240" alt="Android home"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.24/ios-01-home.png" width="240" alt="iOS home"> |
-| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.95/android-04-settings.png" width="240" alt="Android settings"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.24/ios-02-settings.png" width="240" alt="iOS settings"> |
+| Home | Settings | Appearance |
+|---|---|---|
+| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.95/android-01-home.png" width="240" alt="Android 0.4.95 - Home"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.95/android-04-settings.png" width="240" alt="Android 0.4.95 - Settings"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.95/android-05-appearance.png" width="240" alt="Android 0.4.95 - Appearance"> |
+
+**iOS 0.3.24** · [Capture release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-ios-v0.3.24)
+
+| Home | Settings | Appearance |
+|---|---|---|
+| <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.24/ios-01-home.png" width="240" alt="iOS 0.3.24 - Home"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.24/ios-02-settings.png" width="240" alt="iOS 0.3.24 - Settings"> | <img src="https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.24/ios-03-appearance.png" width="240" alt="iOS 0.3.24 - Appearance"> |
+<!-- UE_MOBILE_GALLERY_END -->
 
 <!-- UE_GALLERY_BEGIN -->
 **Screenshot source:** `8ee4eeb31fc8` · [CI capture](https://github.com/trisanghy/ue-boom-control/actions/runs/49266022547) · [Provenance](ue-boom-control/screenshots/BUILD.md)

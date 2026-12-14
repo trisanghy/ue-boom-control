@@ -1,0 +1,61 @@
+name: Sync README release downloads
+on:
+  release:
+    types: [published, edited, unpublished, deleted, released, prereleased]
+  workflow_run:
+    workflows:
+      - Mobile — APK and IPA
+      - UE Boom Control · build, capture, publish branch
+      - Publish verified stable macOS and Android
+      - Promote verified mobile stable 0.4.82
+    types: [completed]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-release-readme.yml'
+      - '.github/scripts/sync-release-readme.cjs'
+permissions:
+  contents: write
+concurrency:
+  group: sync-release-readme-main
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.repository == 'trisanghy/ue-boom-control'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - name: Validate release selection rules
+        run: node .github/scripts/sync-release-readme.cjs --self-test
+      - name: Refresh published release links and screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3; do
+            git fetch --no-tags --depth=1 origin main
+            git reset --hard origin/main
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/readme-releases.json"
+            node .github/scripts/sync-release-readme.cjs "$RUNNER_TEMP/readme-releases.json"
+            git diff --check
+            if git diff --quiet -- README.md README.en.md; then
+              echo 'README is already current.'
+              exit 0
+            fi
+            git add README.md README.en.md
+            git commit -m 'docs: synchronize public release downloads and screenshots [skip ci]'
+            if git push origin HEAD:refs/heads/main; then exit 0; fi
+            sleep 5
+          done
+          echo 'README update could not be pushed; no force push attempted.' >&2
+          exit 1
