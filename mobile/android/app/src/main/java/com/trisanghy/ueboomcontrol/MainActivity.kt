@@ -2759,19 +2759,19 @@ class MainActivity : Activity() {
         labUniversalProfiles[device.address] ?: LabUniversalProtocol.menuHint(
             labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model},
             labCachedInfo(device.address,"firmware"))
-    private fun <T:Any> labUniversalRun(device:BluetoothDevice,operation:(LabUniversalProtocol.Session,LabUniversalProtocol.Profile)->T,onFailure:(String)->Unit={},done:(T)->Unit){
+    private fun <T:Any> labUniversalRun(device:BluetoothDevice,operation:(LabUniversalProtocol.Session,LabUniversalProtocol.Profile)->T,onFailure:(String)->Unit={},operationTimeoutSeconds:Int?=null,done:(T)->Unit){
         if(destroyed || !foreground || classic!=device || !labUniversalCandidate(device)){val reason="Cần kết nối loa Legacy đã nhận diện.";feedback(reason);onFailure(reason);return}
         if(powerRequestedOff){val reason="Bật loa trước khi điều khiển EQ.";feedback(reason);onFailure(reason);return}
         if(labQueuedAction!=null){val reason="Đang có lệnh LAB chờ xử lý.";feedback(reason);onFailure(reason);return}
         if(connectionBusy() || waitingForOff() || scanDialog!=null || scanCallback!=null){
-            labWhenReady(device){labUniversalRun(device,operation,onFailure,done)}
+            labWhenReady(device){labUniversalRun(device,operation,onFailure,operationTimeoutSeconds,done)}
             return
         }
         val expectedModel=labCachedCode(device.address)?.let{LabIdentity.lookup(it)?.model}
         var result:T?=null
         var profile:LabUniversalProtocol.Profile?=null
         var failure:String?=null
-        direct("Đọc thông tin bổ sung",recoverConnect=true,onTransportFailure={reason->if(failure==null)failure=reason},completion={
+        direct("Đọc thông tin bổ sung",recoverConnect=true,operationTimeoutSeconds=operationTimeoutSeconds,onTransportFailure={reason->if(failure==null)failure=reason},completion={
             if(!destroyed && foreground && classic==device){
                 val verified=profile
                 if(verified!=null){
@@ -3168,7 +3168,7 @@ class MainActivity : Activity() {
                     if(s.feedbackMagicLed(p,{ledTestOpen.get()}))count++
                 }
                 count
-            },onFailure={reason->finish("Test chưa xác nhận: "+reason+" · dùng Tắt đèn nếu cần.")}){count->
+            },onFailure={reason->finish("Test chưa xác nhận: "+reason+" · dùng Tắt đèn nếu cần.")},operationTimeoutSeconds=35){count->
                 finish("Đã ACK hoàn chỉnh "+count+"/5 kiểu · ACK không đồng nghĩa đèn sáng.")
             }
         }
@@ -4659,7 +4659,7 @@ class MainActivity : Activity() {
         return advertised.get()
     }
     private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, testTimeoutSeconds:Int?=null,
-        recoverConnect:Boolean=false,onTransportFailure:(String)->Unit={},task:(BluetoothSocket)->Int?) {
+        recoverConnect:Boolean=false,onTransportFailure:(String)->Unit={},operationTimeoutSeconds:Int?=null,task:(BluetoothSocket)->Int?) {
         val device=classic ?: run{feedback("Chọn loa trước khi thực hiện.");completion?.invoke(null);return}
         if(ScheduleService.running || busy || gattBusy){feedback("Loa đang xử lý lệnh khác.");onTransportFailure("Bluetooth đang bận");completion?.invoke(null);return}
         withPermission(onDenied={onTransportFailure("Thiếu quyền Bluetooth");completion?.invoke(null);if(!destroyed)sync()}) {
@@ -4700,7 +4700,7 @@ class MainActivity : Activity() {
                         // Only use the compatibility transport on the explicitly selected bonded speaker.
                         val active=if(compat && device.bondState==BluetoothDevice.BOND_BONDED)device.createInsecureRfcommSocketToServiceRecord(spp) else device.createRfcommSocketToServiceRecord(spp)
                         local=active;socket=active
-                        deadline=timer.schedule({runCatching{active.close()}},if(testTimeoutSeconds!=null && passive)testTimeoutSeconds.coerceIn(5,18).toLong() else if(action=="Ghi dữ liệu pin" || action=="Kiểm tra giao thức pin")8 else if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else if(recoverConnect)20 else 12,TimeUnit.SECONDS)
+                        deadline=timer.schedule({runCatching{active.close()}},if(testTimeoutSeconds!=null && passive)testTimeoutSeconds.coerceIn(5,18).toLong() else if(action=="Ghi dữ liệu pin" || action=="Kiểm tra giao thức pin")8 else if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else if(operationTimeoutSeconds!=null && recoverConnect)operationTimeoutSeconds.coerceIn(20,40).toLong() else if(recoverConnect)20 else 12,TimeUnit.SECONDS)
                         adapter.cancelDiscovery();active.connect()
                         phase="Chuẩn bị phiên"
                         if(sharedRecovery || volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
