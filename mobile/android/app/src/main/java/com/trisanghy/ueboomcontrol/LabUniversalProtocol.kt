@@ -134,6 +134,13 @@ internal object LabUniversalProtocol {
             if(actual.bands!=target || actual.preset!=4)throw IOException("Custom đọc lại không khớp; không gửi lại")
             return actual.bands
         }
+        fun batteryForVoice(p:Profile):Int{
+            require(p.capturedBoom3)
+            val data=query(0x0175,0x0176)
+            val charge=LabDiagnostics.charging(data)?.chargeRaw ?: throw IOException("Dữ liệu pin không hợp lệ")
+            if(charge !in 0..100)throw IOException("Phần trăm pin không hợp lệ")
+            return charge
+        }
         fun language(p:Profile):Language {
             require(p.languageRead)
             val current=one(0x0160,0x0161,0..255)

@@ -1,0 +1,50 @@
+name: BOOM Vietnamese voice pack
+on:
+  push:
+    branches: [experiment/ue-boom-lab]
+    paths:
+      - 'mobile/ci/build_vi_voice_pack.py'
+      - '.github/workflows/voice-vi-pack.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: boom-voice-vi-female-v1
+  cancel-in-progress: false
+jobs:
+  voice:
+    if: github.ref == 'refs/heads/experiment/ue-boom-lab'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Generate licensed female Vietnamese voice pack
+        run: |
+          set -euo pipefail
+          python -m pip install piper-tts==1.9.1
+          mkdir -p /tmp/boom-voice-model
+          base=https://huggingface.co/rhasspy/piper-voices/resolve/e929968/vi/vi_VN/vais1000/medium
+          model=vi_VN-vais1000-medium.onnx
+          curl --fail --location --retry 3 "$base/$model" -o "/tmp/boom-voice-model/$model"
+          curl --fail --location --retry 3 "$base/$model.json" -o "/tmp/boom-voice-model/$model.json"
+          curl --fail --location --retry 3 "$base/MODEL_CARD" -o /tmp/boom-voice-model/MODEL_CARD
+          python mobile/ci/build_vi_voice_pack.py "/tmp/boom-voice-model/$model" dist/voice
+          cp /tmp/boom-voice-model/MODEL_CARD dist/voice/VOICE-SOURCE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BOOM-Voice-Vietnamese
+          path: dist/voice/
+      - name: Publish optional pack without changing stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=voice-vi-female-v1
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Pack version already published; do not overwrite."
+          else
+            gh release create "$tag" dist/voice/* --target "$GITHUB_SHA" --title "BOOM Voice · Vietnamese female v1" --notes "101 Vietnamese battery phrases. Synthetic female VAIS1000 voice, Piper model card and attribution included. Dataset CC BY 4.0: https://creativecommons.org/licenses/by/4.0/. This is an optional app audio pack, not speaker firmware or APK." --prerelease --latest=false
+          fi
