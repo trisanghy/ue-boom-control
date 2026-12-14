@@ -679,6 +679,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var soundRequest: Bool?
     @Published var mobileInfo: [String: String] = [:]
     private var mobileInfoAttempt = ""
+    private var radioProof: [UUID: (String, Date)] = [:]
+    private var pendingServices = Set<ObjectIdentifier>()
+    private var usableServices = Set<ObjectIdentifier>()
     private var queuedSound: (target: String, enabled: Bool, deadline: Date)?
     @Published var wakeSent = false
     @Published var powerEvidence: PowerEvidence = .unknown
@@ -722,7 +725,22 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private let scanServices = [CBUUID(string: "61FE"), CBUUID(string: "FE9F"), CBUUID(string: "180F")]
     var working: Bool { busy || classicBusy || drainingBLE != nil || powerOffPauseToken != nil }
     var activeClassic: ClassicSpeaker? { classic.first { $0.id == classicSelected } }
-    var linkedID: UUID? { if captureMode { return UUID(uuidString: "00000000-0000-0000-0000-000000000001") }; return UserDefaults.standard.string(forKey: "verifiedBLE." + classicSelected).flatMap { UUID(uuidString: $0) } }
+    var linkedID: UUID? {
+        if captureMode { return UUID(uuidString: "00000000-0000-0000-0000-000000000001") }
+        let key = classicSelected
+        guard !key.isEmpty, let value = UserDefaults.standard.string(forKey: "verifiedBLE." + key), UserDefaults.standard.string(forKey: "mobileBLEProof." + key) == value else { return nil }
+        return UUID(uuidString: value)
+    }
+    private func hasRadioProof(_ id: UUID) -> Bool {
+        guard let proof = radioProof[id], proof.0 == classicSelected else { return false }
+        let age = Date().timeIntervalSince(proof.1)
+        return age >= 0 && age <= 45
+    }
+    private func saveVerifiedRadio(_ id: UUID) {
+        guard hasRadioProof(id) || linkedID == id else { return }
+        UserDefaults.standard.set(id.uuidString, forKey: "verifiedBLE." + classicSelected)
+        UserDefaults.standard.set(id.uuidString, forKey: "mobileBLEProof." + classicSelected)
+    }
     var audioConnected: Bool { ready && activeClassic != nil && audioConnectedIDs.contains(classicSelected) }
     var classicConnected: Bool { ready && activeClassic?.connected == true }
     var confirmedConnected: Bool { classicConnected || audioConnected }
@@ -827,7 +845,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             }
         }
         classicDevices = map; if classic != list { classic = list }; if otherAudio != other { otherAudio = other }; pairedSnapshot = all
-        if !list.contains(where: { $0.id == classicSelected }) { classicSelected = list.count == 1 ? list[0].id : "" }
+        if !working && !list.contains(where: { $0.id == classicSelected }) {
+            let connected = list.filter { $0.connected || audioConnectedIDs.contains($0.id) }
+            classicSelected = connected.count == 1 ? connected[0].id : list.count == 1 ? list[0].id : ""
+        }
         reconcileConnection()
         refreshAudioOutputs()
         if !quiet { log(L("Classic: \(paired.count) thiết bị ghép đôi, \(list.count) loa UE theo tên.", "Classic: \(paired.count) paired devices, \(list.count) UE name matches.")) }
@@ -849,6 +870,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                     let matched = snapshot.filter { ids.contains($0.id) }.map(\.name).joined(separator: ", ")
                     self.log("CoreAudio: \(matched.isEmpty ? L("không có loa Bluetooth đã ghép đôi đang là đầu ra", "no paired Bluetooth speaker is an output") : matched)")
                 }
+                if self.classicSelected.isEmpty && !self.working {
+                    let matched = self.classic.filter { ids.contains($0.id) }
+                    if matched.count == 1 { self.selectClassic(matched[0]) }
+                }
                 self.reconcileConnection()
             }
         }
@@ -857,9 +882,11 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let connected = confirmedConnected
         if connected {
             if wakeSent { wakeSent = false }
-            if powerEvidence == .onRequested { powerEvidence = .unknown }
+            if powerEvidence == .onRequested { powerEvidence = .unknown; followup?.cancel() }
+            if powerEvidence == .offRequested && !lastClassicConnected { powerEvidence = .unknown }
         } else if lastClassicConnected {
             volumeNeedsHandshake.remove(classicSelected)
+            soundRequest = nil; mobileInfoAttempt = ""
             // Losing the Mac connection does not mean that the speaker is off.
             if powerEvidence != .offRequested && powerEvidence != .unknown { powerEvidence = .unknown }
             // Keep the last sent request; disconnect is not evidence of a sound-setting change.
@@ -1138,6 +1165,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if c == .on && autoConnect { scheduleClassicRetry(target: target, token: token, attempt: 1) }
     }
     private func scheduleClassicRetry(target: String, token: UUID, attempt: Int) {
+        followup?.cancel()
         guard attempt <= 3 else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self = self, self.classicSelected == target, self.wakeGeneration == token, self.autoConnect, self.ready, self.powerEvidence == .onRequested else { return }
@@ -1156,7 +1184,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 }
             }
         }
-        followup = work; DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 1 ? 1.5 : 3), execute: work)
+        followup = work; DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 1 ? 1.2 : 3), execute: work)
     }
     func resetScheduleDraft() {
         editingSchedule = nil; scheduleAction = .on; scheduleDays = []; scheduleAmount = 10
@@ -1275,39 +1303,34 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func scan() {
         guard ready, !working, !scanning else { return }
-        if !wakeSearching && !beginUserAction(L("Quét BLE", "Scan BLE"), cooldown: 0.35) { return }
-        refreshClassic(); scanSeen.removeAll(); scanning = true
+        let wake = wakeSearching
+        if !wake && !beginUserAction(L("Xác minh BLE", "Verify BLE"), cooldown: 0.35) { return }
+        refreshClassic()
+        guard activeClassic != nil else { wakeSearching = false; say(L("Kết nối loa đã ghép đôi trong Bluetooth macOS.", "Connect the paired speaker in macOS Bluetooth.")); return }
+        wakeClassic = classicSelected; wakeMatches.removeAll(); radioProof.removeAll(); scanSeen.removeAll(); scanning = true
         let generation = UUID(); scanGeneration = generation
-        let cached = (wakeSearching ? linkedID : selected).map { central.retrievePeripherals(withIdentifiers: [$0]) } ?? []
-        let connected = central.retrieveConnectedPeripherals(withServices: scanServices)
-        for p in cached + connected {
-            known[p.identifier] = p
-            if !devices.contains(where: { $0.id == p.identifier }) {
-                devices.append(Speaker(id: p.identifier, name: p.name ?? L("BLE đã lưu / kết nối", "Saved / connected BLE"), rssi: nil, hint: Self.isUE(p.name ?? ""), detail: L("Cache / kết nối BLE", "Cache / BLE connection")))
-            }
-        }
-        log(L("BLE cache=\(cached.count), kết nối theo dịch vụ=\(connected.count)", "BLE cache=\(cached.count), connected by service=\(connected.count)"))
-        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]); say(wakeSearching ? L("Đang tìm BLE của loa đã chọn trong 60 giây…", "Searching selected speaker BLE for 60 seconds…") : L("Quét BLE toàn bộ trong 60 giây. Có thể bật/tắt loa bằng nút vật lý khi đang quét.", "Scanning BLE for 60 seconds. You may use the physical speaker power button during scanning."))
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        say(L("Đang tự xác minh BLE của loa đã chọn…", "Automatically verifying selected speaker BLE…"))
         let end = DispatchWorkItem { [weak self] in
             guard let self = self, self.scanning, self.scanGeneration == generation else { return }
-            let auto = self.wakeSearching
-            let ids = self.wakeMatches
-            let classicID = self.wakeClassic
-            let hits = self.devices.filter { self.scanSeen.contains($0.id) && ($0.hint || Self.isUE($0.name)) }.count
+            let target = self.wakeClassic, candidates = self.wakeMatches.filter { self.hasRadioProof($0) }
             self.stopScan()
-            if auto, self.classicSelected == classicID, ids.count == 1, let id = ids.first, let d = self.devices.first(where: { $0.id == id }) {
-                self.select(d); self.autoBinding = classicID; self.run(.on); if !self.busy { self.autoBinding = "" }; return
+            guard target == self.classicSelected, candidates.count == 1, let id = candidates.first, let device = self.devices.first(where: { $0.id == id }) else {
+                self.say(L("Chưa xác minh được duy nhất loa. Bật loa vật lý rồi thử lại; không cần chọn BLE.", "No unique verified speaker. Turn on the physical speaker and retry; no BLE selection needed.")); return
             }
-            self.say(L("Quét xong: \(self.scanSeen.count) BLE, \(hits) ứng viên UE. ", "Scan complete: \(self.scanSeen.count) BLE, \(hits) UE candidates. ") + (auto ? L("Không xác định duy nhất loa. Bật Bluetooth Standby trong app UE trên điện thoại, rồi thử lại. Có thể chọn BLE thủ công nếu đã xác định đúng.", "Could not identify a unique speaker. Enable Bluetooth Standby in the UE phone app, then retry. Manually choose BLE only if identified.") : L("Chọn BLE của loa nếu cần kiểm tra GATT.", "Select speaker BLE to verify GATT if needed.")))
+            self.select(device)
+            if !wake { self.verifyOnly = true; self.bindingClassic = target }
+            self.run(.on)
+            if !self.busy { self.verifyOnly = false; self.bindingClassic = "" }
         }
-        scanTimeout = end; DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: end)
+        scanTimeout = end; DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: end)
     }
     func stopScan() { scanGeneration = UUID(); scanTimeout?.cancel(); scanTimeout = nil; if scanning { central.stopScan() }; scanning = false; wakeSearching = false; wakeMatches.removeAll() }
     func wake() {
         guard ready, !working, let d = classic.first(where: { $0.id == classicSelected }) else { say(L("Chọn loa đã ghép đôi trước.", "Select a paired speaker first.")); return }
-        guard Self.macBytes(mac) != nil else { say(L("Chưa có MAC hợp lệ của Mac đã ghép đôi.", "Missing valid Bluetooth address of the paired Mac.")); return }
+        guard Self.macBytes(mac) != nil else { autoMAC(); say(L("Đang đọc địa chỉ Mac tự động; thử bật lại sau khi đọc.", "Reading Mac address automatically; retry wake after it is available.")); return }
         stopScan()
-        if let value = UserDefaults.standard.string(forKey: "verifiedBLE." + d.id), let id = UUID(uuidString: value), let p = known[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first {
+        if let id = linkedID, let p = known[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first {
             known[id] = p
             if !devices.contains(where: { $0.id == id }) { devices.append(Speaker(id: id, name: d.name, rssi: nil, hint: true, detail: L("GATT đã xác minh", "Verified GATT"))) }
             selected = id; say(L("Thử BLE đã xác minh của \(d.name)…", "Trying verified BLE for \(d.name)…")); run(.on); return
@@ -1319,18 +1342,13 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? L("Thiết bị không tên", "Unnamed device")
         let services = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []) + (advertisementData[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? []) + Array((advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data] ?? [:]).keys)
         let manufacturer = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
-        let prefix = manufacturer.map { Array($0.prefix(2)) } ?? []
-        let logitech = prefix == [0xE0, 0x00]
-        let fe9f = services.contains(fastPair) || services.contains(fastPairFull)
-        let serviceData = advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data] ?? [:]
-        let raw = ([manufacturer].compactMap { $0 } + Array(serviceData.values))
         let chosenClassic = classic.first(where: { $0.id == wakeClassic })
-        let macMatch = chosenClassic.flatMap { Self.macBytes($0.id) }.map { bytes in raw.contains { blob in blob.range(of: Data(bytes)) != nil || blob.range(of: Data(bytes.reversed())) != nil } } ?? false
-        let nameMatch = chosenClassic.map { $0.name.caseInsensitiveCompare(name) == .orderedSame } ?? false
-        let connectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? true
-        if wakeSearching && connectable && (nameMatch || macMatch) { wakeMatches.insert(peripheral.identifier) }
-        let hint = Self.isUE(name) || logitech || fe9f || macMatch
-        let markers = [logitech ? "Logitech 00E0" : nil, fe9f ? "FE9F Fast Pair" : nil].compactMap { $0 }.joined(separator: " / ")
+        let fe61 = services.contains(CBUUID(string: "FE61")) || services.contains(CBUUID(string: "0000FE61-0000-1000-8000-00805F9B34FB"))
+        let macMatch = chosenClassic.flatMap { Self.macBytes($0.id) }.map { bytes in MobileLegacyPlan.beacon(manufacturer.map { Array($0) } ?? [], classic: bytes, fe61: fe61) } ?? false
+        let connectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? false
+        if connectable && macMatch { wakeMatches.insert(peripheral.identifier); radioProof[peripheral.identifier] = (wakeClassic, Date()) }
+        let hint = macMatch || Self.isUE(name)
+        let markers = macMatch ? L("Khớp địa chỉ loa", "Matched speaker address") : ""
         let detail = markers.isEmpty ? "BLE" : markers
         known[peripheral.identifier] = peripheral
         let d = Speaker(id: peripheral.identifier, name: name == L("Thiết bị không tên", "Unnamed device") && hint ? L("Ứng viên UE (không tên)", "UE candidate (unnamed)") : name, rssi: RSSI.intValue == 127 ? nil : RSSI.intValue, hint: hint, detail: detail)
@@ -1360,12 +1378,16 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         return nil
     }
     func verifyLink() {
-        guard beginUserAction(L("Xác minh BLE", "Verify BLE")), !working, selected != nil, !classicSelected.isEmpty else { return }
-        verifyOnly = true; bindingClassic = classicSelected; run(.on)
-        if !busy { verifyOnly = false; bindingClassic = "" }
+        guard !working, !scanning, !classicSelected.isEmpty else { return }
+        if let id = linkedID {
+            guard beginUserAction(L("Xác minh BLE", "Verify BLE")) else { return }
+            selected = id; verifyOnly = true; bindingClassic = classicSelected; run(.on)
+            if !busy { verifyOnly = false; bindingClassic = "" }
+        } else { scan() }
     }
     func run(_ c: Command) {
         guard ready, !working, let id = selected else { return }
+        guard linkedID == id || hasRadioProof(id) else { say(L("Chưa có bằng chứng đúng loa; tự xác minh BLE trước.", "Speaker identity unverified; verify BLE first.")); return }
         if c != .battery && !verifyOnly { guard let b = Self.macBytes(mac) else { say(L("MAC không hợp lệ. Cần 6 byte, ví dụ AA:BB:CC:DD:EE:FF.", "Invalid MAC. Six bytes required, e.g. AA:BB:CC:DD:EE:FF.")); return }; payload = Data(b + [c == .on ? UInt8(1) : UInt8(2)]) }
         guard let peripheral = known[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first else { say(L("Không tìm thấy loa đã lưu. Quét lại và chọn loa.", "Saved speaker not found. Scan again and select the speaker.")); return }
         stopScan(); current = peripheral; command = c; wrote = false; submittedPower = false; pending.removeAll(); busy = true; peripheral.delegate = self
@@ -1388,49 +1410,53 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard busy, current === peripheral else { return }
         guard error == nil, let services = peripheral.services, !services.isEmpty else { finish(L("Không đọc được dịch vụ BLE: \(error?.localizedDescription ?? "trống")", "Cannot discover BLE services: \(error?.localizedDescription ?? "empty")")); return }
-        pending = Set(services.map { $0.uuid }); for service in services { peripheral.discoverCharacteristics(nil, for: service) }
+        pendingServices = Set(services.map { ObjectIdentifier($0) }); usableServices.removeAll(); for service in services { peripheral.discoverCharacteristics(nil, for: service) }
     }
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
-        guard busy, current === peripheral, !wrote, let command = command else { return }
-        pending.remove(service.uuid)
-        if let error = error { log("GATT \(service.uuid): \(error.localizedDescription)") }
+        guard busy, current === peripheral, !wrote, let command = command, pendingServices.remove(ObjectIdentifier(service)) != nil else { return }
+        if error == nil { usableServices.insert(ObjectIdentifier(service)) }
+        guard pendingServices.isEmpty else { return }
+        guard linkedID == peripheral.identifier || hasRadioProof(peripheral.identifier) else { finish(L("Bằng chứng BLE hết hạn.", "BLE identity evidence expired.")); return }
         let target = command == .battery ? batt : power
-        if let characteristic = service.characteristics?.first(where: { $0.uuid == target }) {
-            wrote = true
-            if verifyOnly {
-                guard characteristic.properties.contains(.write) || characteristic.properties.contains(.writeWithoutResponse) else { finish(L("GATT nguồn không ghi được.", "Power GATT not writable.")); return }
-                UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: "verifiedBLE." + bindingClassic)
-                finish(L("Đã tìm thấy GATT nguồn UE và lưu BLE cho loa Classic đã chọn. Chưa gửi lệnh nguồn. Bấm Bật loa để thử.", "Found UE power GATT and saved BLE link for selected Classic speaker. No power command sent. Try Power on.")); return
+        let candidates: [(CBService, CBCharacteristic)] = (peripheral.services ?? []).filter { usableServices.contains(ObjectIdentifier($0)) }.flatMap { service in
+            (service.characteristics ?? []).filter { c in c.uuid == target && (command == .battery ? c.properties.contains(.read) : c.properties.contains(.write) || c.properties.contains(.writeWithoutResponse)) }.map { (service, $0) }
+        }
+        let preferred = command == .battery ? CBUUID(string: "180F") : CBUUID(string: "61FE")
+        let preferredFull = command == .battery ? CBUUID(string: "0000180F-0000-1000-8000-00805F9B34FB") : CBUUID(string: "000061FE-0000-1000-8000-00805F9B34FB")
+        let matching = candidates.filter { $0.0.uuid == preferred || $0.0.uuid == preferredFull }
+        let pool = matching.isEmpty ? candidates : matching
+        guard pool.count == 1, let characteristic = pool.first?.1 else { finish(L("Không xác định duy nhất GATT tương thích.", "No unique compatible GATT characteristic.")); return }
+        wrote = true
+        if command != .battery { saveVerifiedRadio(peripheral.identifier) }
+        if verifyOnly {
+            finish(L("Đã xác minh đúng loa và dịch vụ nguồn. Chưa gửi lệnh nguồn.", "Speaker identity and power service verified. No power command sent.")); return
+        }
+        if command == .battery { peripheral.readValue(for: characteristic); return }
+        if characteristic.properties.contains(.write) { submittedPower = true; peripheral.writeValue(payload, for: characteristic, type: .withResponse) }
+        else {
+            guard peripheral.canSendWriteWithoutResponse else { finish(L("BLE chưa sẵn sàng ghi.", "BLE not ready to write.")); return }
+            submittedPower = true; peripheral.writeValue(payload, for: characteristic, type: .withoutResponse)
+            let token = operationID
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self, weak peripheral] in
+                guard let self = self, let peripheral = peripheral, self.current === peripheral, self.busy, self.operationID == token else { return }
+                self.powerWasSent(command); self.finish(L("Đã gửi GATT; nguồn chưa xác nhận.", "GATT sent; physical power unconfirmed."))
             }
-            if command == .battery { guard characteristic.properties.contains(.read) else { finish(L("Không hỗ trợ đọc pin.", "Battery reading not supported.")); return }; peripheral.readValue(for: characteristic) }
-            else {
-                log(L("GATT nguồn properties=\(characteristic.properties.rawValue)", "Power GATT properties=\(characteristic.properties.rawValue)"))
-                if characteristic.properties.contains(.write) { submittedPower = true; peripheral.writeValue(payload, for: characteristic, type: .withResponse) }
-                else if characteristic.properties.contains(.writeWithoutResponse) {
-                    guard peripheral.canSendWriteWithoutResponse else { finish(L("BLE chưa sẵn sàng ghi không phản hồi; thử lại.", "BLE not ready for write without response; retry.")); return }
-                    submittedPower = true; peripheral.writeValue(payload, for: characteristic, type: .withoutResponse)
-                    let token = operationID
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self, weak peripheral] in
-                        guard let self = self, let peripheral = peripheral, self.current === peripheral, self.busy, self.wrote, self.operationID == token else { return }; if !self.autoBinding.isEmpty { UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: "verifiedBLE." + self.autoBinding) }; self.powerWasSent(command); self.finish(L("Đã gửi GATT không phản hồi. Kiểm tra nguồn thực tế.", "GATT write without response sent. Verify actual power."))
-                    }
-                } else { finish(L("GATT nguồn không hỗ trợ ghi.", "Power GATT does not support write.")) }
-            }
-        } else if pending.isEmpty { finish(L("Không tìm thấy GATT \(target). Có thể model hoặc firmware không hỗ trợ.", "GATT \(target) not found. Model or firmware may not support it.")) }
+        }
     }
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
         guard busy, current === peripheral, characteristic.uuid == power else { return }
         if let error = error { finish(L("GATT không xác nhận: \(error.localizedDescription). Hãy kiểm tra nguồn thực tế và MAC đã ghép đôi.", "GATT not acknowledged: \(error.localizedDescription). Check actual power and paired host address.")) }
-        else { if !autoBinding.isEmpty { UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: "verifiedBLE." + autoBinding) }; if let c = command { powerWasSent(c) }; finish(L("Loa đã ACK lệnh \(command?.rawValue ?? "nguồn"). Kiểm tra nguồn thực tế.", "Speaker ACK for \(command?.displayName ?? "power"). Verify actual power.")) }
+        else { if let c = command { powerWasSent(c) }; finish(L("Loa đã ACK lệnh \(command?.rawValue ?? "nguồn"). Kiểm tra nguồn thực tế.", "Speaker ACK for \(command?.displayName ?? "power"). Verify actual power.")) }
     }
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard busy, current === peripheral, characteristic.uuid == batt else { return }
-        if let error = error { finish(L("Đọc pin lỗi: \(error.localizedDescription)", "Battery read error: \(error.localizedDescription)")) } else if let b = characteristic.value?.first, b <= 100 { battery = Int(b); batteryUpdatedAt = Date(); finish(L("Pin: \(b)%", "Battery: \(b)%")) } else { finish(L("Không nhận được giá trị pin hợp lệ.", "No valid battery value received.")) }
+        if let error = error { finish(L("Đọc pin lỗi: \(error.localizedDescription)", "Battery read error: \(error.localizedDescription)")) } else if let data = characteristic.value, data.count == 1, let b = data.first, b <= 100 { battery = Int(b); batteryUpdatedAt = Date(); finish(L("Pin: \(b)%", "Battery: \(b)%")) } else { finish(L("Không nhận được giá trị pin hợp lệ.", "No valid battery value received.")) }
     }
     func finish(_ message: String) {
         operationID = UUID(); submittedPower = false; verifyOnly = false; bindingClassic = ""; autoBinding = ""
         timeout?.cancel(); timeout = nil
         let p = current; let shouldClose = ownsBLEConnection
-        current = nil; command = nil; ownsBLEConnection = false; pending.removeAll()
+        current = nil; command = nil; ownsBLEConnection = false; pending.removeAll(); pendingServices.removeAll(); usableServices.removeAll()
         if let p = p, shouldClose, ready, p.state != .disconnected {
             drainingBLE = p.identifier; let token = UUID(); drainToken = token
             central.cancelPeripheralConnection(p)
@@ -2607,7 +2633,7 @@ struct PowerPolicy {
     static func grayscaleAppearance(connected: Bool, evidence: PowerEvidence, turningOff: Bool) -> Bool {
         !connected || turningOff || evidence == .offRequested
     }
-    static func wantsOff(connected: Bool, evidence: PowerEvidence) -> Bool { connected || evidence == .onRequested }
+    static func wantsOff(connected: Bool, evidence: PowerEvidence) -> Bool { connected && evidence != .offRequested }
     static func status(connected: Bool, evidence: PowerEvidence, waiting: Bool) -> String {
         if connected { return evidence == .offRequested ? L("Đã gửi tắt · vẫn còn kết nối", "Power-off sent · still connected") : L("Đang bật · đã kết nối", "On · connected") }
         if waiting { return L("Đã gửi bật · chờ kết nối", "Power-on sent · waiting for connection") }
@@ -3966,10 +3992,9 @@ struct ContentView: View {
                 Button(L("Lấy từ Mac", "Get from Mac")) { model.autoMAC() }.frame(width: 104)
             }.disabled(model.working)
             Divider()
-            HStack { Text(L("Hiện mọi thiết bị BLE", "Show all BLE devices")); Spacer(); Toggle(L("Hiện mọi thiết bị BLE", "Show all BLE devices"), isOn: $model.showAll).labelsHidden().toggleStyle(.switch).controlSize(.small) }
-            blePicker
+            Text(model.linkedID == nil ? L("BLE chưa xác minh · tự tìm đúng loa", "BLE unverified · automatic discovery") : L("BLE đã xác minh", "BLE verified"))
             bleActions
-            Text(L("Chỉ xác minh BLE của loa đang chọn. Âm báo RFCOMM còn thử nghiệm.", "Verify BLE only for the selected speaker. RFCOMM power sounds are experimental.")).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            Text(L("Tự xác minh địa chỉ loa từ gói BLE đã biết, không chọn thiết bị ngẫu nhiên.", "Verify the selected speaker from a known BLE packet layout; never guess a radio.")).font(.caption2).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
         }.font(.system(size: 12)).controlSize(.regular).card().fixedSize(horizontal: false, vertical: true)
     }
     private var mobileProtocolSettings: some View {
@@ -4029,8 +4054,8 @@ struct ContentView: View {
     private var bleActions: some View {
         VStack(spacing: 7) {
             HStack(spacing: 8) {
-                Button { model.verifyLink() } label: { Text(L("Xác minh BLE", "Verify BLE")).frame(maxWidth: .infinity) }.disabled(model.working || model.selected == nil || model.activeClassic == nil || !model.ready)
-                Button { UserDefaults.standard.removeObject(forKey: "verifiedBLE." + model.classicSelected); model.selected = nil; model.battery = nil; model.say(L("Đã bỏ liên kết BLE.", "BLE link removed.")) } label: { Text(L("Bỏ liên kết", "Unlink")).frame(maxWidth: .infinity) }.disabled(model.working || model.activeClassic == nil)
+                Button { model.verifyLink() } label: { Text(L("Tự xác minh BLE", "Auto-verify BLE")).frame(maxWidth: .infinity) }.disabled(model.working || model.scanning || model.activeClassic == nil || !model.ready)
+                Button { UserDefaults.standard.removeObject(forKey: "verifiedBLE." + model.classicSelected); UserDefaults.standard.removeObject(forKey: "mobileBLEProof." + model.classicSelected); model.selected = nil; model.battery = nil; model.say(L("Đã bỏ liên kết BLE.", "BLE link removed.")) } label: { Text(L("Bỏ liên kết", "Unlink")).frame(maxWidth: .infinity) }.disabled(model.working || model.activeClassic == nil)
             }
             HStack { Text(L("Cài đặt hệ thống", "System Settings")); Spacer(); Button("Bluetooth macOS") { if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") { NSWorkspace.shared.open(url) } } }
         }.buttonStyle(.bordered)

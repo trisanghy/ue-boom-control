@@ -1,0 +1,49 @@
+name: Mac Mobile Sync — verify and build preview
+on:
+  push:
+    branches: [experiment/macos-mobile-sync]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-mobile-sync-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac-preview:
+    if: github.ref == 'refs/heads/experiment/macos-mobile-sync'
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ue-boom-control
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Validate and test policies
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          for script in scripts/*.sh; do bash -n "$script"; done
+          bash scripts/prepare-thumbnails.sh
+          python3 scripts/test-policies.py
+          xcrun swiftc Sources/MobileLegacyPlan.swift tests/mobile-legacy/main.swift -o "$RUNNER_TEMP/mobile-legacy-tests"
+          "$RUNNER_TEMP/mobile-legacy-tests"
+          xcrun swiftc -frontend -parse Sources/Main.swift Sources/MobileLegacyPlan.swift
+      - name: Build and verify DMG
+        run: |
+          set -euo pipefail
+          bash scripts/build.sh
+          cd dist
+          shasum -a 256 -c SHA256SUMS.txt
+      - name: Capture SwiftUI panels
+        run: bash scripts/capture.sh
+      - name: Upload preview DMG, SHA256 and screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-mobile-sync-0.4.50-${{ github.run_number }}
+          path: |
+            ue-boom-control/dist/*.dmg
+            ue-boom-control/dist/SHA256SUMS.txt
+            ue-boom-control/screenshots/
+          if-no-files-found: error
