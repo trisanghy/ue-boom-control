@@ -1,0 +1,44 @@
+name: Publish verified Mac 0.4.58 preview
+on:
+  push:
+    branches: [experiment/macos-mobile-sync]
+    paths: ['.github/workflows/publish-mac-0458.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/experiment/macos-mobile-sync'
+    runs-on: macos-15
+    env:
+      GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+      SOURCE: 5ee57dc3ab9b8879da4593a74c83b71eebf25dc9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-mobile-sync-0.4.58-13
+          run-id: 49259548588
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/mac-verified
+      - name: Publish exact verified DMG
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$SOURCE"
+          git diff --exit-code "$SOURCE" HEAD -- ue-boom-control
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49259548588" --jq .head_sha)" = "$SOURCE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49259548588" --jq .conclusion)" = success
+          dmg="$(find "$RUNNER_TEMP/mac-verified" -name 'UE-Boom-Control-arm64.dmg' -type f -print -quit)"
+          test -n "$dmg"
+          cd "$(dirname "$dmg")"
+          shasum -a 256 -c SHA256SUMS.txt
+          hdiutil verify "$dmg"
+          tag=macos-preview-v0.4.58-gallery13
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release download "$tag" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/existing"
+            cmp SHA256SUMS.txt "$RUNNER_TEMP/existing/SHA256SUMS.txt"
+          else
+            gh release create "$tag" "$dmg" SHA256SUMS.txt --target "$SOURCE" --title "BOOM Control macOS 0.4.58 — Preview" --prerelease --latest=false --notes "Verified arm64 DMG from $SOURCE, CI 49259548588. Ad-hoc signed; system audio permission required for music LED. Physical speaker test not performed."
+          fi
+          gh release view "$tag" --json assets,url
