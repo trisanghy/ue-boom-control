@@ -2423,6 +2423,8 @@ class MainActivity : Activity() {
             Toast.makeText(this,"Đã sao chép dữ liệu Magic",Toast.LENGTH_SHORT).show()
         },4)
         panel.addBlock(button("Khôi phục kết nối RFCOMM",false){stopMagic();magicDialog?.dismiss();rfcommRecoveryMenu()},4)
+        panel.addBlock(button("Spotify · 4 preset",false){stopMagic();magicDialog?.dismiss();labSpotifyMenu(device)},4)
+        panel.addBlock(button("Đèn Magic · LAB",false){stopMagic();magicDialog?.dismiss();labLedMenu(device)},4)
         val options=column();panel.addBlock(options,4)
         val dialog=AlertDialog.Builder(this).setTitle("Magic Button · LAB").setView(ScrollView(this).apply{addView(panel)}).setNegativeButton("Đóng",null).create()
         fun refresh(){
@@ -2431,6 +2433,7 @@ class MainActivity : Activity() {
                 options.addBlock(choiceRow(Choice(choice.label,when(choice){
                     LabMagicButton.Action.DEFAULT->"Dùng chức năng mặc định của loa"
                     LabMagicButton.Action.OBSERVE->"Hiện mã sự kiện giữ nút; không gửi lệnh"
+                    LabMagicButton.Action.SPOTIFY_PRESET->"Mở preset đã lưu khi nhận Magic; cần kết nối âm thanh"
                     else->"Thử nghiệm khi giữ nút Magic"
                 },magicAction()==choice,supported || choice==LabMagicButton.Action.DEFAULT){
                     if(classic==device){
@@ -2521,7 +2524,7 @@ class MainActivity : Activity() {
                         LabMagicButton.acknowledgeStatus(active.outputStream,frame)
                         LabMagicButton.acknowledgeEvent(active.outputStream,frame)
                         main.post{if(magicSession===session && !session.stopped)magicFrame(session.address,frame)}
-                    })
+                    },allowWake=session.action==LabMagicButton.Action.SPOTIFY_PRESET)
                     break
                 }catch(e:Exception){
                     if(!session.stopped){
@@ -2553,7 +2556,10 @@ class MainActivity : Activity() {
                     magicReport(session.address,"Nhận giữ nút nhưng Bluetooth đang bận; không gửi lệnh");return@post
                 }
                 val last=if(magicLastEventAddress==session.address)magicLastEventAt else -1L
-                if(!LabMagicButton.actionable(received,at,last))return@post
+                val wakePreset=session.action==LabMagicButton.Action.SPOTIFY_PRESET &&
+                    LabQuickAccess.isWake(received.type,received.retry,status) &&
+                    (last<0L || at-last>=2500L)
+                if(!wakePreset && !LabMagicButton.actionable(received,at,last))return@post
                 magicLastEventAt=at;magicLastEventAddress=session.address
                 magicReport(session.address,"Đã nhận giữ Magic · "+session.action.label)
                 feedback(magicLastMessage,6000L)
@@ -2564,6 +2570,7 @@ class MainActivity : Activity() {
                     LabMagicButton.Action.NEXT->mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
                     LabMagicButton.Action.MUTE->mute()
                     LabMagicButton.Action.POWER_OFF->requestPower(false)
+                    LabMagicButton.Action.SPOTIFY_PRESET->labOpenSpotifyPreset(device,labSpotifySlot(device))
                 }
             }
         }
@@ -2717,7 +2724,8 @@ class MainActivity : Activity() {
             Choice("Ngôn ngữ loa","English · Français · Español · Deutsch",false,model=="BOOM 3"){labLanguageMenu(device)},
             Choice("Bluetooth Standby","Đọc trạng thái · BOOM 3 chỉ bật, BOOM 2 có thể bật/tắt",false,p?.standbyWrite==true || p?.capturedBoom3==true){labUniversalStandby(device)},
             Choice("Đọc trạng thái PartyUp","BOOM 3 / MEGABOOM 3 · chỉ đọc",false,eqCandidate){labPartyUp(device)},
-            Choice("Tắt đèn Magic","Lệnh 0441 00 · BOOM 3 firmware 1.4.38",false,model=="BOOM 3"){labUniversalRun(device,{s,fresh->s.clearMagicLed(fresh);true}){showUpdateResult("Magic","Loa đã ACK lệnh tắt LED. Chưa xác minh trạng thái đèn bằng mắt.")}},
+            Choice("Đèn Magic · LAB","Tắt LED thật · xem trước hiệu ứng theo nhạc"){labLedMenu(device)},
+            Choice("Spotify · 4 preset","Lưu shortcut theo loa · gán Magic"){labSpotifyMenu(device)},
             Choice("Danh sách mẫu loa","12 nhóm model trong app hãng · hình minh họa"){labSpeakerCatalog()},
             Choice("Nghe lệnh Bluetooth","Ghi HCI và sao chép log EQ/Magic"){labHciMenu()},
             Choice("Thông tin pin và phần cứng","Dùng các công cụ LAB đã có"){labAdvancedMenu()},
@@ -2871,9 +2879,83 @@ class MainActivity : Activity() {
             showUpdateResult("PartyUp","Trạng thái: "+g.state+" · chế độ âm thanh: 0x"+g.audioOption.toString(16)+(pair.second?.let{"\nXUP: "+if(it)"Bật" else "Tắt"} ?: "")+"\nChỉ đọc · chưa ghép nhóm.")
         }
     }
+    private fun labSpotifyKey(device:BluetoothDevice,slot:Int)="lab.spotify."+device.address+"."+slot
+    private fun labSpotifySlot(device:BluetoothDevice)=LabQuickAccess.slot(prefs.getInt("lab.spotify.active."+device.address,1))
+    private fun labOpenSpotifyPreset(device:BluetoothDevice,slot:Int){
+        if(destroyed || !foreground || classic!=device)return
+        if(!routedToSpeaker()){feedback("Chưa kết nối âm thanh đúng loa; không mở preset tự động.");return}
+        val link=LabQuickAccess.normalize(prefs.getString(labSpotifyKey(device,slot),"") ?: "")
+            ?: run{feedback("Preset "+slot+" chưa lưu.");return}
+        runCatching{startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(link)).setPackage("com.spotify.music"))}
+            .onSuccess{feedback("Đã mở preset "+slot+" trong Spotify; Spotify quyết định phát nhạc.")}
+            .onFailure{feedback("Không mở được Spotify. Kiểm tra ứng dụng Spotify đã cài.")}
+    }
+    private fun labSpotifyMenu(device:BluetoothDevice){
+        if(classic!=device)return
+        val choices=(1..4).map{slot->
+            val key=labSpotifyKey(device,slot)
+            val saved=prefs.getString(key,null)
+            val name=prefs.getString(key+".name",null)
+            Choice("Preset "+slot,if(saved==null)"Chưa lưu" else (name ?: saved),slot==labSpotifySlot(device)){
+                val actions=mutableListOf(Choice("Lưu / sửa liên kết Spotify","Dán link bài hát, album hoặc playlist đã chia sẻ"){labSpotifyEdit(device,slot)})
+                if(saved!=null){
+                    actions.add(Choice("Mở trong Spotify"){labOpenSpotifyPreset(device,slot)})
+                    actions.add(Choice("Gán giữ Magic cho preset này","Chỉ khi LAB mở và loa đã kết nối âm thanh"){
+                        stopMagic()
+                        prefs.edit().putInt("lab.spotify.active."+device.address,slot).putString("lab.magic.action."+device.address,LabMagicButton.Action.SPOTIFY_PRESET.name).apply()
+                        magicRetryAt=0;feedback("Đã chọn preset "+slot+" cho Magic · thử nghiệm.")
+                    })
+                    actions.add(Choice("Xóa preset"){prefs.edit().remove(key).remove(key+".name").apply();labSpotifyMenu(device)})
+                }
+                showChoices("Spotify · Preset "+slot,"Lưu cục bộ trên điện thoại, không ghi vào firmware loa.",actions)
+            }
+        }
+        showChoices("Spotify · Quick Access","4 preset theo từng loa. Không dùng tài khoản OAuth của app hãng; mở link trực tiếp. Chưa xác minh tự phát từ chế độ ngủ.",choices)
+    }
+    private fun labSpotifyEdit(device:BluetoothDevice,slot:Int){
+        val key=labSpotifyKey(device,slot)
+        val panel=column().apply{setPadding(dp(16),dp(8),dp(16),dp(8))}
+        val name=android.widget.EditText(this).apply{hint="Tên preset (tùy chọn)";setText(prefs.getString(key+".name",""));setSingleLine(true)}
+        val link=android.widget.EditText(this).apply{hint="Dán liên kết Spotify";setText(prefs.getString(key,""));setSingleLine(true);inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI}
+        panel.addBlock(name,0);panel.addBlock(link,8)
+        val dialog=AlertDialog.Builder(this).setTitle("Lưu preset "+slot).setView(panel).setPositiveButton("Lưu",null).setNegativeButton("Hủy",null).create()
+        showThemedDialog(dialog)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            val uri=LabQuickAccess.normalize(link.text.toString())
+            if(uri==null){link.error="Chỉ nhận link Spotify bài hát, album hoặc playlist.";return@setOnClickListener}
+            if(classic!=device){dialog.dismiss();return@setOnClickListener}
+            prefs.edit().putString(key,uri).putString(key+".name",name.text.toString().trim().take(100).ifBlank{"Preset "+slot}).apply()
+            dialog.dismiss();labSpotifyMenu(device)
+        }
+    }
+    private var labLedPreview:TextView?=null
+    private var labLedLastPulse=0L
+    private fun labLedMenu(device:BluetoothDevice){
+        val panel=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
+        val indicator=label("LED · xem trước trên màn hình",18f,Color.WHITE,true).apply{gravity=Gravity.CENTER;minHeight=dp(70)}
+        panel.addBlock(indicator,0)
+        panel.addBlock(label("Chỉ 0441 00 đã có ACK trên BOOM 3. Không gửi mã bật/nháy chưa xác minh.",12f,0xffb6c7ca.toInt()),6)
+        val dialog=AlertDialog.Builder(this).setTitle("Đèn Magic · LAB").setView(panel).setNegativeButton("Đóng",null).create()
+        panel.addBlock(button("Tắt LED trên loa",false){
+            dialog.dismiss()
+            labUniversalRun(device,{s,p->s.clearMagicLed(p);true}){showUpdateResult("LED","Loa đã ACK 0441 00. Kiểm tra đèn thật trên loa.")}
+        },8)
+        panel.addBlock(button("Nháy thử trên màn hình",false){
+            indicator.alpha=1f;indicator.setTextColor(accent)
+            indicator.animate().alpha(0.35f).setDuration(220).withEndAction{indicator.animate().alpha(1f).setDuration(220).start()}.start()
+        },6)
+        panel.addBlock(button("Xem trước nhịp nhạc",false){
+            if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45);feedback("Cấp quyền âm thanh rồi mở lại mục LED.");return@button
+            }
+            labLedPreview=indicator;labLedLastPulse=0L;indicator.text="Chờ nhạc · chỉ xem trước trên màn hình"
+            visualizerAttempted=false;updateMusicMotion(mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING)
+        },6)
+        showThemedDialog(dialog){if(labLedPreview===indicator){labLedPreview=null;indicator.animate().cancel()}}
+    }
     private fun labSpeakerCatalog(){
         val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
-        box.addBlock(label("Danh sách model hiển thị trong app hãng. Không đồng nghĩa tất cả đã có mã điều khiển LAB.",12f,0xffb6c7ca.toInt()),0)
+        box.addBlock(label("Ảnh gốc đọc từ APK UE BOOM đã cài; nếu không tìm thấy thì hiện biểu tượng minh họa. Danh sách không đồng nghĩa mọi loa đã điều khiển được.",12f,0xffb6c7ca.toInt()),0)
         val dialog=AlertDialog.Builder(this).setTitle("Kết nối loa · chọn mẫu").setView(ScrollView(this).apply{addView(box)}).setNegativeButton("Đóng",null).create()
         for(model in LabSpeakerCatalog.models){
             val row=LinearLayout(this).apply{
@@ -2882,7 +2964,9 @@ class MainActivity : Activity() {
                 background=GradientDrawable().apply{cornerRadius=dp(14).toFloat();setColor(0x0dffffff)}
             }
             val art=android.widget.ImageView(this).apply{
-                setImageResource(model.art);scaleType=android.widget.ImageView.ScaleType.FIT_CENTER
+                val original=LabSpeakerCatalog.original(this@MainActivity,model)
+                if(original!=null)setImageDrawable(original) else setImageResource(model.art)
+                scaleType=android.widget.ImageView.ScaleType.FIT_CENTER
                 contentDescription=model.name
             }
             row.addView(art,LinearLayout.LayoutParams(dp(82),dp(84)))
@@ -3441,7 +3525,7 @@ class MainActivity : Activity() {
     }
     private fun updateMusicMotion(playing:Boolean){
         val view=activeSpectrum() ?: return
-        val enabled=playing && foreground && micState==0 && prefs.getBoolean("audioSpectrum",false) && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
+        val enabled=playing && foreground && micState==0 && (prefs.getBoolean("audioSpectrum",false) || labLedPreview!=null) && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
         if(!enabled){stopMusicMotion();return}
         if(!visualizerAttempted){
             visualizerAttempted=true
@@ -3460,7 +3544,16 @@ class MainActivity : Activity() {
                         main.post{
                             if(musicVisualizer!==v || !foreground || micState!=0 || destroyed)return@post
                             lastSpectrumAt=SystemClock.elapsedRealtime()
-                            activeSpectrum()?.let{if(it.visibility!=View.VISIBLE)it.visibility=View.VISIBLE;it.update(levels,accent)}
+                            if(prefs.getBoolean("audioSpectrum",false))activeSpectrum()?.let{if(it.visibility!=View.VISIBLE)it.visibility=View.VISIBLE;it.update(levels,accent)}
+                            val at=SystemClock.elapsedRealtime()
+                            labLedPreview?.let{led->
+                                if(at-labLedLastPulse>=250L){
+                                    labLedLastPulse=at
+                                    // Real FFT bass energy; no Bluetooth writes or fabricated LED state.
+                                    val energy=levels.take(6).maxOrNull()?.toFloat()?.coerceIn(0f,1f) ?: 0f
+                                    led.alpha=0.35f+0.65f*energy;led.setTextColor(accent);led.text="LED · nhịp nhạc (màn hình)"
+                                }
+                            }
                         }
                     }
                 },minOf(60000,android.media.audiofx.Visualizer.getMaxCaptureRate()),false,true)
@@ -5155,6 +5248,8 @@ class MainActivity : Activity() {
         settingAction(speaker,"Giao thức và EQ (LAB)","Nhận diện phần cứng · EQ · Standby · PartyUp"){labUniversalMenu()}
         settingAction(speaker,"Ngôn ngữ loa","English · Français · Español · Deutsch"){classic?.let{labLanguageMenu(it)} ?: feedback("Kết nối loa trước.")}
         settingAction(speaker,"Magic Button (thử nghiệm)",magicAction().label){magicMenu()}
+        settingAction(speaker,"Spotify · 4 preset","Lưu preset và gán Magic"){classic?.let{labSpotifyMenu(it)} ?: feedback("Kết nối loa trước.")}
+        settingAction(speaker,"Đèn Magic · LAB","Tắt LED thật · xem trước nhịp nhạc"){classic?.let{labLedMenu(it)} ?: feedback("Kết nối loa trước.")}
         settingAction(speaker,"Nghe lệnh Bluetooth và sao chép log","HCI · lọc EQ, Magic, ngôn ngữ, PartyUp của loa đang chọn"){labHciMenu()}
         settingToggle(speaker,"Loa đọc pin khi còn 15%","voiceLowBattery",false)
         settingAction(speaker,"Tự tắt khi ngừng nhạc","Chỉ khi ứng dụng đang mở"){

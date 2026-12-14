@@ -51,7 +51,8 @@ internal object LabMagicButton {
     }
     enum class Action(val label:String) {
         DEFAULT("Mặc định của loa"), OBSERVE("Chỉ kiểm tra nút"), BATTERY("Loa đọc pin"),
-        PLAY_PAUSE("Phát / tạm dừng"), NEXT("Chuyển bài"), MUTE("Bật / tắt tiếng"), POWER_OFF("Tắt loa")
+        PLAY_PAUSE("Phát / tạm dừng"), NEXT("Chuyển bài"), MUTE("Bật / tắt tiếng"), POWER_OFF("Tắt loa"),
+        SPOTIFY_PRESET("Mở preset Spotify · LAB")
     }
     data class Event(val type:Int,val retry:Int)
     fun action(value:String?)=Action.entries.firstOrNull{it.name==value} ?: Action.DEFAULT
@@ -83,15 +84,22 @@ internal object LabMagicButton {
     fun query(out:OutputStream){
         out.write(LabIdentity.frame(STATUS_QUERY));out.flush()
     }
-    fun awaitEvent(input:InputStream,onStatus:(Boolean)->Unit,stopped:()->Boolean,onEvent:(Event)->Unit={},onFrame:(ByteArray)->Unit={}):Event?{
+    fun awaitEvent(input:InputStream,onStatus:(Boolean)->Unit,stopped:()->Boolean,onEvent:(Event)->Unit={},onFrame:(ByteArray)->Unit={},allowWake:Boolean=false):Event?{
+        var pendingWake:Event?=null
         while(!stopped()){
             val frame=readFrame(input)
             onFrame(frame)
-            status(frame)?.let(onStatus)
+            status(frame)?.let{value->
+                onStatus(value)
+                val candidate=pendingWake
+                if(allowWake && candidate!=null && LabQuickAccess.isWake(candidate.type,candidate.retry,value))return candidate
+                pendingWake=null
+            }
             val e=event(frame)
             if(e!=null){
                 onEvent(e)
                 if(e.type==1 && e.retry==0)return e
+                if(allowWake && e.type==3 && e.retry==0)pendingWake=e
             }
         }
         return null

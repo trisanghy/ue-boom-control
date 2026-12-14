@@ -58,6 +58,13 @@ class LabMagicButtonTest {
         assertFalse(LabMagicButton.actionable(LabMagicButton.Event(4,0),5000,1000))
         assertEquals(LabMagicButton.Action.DEFAULT,LabMagicButton.action("unknown"))
     }
+    @Test fun wakeOnlyForExplicitPresetMode(){
+        val wake=byteArrayOf(3,4,0x40,3,3,4,0x45,1)
+        assertEquals(LabMagicButton.Event(3,0),LabMagicButton.awaitEvent(ByteArrayInputStream(wake),{},{false},allowWake=true))
+        assertEquals(LabMagicButton.Event(1,0),LabMagicButton.awaitEvent(ByteArrayInputStream(wake+byteArrayOf(3,4,0x40,1)),{},{false}))
+        val rejected=byteArrayOf(3,4,0x40,3,3,4,0x45,0,3,4,0x40,1)
+        assertEquals(LabMagicButton.Event(1,0),LabMagicButton.awaitEvent(ByteArrayInputStream(rejected),{},{false},allowWake=true))
+    }
     @Test fun ignoreUnrelatedAndRetryFrames(){
         val input=ByteArrayInputStream(byteArrayOf(3,4,0x45,1,4,4,0x40,3,0,4,4,0x40,1,1,4,4,0x40,1,0))
         var state:Boolean?=null
