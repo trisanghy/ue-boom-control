@@ -28,7 +28,9 @@ class LabMagicButtonTest {
     @Test fun ignoreUnrelatedAndRetryFrames(){
         val input=ByteArrayInputStream(byteArrayOf(3,4,0x45,1,4,4,0x40,3,0,4,4,0x40,1,1,4,4,0x40,1,0))
         var state:Boolean?=null
-        assertEquals(LabMagicButton.Event(1,0),LabMagicButton.awaitEvent(input,{state=it},{false}))
+        val seen=mutableListOf<LabMagicButton.Event>()
+        assertEquals(LabMagicButton.Event(1,0),LabMagicButton.awaitEvent(input,{state=it},{false},{seen.add(it)}))
         assertEquals(true,state)
+        assertEquals(listOf(LabMagicButton.Event(3,0),LabMagicButton.Event(1,1),LabMagicButton.Event(1,0)),seen)
     }
 }

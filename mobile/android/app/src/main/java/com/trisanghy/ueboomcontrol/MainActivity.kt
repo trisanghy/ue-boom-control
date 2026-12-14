@@ -360,6 +360,7 @@ class MainActivity : Activity() {
         recoveryAddress=classic?.address;recoveryRoute=routedToSpeaker()
     }
     private fun autoVolumeRecovery(){
+        if(magicSession!=null)return
         if(labQueuedAction!=null)return
         if(destroyed || !foreground || classic==null)return
         val address=classic?.address
@@ -2377,29 +2378,45 @@ class MainActivity : Activity() {
     private var magicLastMessage="Chưa kiểm tra trên loa"
     private fun magicAction()=classic?.address?.let{LabMagicButton.action(prefs.getString("lab.magic.action."+it,null))} ?: LabMagicButton.Action.DEFAULT
     private fun stopMagic(){magicSession?.stop()}
+    private var magicDialog:AlertDialog?=null
+    private var magicStatusView:TextView?=null
+    private fun magicDialogsAllowed()=themedDialogs.all{it===settingsDialog || it===magicDialog}
+    private fun magicReport(address:String,message:String){
+        magicLastAddress=address;magicLastMessage=message
+        if(classic?.address==address)magicStatusView?.text=message
+    }
     private fun magicMenu(){
-        val device=classic
-        val supported=device?.address?.let{labCachedCode(it)}?.let{LabIdentity.canRename(it)}==true
-        val selected=magicAction()
-        val status=if(magicLastAddress==device?.address)magicLastMessage else "Chưa kiểm tra trên loa này"
-        showChoices("Magic Button · LAB",
-            "Nút tròn trên đỉnh loa. Nhấn một/hai lần giữ nguyên mặc định. Tùy chọn giữ nút chỉ hoạt động khi ứng dụng đang mở và Bluetooth rảnh. Không ghi vào firmware.\n\n"+status+
-            (if(!supported)"\nCần nhận diện BOOM 3 hoặc MEGABOOM 3 trước." else ""),
-            LabMagicButton.Action.entries.map{choice->
-                Choice(choice.label,when(choice){
-                    LabMagicButton.Action.DEFAULT->"Không nghe sự kiện; dùng chức năng hãng"
-                    LabMagicButton.Action.OBSERVE->"Giữ nút để kiểm tra sự kiện, không gửi lệnh"
+        val device=classic ?: run{feedback("Chọn loa trước.");return}
+        val supported=labCachedCode(device.address)?.let{LabIdentity.canRename(it)}==true
+        val panel=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
+        panel.addBlock(label("Nhấn 1 lần: phát/tạm dừng · 2 lần: chuyển bài. Giữ nút: nghe sự kiện thử nghiệm khi app mở.",12f,0xffb6c7ca.toInt()),0)
+        val status=label(if(magicLastAddress==device.address)magicLastMessage else "Chưa kiểm tra trên loa này",12f,Color.WHITE)
+        panel.addBlock(status,8)
+        val options=column();panel.addBlock(options,4)
+        val dialog=AlertDialog.Builder(this).setTitle("Magic Button · LAB").setView(ScrollView(this).apply{addView(panel)}).setNegativeButton("Đóng",null).create()
+        fun refresh(){
+            options.removeAllViews()
+            for(choice in LabMagicButton.Action.entries){
+                options.addBlock(choiceRow(Choice(choice.label,when(choice){
+                    LabMagicButton.Action.DEFAULT->"Dùng chức năng mặc định của loa"
+                    LabMagicButton.Action.OBSERVE->"Hiện mã sự kiện giữ nút; không gửi lệnh"
                     else->"Thử nghiệm khi giữ nút Magic"
-                },selected==choice,supported || choice==LabMagicButton.Action.DEFAULT){
-                    if(device!=null && classic==device){
+                },magicAction()==choice,supported || choice==LabMagicButton.Action.DEFAULT){
+                    if(classic==device){
                         stopMagic()
                         prefs.edit().putString("lab.magic.action."+device.address,choice.name).apply()
-                        magicRetryAt=0;magicLastAddress=device.address;magicLastStatus=null
-                        magicLastMessage=if(choice==LabMagicButton.Action.DEFAULT)"Đã trở về mặc định" else "Đã chọn: "+choice.label+" · chờ giữ nút Magic"
-                        feedback(magicLastMessage,6000L)
+                        magicRetryAt=0;magicLastStatus=null
+                        magicReport(device.address,if(choice==LabMagicButton.Action.DEFAULT)"Đã trở về mặc định" else "Đang chờ kết nối nghe nút…")
+                        refresh()
+                        magicPoll()
                     }
-                }
-            })
+                }),6)
+            }
+        }
+        magicDialog=dialog;magicStatusView=status
+        refresh()
+        showThemedDialog(dialog){if(magicDialog===dialog){magicDialog=null;magicStatusView=null}}
+        magicPoll()
     }
     private fun magicPoll(){
         if(labControlStress!=null)return
@@ -2408,13 +2425,14 @@ class MainActivity : Activity() {
         val now=SystemClock.elapsedRealtime()
         if(action==LabMagicButton.Action.DEFAULT || magicSession!=null || now<magicRetryAt || destroyed || !foreground || connectionBusy() ||
             labQueuedAction!=null || powerRequestedOff || waitingForOff() || scanCallback!=null || scanDialog!=null ||
-            themedDialogs.isNotEmpty() || draggingVolume || mediaDragging || micState!=0 || desiredVolume.get()>=0 ||
+            !magicDialogsAllowed() || draggingVolume || mediaDragging || micState!=0 || desiredVolume.get()>=0 ||
             pendingRelative!=0 || queuedMute || (!routedToSpeaker() && !freshVolumeEvidence()))return
         if(labCachedCode(device.address)?.let{LabIdentity.canRename(it)}!=true)return
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return
         if(adapter?.isEnabled!=true)return
         val session=MagicSession(device.address,action)
         magicSession=session
+        magicReport(device.address,"Đang mở kết nối nghe Magic…")
         worker.execute{
             var local:BluetoothSocket?=null
             var deadline:java.util.concurrent.ScheduledFuture<*>?=null
@@ -2433,7 +2451,16 @@ class MainActivity : Activity() {
                             Thread.sleep(180L)
                             if(!session.stopped){
                                 LabMagicButton.query(active.outputStream)
-                                event=LabMagicButton.awaitEvent(active.inputStream,{status=it},{session.stopped})
+                                main.post{if(magicSession===session && !session.stopped)magicReport(session.address,"Đang nghe · giữ nút khoảng 3 giây")}
+                                event=LabMagicButton.awaitEvent(active.inputStream,{value->
+                                    status=value
+                                    main.post{if(magicSession===session && !session.stopped){
+                                        magicLastStatus=value
+                                        magicReport(session.address,"Đang nghe · trạng thái loa: "+if(value)"1" else "0")
+                                    }}
+                                },{session.stopped},{seen->
+                                    main.post{if(magicSession===session && !session.stopped)magicReport(session.address,"Nhận sự kiện: loại "+seen.type+" · retry "+seen.retry)}
+                                })
                             }
                         }
                     }
@@ -2449,13 +2476,19 @@ class MainActivity : Activity() {
                 val at=SystemClock.elapsedRealtime()
                 magicRetryAt=at+if(opened)1000L else 12000L
                 magicLastAddress=session.address
-                status?.let{magicLastStatus=it;magicLastMessage="Trạng thái từ loa: "+if(it)"1" else "0"}
-                val received=event ?: return@post
-                if(connectionBusy() || labQueuedAction!=null || powerRequestedOff || !routedToSpeaker() && !freshVolumeEvidence() || themedDialogs.isNotEmpty())return@post
+                val received=event
+                if(received==null){
+                    if(!opened)magicReport(session.address,"Chưa mở được kết nối Magic · tự thử lại")
+                    else magicReport(session.address,"Chưa nhận giữ nút · "+(status?.let{"trạng thái "+if(it)"1" else "0"} ?: "loa chưa trả trạng thái")+" · tự kết nối lại")
+                    return@post
+                }
+                if(connectionBusy() || labQueuedAction!=null || powerRequestedOff || !routedToSpeaker() && !freshVolumeEvidence() || !magicDialogsAllowed()){
+                    magicReport(session.address,"Nhận giữ nút nhưng Bluetooth đang bận; không gửi lệnh");return@post
+                }
                 val last=if(magicLastEventAddress==session.address)magicLastEventAt else -1L
                 if(!LabMagicButton.actionable(received,at,last))return@post
                 magicLastEventAt=at;magicLastEventAddress=session.address
-                magicLastMessage="Đã nhận giữ Magic · "+session.action.label
+                magicReport(session.address,"Đã nhận giữ Magic · "+session.action.label)
                 feedback(magicLastMessage,6000L)
                 when(session.action){
                     LabMagicButton.Action.DEFAULT,LabMagicButton.Action.OBSERVE->Unit
@@ -4326,6 +4359,8 @@ class MainActivity : Activity() {
         if(desiredVolume.get()>=0)startLiveVolume()
     }
     private fun autoBattery():Boolean{
+        // Allow the bounded Magic listener to finish its current window.
+        if(magicSession!=null)return false
         if(labControlStress!=null)return false
         if(labQueuedAction!=null)return false
         if(ScheduleService.running || activePower!=null || waitingForWake() || !foreground || !prefs.getBoolean("autoBattery",true) || classic==null || powerRequestedOff || busy || gattBusy || queuedPower!=null || scanCallback!=null || scanDialog!=null || desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute)return false

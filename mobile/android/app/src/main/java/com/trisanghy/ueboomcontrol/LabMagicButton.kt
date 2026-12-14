@@ -33,12 +33,15 @@ internal object LabMagicButton {
     fun query(out:OutputStream){
         out.write(LabIdentity.frame(STATUS_QUERY));out.flush()
     }
-    fun awaitEvent(input:InputStream,onStatus:(Boolean)->Unit,stopped:()->Boolean):Event?{
+    fun awaitEvent(input:InputStream,onStatus:(Boolean)->Unit,stopped:()->Boolean,onEvent:(Event)->Unit={}):Event?{
         while(!stopped()){
             val frame=Protocol.frame(input)
             status(frame)?.let(onStatus)
             val e=event(frame)
-            if(e!=null && e.type==1 && e.retry==0)return e
+            if(e!=null){
+                onEvent(e)
+                if(e.type==1 && e.retry==0)return e
+            }
         }
         return null
     }
