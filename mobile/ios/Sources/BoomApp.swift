@@ -201,8 +201,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         foreground = active
         if !active {
             selectedVerified = false
+            let resume = recoveringSelection && (scanning || scanRequested)
             cancelRetry()
             stopScan(); clearQueuedPower()
+            scanRequested = resume
             if writing && !submitted { finish("Đã dừng thao tác khi rời ứng dụng.") }
             if !writing { releaseRetained() }
         }
@@ -257,6 +259,30 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private var scanToken = UUID()
     private var operationToken = UUID()
     private var scanRequested = false
+    // retrievePeripherals returns cached identities, not proof of reachability.
+    private var failedIDs = Set<UUID>()
+    private var liveAdvertisements: [UUID: (peripheral: CBPeripheral, at: TimeInterval)] = [:]
+    private var triedDuringRecovery = Set<UUID>()
+    private var recoveryAutoScheduled = false
+    private var recoveringSelection = false
+    private func liveDevice(_ id: UUID) -> CBPeripheral? {
+        if let p = central.retrieveConnectedPeripherals(withServices: hints).first(where: { $0.identifier == id }) { return p }
+        if let seen = liveAdvertisements[id], now - seen.at <= 20, seen.peripheral.state != .disconnecting { return seen.peripheral }
+        return nil
+    }
+    private func markConnectionFailure(_ p: CBPeripheral) {
+        failedIDs.insert(p.identifier)
+        liveAdvertisements.removeValue(forKey: p.identifier)
+        triedDuringRecovery.insert(p.identifier)
+        trace("No BLE connection for \(p.identifier.uuidString.suffix(6)); state=\(p.state.rawValue)")
+    }
+    func isUnavailable(_ p: CBPeripheral) -> Bool {
+        failedIDs.contains(p.identifier) && liveDevice(p.identifier) == nil
+    }
+    private func recoverSelection() {
+        recoveringSelection = true
+        scan(force: true)
+    }
     private var submitted = false
     private var ownsConnection = false
     // Retain the selected peripheral across successful operations. Never reuse a
@@ -294,8 +320,9 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private func savedDevice() -> CBPeripheral? {
         guard let id = savedID else { return nil }
         if let p = retainedPeripheral, p.identifier == id, p.state == .connected { return p }
-        return central.retrieveConnectedPeripherals(withServices: hints).first(where: { $0.identifier == id })
-            ?? central.retrievePeripherals(withIdentifiers: [id]).first
+        if let p = liveDevice(id) { return p }
+        guard !failedIDs.contains(id) else { return nil }
+        return central.retrievePeripherals(withIdentifiers: [id]).first
             ?? devices.first(where: { $0.identifier == id })
     }
     private func recoverKnownDevices() {
@@ -305,6 +332,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             else if !scanBuffer.nearby.contains(where: { $0.identifier == p.identifier }) { scanBuffer.nearby.append(p) }
         }
         if let p = savedDevice() { addCandidate(p) }
+        else if let id = savedID, let cached = central.retrievePeripherals(withIdentifiers: [id]).first { addCandidate(cached) }
         publishScan()
     }
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -319,11 +347,14 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         bluetoothInfo += CBManager.authorization == .allowedAlways ? " • Đã cấp quyền" : " • Kiểm tra quyền"
         if central.state == .poweredOn {
             ready = savedID != nil
+            trace("Central poweredOn; authorization=\(CBManager.authorization.rawValue)")
             status = ready ? "Loa đã lưu" : "Chưa chọn loa"
             recoverKnownDevices()
             if scanRequested && foreground { scan() }
             else if UserDefaults.standard.object(forKey: "autoBattery") == nil || UserDefaults.standard.bool(forKey: "autoBattery") { pollBattery() }
         } else {
+            trace("Central state=\(central.state.rawValue)")
+            failedIDs.removeAll(); liveAdvertisements.removeAll(); triedDuringRecovery.removeAll(); recoveringSelection = false
             cancelRetry(); clearQueuedPower(); intent.reset(); matchedAudioRoute = false
             releaseRetained()
             let resumeScan = scanRequested || scanning
@@ -342,7 +373,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard central.state == .poweredOn else { scan(); return }
         recoverKnownDevices()
         if savedID != nil {
-            if !selectedVerified && !retryPending { scan(force: true) }
+            if !selectedVerified && !retryPending { recoverSelection() }
             else { note = "Chạm loa đã lưu để kết nối lại BLE." }
             return
         }
@@ -351,10 +382,12 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     func reconnectSelected() {
         guard foreground, central.state == .poweredOn, !writing, draining == nil, queuedPower == nil, !powerBusy, !retryPending else { return }
         recoverKnownDevices()
-        if let p = savedDevice(), p.state != .disconnecting {
+        if let id = savedID, let p = liveDevice(id), p.state != .disconnecting {
+            triedDuringRecovery.remove(id)
             begin(p, task: .verify)
         } else {
-            scan(force: true)
+            triedDuringRecovery.removeAll()
+            recoverSelection()
         }
     }
     func cancelReadOnlyOperation() {
@@ -373,15 +406,19 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         scanRequested = false
         stopScan(); scanCompleted = false; scanBuffer = ScanSnapshot(); scanCount = 0; advertisedNames.removeAll(); signals.removeAll(); rejected.removeAll(); verifiedNames.removeAll(); fe61Candidates.removeAll(); autoProbeScheduled = false; autoProbeUsed = false
         recoverKnownDevices()
-        scanning = true; note = "Đang quét BLE trong 60 giây. Bật loa bằng nút vật lý nếu cần."
+        scanning = true; note = "Đang quét BLE trong 30 giây. Bật loa bằng nút vật lý nếu cần."
+        recoveryAutoScheduled = false
         trace("Start scan; recovered=\(scanBuffer.devices.count), route=\(audioRouteNames.joined(separator: ","))")
         let token = UUID(); scanToken = token
         central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
             guard let self = self, self.scanToken == token else { return }
             self.stopScan(); self.scanCompleted = true; self.recoverKnownDevices()
-            self.note = self.devices.isEmpty ? (self.nearby.isEmpty ? "Không nhận được BLE có thể kết nối. Bật loa, để gần iPhone và quét lại." : "Chưa nhận diện được UE. Kiểm tra thiết bị không tên bên dưới.") : "Chọn loa để xác minh GATT nguồn UE."
+            self.recoveringSelection = false
+            self.trace("Scan ended; connectable=\(self.scanCount), candidates=\(self.devices.count)")
+            self.note = self.devices.allSatisfy { self.isUnavailable($0) } ? "Không nhận được BLE của loa đã lưu. Kiểm tra ứng viên hoặc bật chế độ ghép đôi trên loa." : "Chọn loa để xác minh GATT nguồn UE."
         }
+        scheduleSavedRecovery()
     }
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         guard scanning else { return }
@@ -398,7 +435,14 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         let markers = (logitech ? ["Logitech 00E0"] : []) + uuids.map { $0.uuidString }
         let connectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? true
         let likely = peripheral.identifier == savedID || n.lowercased().contains("boom") || n.lowercased().contains("ultimate ears") || PowerIntent.matchesRoute(name: n, outputs: audioRouteNames) || logitech || PowerIntent.hasObservedBoomAdvertisement(uuids.map { $0.uuidString }) || uuids.contains(CBUUID(string: "FE9F"))
-        guard connectable else { return }
+        if !connectable {
+            if likely && scanBuffer.details[peripheral.identifier] == nil {
+                scanBuffer.details[peripheral.identifier] = "BLE không nhận kết nối"
+                trace("Advertisement \(peripheral.identifier.uuidString.suffix(6)) \(n) \(markers.joined(separator: "/")) nonconnectable")
+            }
+            return
+        }
+        liveAdvertisements[peripheral.identifier] = (peripheral, now)
         guard likely || scanBuffer.nearby.count < 160 || scanBuffer.nearby.contains(where: { $0.identifier == peripheral.identifier }) else { return }
         if !scanBuffer.nearby.contains(where: { $0.identifier == peripheral.identifier }) {
             scanBuffer.nearby.append(peripheral)
@@ -412,6 +456,21 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         if likely { addCandidate(peripheral) }
         scheduleScanPublish()
         scheduleAutoProbe()
+        scheduleSavedRecovery()
+    }
+    private func scheduleSavedRecovery() {
+        guard recoveringSelection, scanning, !recoveryAutoScheduled,
+              let id = savedID, !triedDuringRecovery.contains(id), liveDevice(id) != nil else { return }
+        recoveryAutoScheduled = true
+        let token = scanToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self = self, self.scanToken == token else { return }
+            self.recoveryAutoScheduled = false
+            guard self.scanning, !self.writing, self.savedID == id,
+                  !self.triedDuringRecovery.contains(id), let p = self.liveDevice(id) else { return }
+            self.triedDuringRecovery.insert(id)
+            self.begin(p, task: .verify)
+        }
     }
     private func scheduleAutoProbe() {
         guard scanning, savedID == nil, audioSpeaker != nil, !autoProbeUsed, !autoProbeScheduled,
@@ -431,6 +490,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     func disconnect() {
         guard !writing else { return }
+        failedIDs.removeAll(); triedDuringRecovery.removeAll(); liveAdvertisements.removeAll(); recoveringSelection = false
         cancelRetry(); clearQueuedPower(); stopScan(); releaseRetained(); finish("Đã xóa lựa chọn BLE."); intent.reset(); matchedAudioRoute = false
         UserDefaults.standard.removeObject(forKey: "boom.audio.route." + (savedID?.uuidString ?? ""))
         UserDefaults.standard.removeObject(forKey: savedPeripheralKey)
@@ -440,7 +500,9 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     func connect(_ p: CBPeripheral) {
         guard !writing, draining == nil, queuedPower == nil else { note = "Đang xử lý BLE."; return }
-        begin(p, task: .verify)
+        triedDuringRecovery.removeAll()
+        if isUnavailable(p) { recoverSelection(); return }
+        begin(liveDevice(p.identifier) ?? p, task: .verify)
     }
     func probe(_ p: CBPeripheral) {
         guard !writing, draining == nil, queuedPower == nil else { note = "Đang xử lý BLE."; return }
@@ -458,8 +520,8 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         ownsConnection = p.state != .connected || (retainedPeripheral === p && retainedOwned)
         p.delegate = self
         if !selectedVerified || savedID != p.identifier { status = "Đang kết nối BLE" }
-        note = "Đang xác minh dịch vụ 61FE…"
-        trace("Connect \(p.identifier.uuidString.suffix(6)) attempt=\(attempt)")
+        note = "Đang kết nối BLE…"
+        trace("Connect \(p.identifier.uuidString.suffix(6)) task=\(task) state=\(p.state.rawValue) attempt=\(attempt) live=\(liveDevice(p.identifier) != nil)")
         let token = UUID(); operationToken = token
         if p.state == .connected { discoverServices(p) }
         else { central.connect(p, options: nil) }
@@ -467,14 +529,14 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
             guard let self = self, self.operationToken == token, self.writing else { return }
             let oldTask = self.task
+            let noLink = p.state != .connected
             let mayRetry = !self.submitted && self.attempt == 0 && self.queuedPower == nil
+            if noLink && !self.submitted { self.markConnectionFailure(p) }
             if self.submitted, case .power(let on) = oldTask { self.recordPower(on) }
-            self.finish(self.submitted ? "Đã gửi lệnh; chưa xác nhận nguồn." : "Hết thời gian BLE. Thử lại khi loa ở gần.")
-            if case .verify = oldTask {
-                // A saved UUID may be stale after reinstall or a BLE identity change.
-                // Discover candidates again; never write to a replacement automatically.
-                self.scan(force: true)
-            } else if mayRetry { self.retryConnection(p, task: oldTask) }
+            self.finish(self.submitted ? "Đã gửi lệnh; chưa xác nhận nguồn." : noLink ? "Không nhận được phản hồi kết nối BLE." : "Hết thời gian đọc GATT.")
+            if noLink && self.savedID == p.identifier { self.recoverSelection() }
+            else if case .verify = oldTask { self.recoverSelection() }
+            else if mayRetry && !noLink { self.retryConnection(p, task: oldTask) }
         }
     }
     private func finish(_ message: String, retain: Bool = false) {
@@ -515,6 +577,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         discoverServices(peripheral)
     }
     private func discoverServices(_ peripheral: CBPeripheral) {
+        failedIDs.remove(peripheral.identifier)
         note = "Đã nối BLE • Đang tìm dịch vụ GATT…"
         trace("Connected; discovering services")
         peripheral.discoverServices(nil)
@@ -536,10 +599,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         guard target === peripheral else { return }
         let oldTask = task
-        let retry = attempt == 0 && !submitted && queuedPower == nil && foreground
+        markConnectionFailure(peripheral)
         finish("Kết nối thất bại: \(error?.localizedDescription ?? "không rõ")")
-        if case .verify = oldTask { scan(force: true) }
-        else if retry { retryConnection(peripheral, task: oldTask) }
+        if savedID == peripheral.identifier { recoverSelection() }
+        else if case .verify = oldTask { recoverSelection() }
     }
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         if retainedPeripheral === peripheral { retainedPeripheral = nil; retainedOwned = false }
@@ -630,6 +693,8 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             if !same || name == "BOOM 3" { name = cleanName.isEmpty ? (same ? name : "BOOM 3") : cleanName }
             UserDefaults.standard.set(name, forKey: "verifiedBoomName")
             selectedVerified = true
+            recoveringSelection = false
+            triedDuringRecovery.removeAll()
             ready = true
             updateAudioRoute(audioRouteNames)
         }
@@ -676,7 +741,8 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         begin(p, task: .battery)
     }
     func pollBattery() {
-        guard foreground, central.state == .poweredOn, !writing, !scanning, draining == nil, !powerBusy, !retryPending, !powerOffRequested, let id = savedID, batteryPoll.isDue(target: id, now: Date()) else { return }
+        guard foreground, central.state == .poweredOn, !writing, !scanning, draining == nil, !powerBusy, !retryPending, !powerOffRequested, let id = savedID,
+              !failedIDs.contains(id), batteryPoll.isDue(target: id, now: Date()) else { return }
         batteryPoll.markAttempt(target: id, now: Date())
         refreshBattery()
     }
@@ -733,7 +799,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     func setPower(_ on: Bool) {
         guard powerReady else { note = "Đang xử lý lệnh nguồn."; return }
-        guard let id = savedID, let p = savedDevice(), p.identifier == id else { note = "Chọn và xác minh loa BLE trước."; scan(force: true); return }
+        guard let id = savedID, let p = savedDevice(), p.identifier == id else { note = "Chọn và xác minh loa BLE trước."; recoverSelection(); return }
         if batteryInFlight || draining != nil {
             queuedTarget = id; queuedPower = on; note = "Lệnh nguồn sẽ gửi sau thao tác BLE hiện tại."
             return
@@ -1198,9 +1264,9 @@ struct Home: View {
             }
             if ble.devices.isEmpty && !ble.writing && !ble.hasSelection { Text(tr("Chưa nhận diện BLE điều khiển. Có thể kiểm tra các ứng viên gần nhất bên dưới, không gửi lệnh nguồn.")).font(.caption).foregroundStyle(.secondary) }
             ForEach(ble.devices, id: \.identifier) { p in
-                action(ble.isSaved(p) ? "Kết nối lại: " + ble.name : ble.candidateLabel(p), detail: ble.details[p.identifier] ?? "BLE đã lưu / kết nối") { ble.connect(p) }.disabled(ble.writing || ble.draining != nil)
+                action(ble.isSaved(p) ? "Kết nối lại: " + ble.name : ble.candidateLabel(p), detail: ble.isUnavailable(p) ? "BLE đã lưu • chưa tìm thấy" : ble.details[p.identifier] ?? "BLE đã lưu / kết nối") { ble.connect(p) }.disabled(ble.writing || ble.draining != nil)
             }
-            if !ble.hasSelection && ble.devices.isEmpty && !ble.unidentifiedCandidates.isEmpty {
+            if !ble.unidentifiedCandidates.isEmpty && (!ble.hasSelection || !ble.selectedVerified) {
                 section("Kiểm tra BLE gần nhất")
                 ForEach(Array(ble.unidentifiedCandidates.prefix(4)), id: \.identifier) { p in
                     action(ble.candidateLabel(p), detail: ble.details[p.identifier] ?? "Kiểm tra GATT chỉ đọc") { ble.probe(p) }.disabled(ble.writing)
@@ -1219,7 +1285,7 @@ struct Home: View {
             }
             if ble.canBindAudioRoute { action("Dùng đầu ra âm thanh này", detail: ble.currentBluetoothRoute ?? "") { ble.bindCurrentAudioRoute() } }
             action("Kết nối Bluetooth") { bluetoothHelp = true }
-            action("Quét lại") { ble.scan(force: true) }.disabled(ble.powerBusy)
+            action("Quét lại") { if ble.hasSelection { ble.reconnectSelected() } else { ble.scan(force: true) } }.disabled(ble.powerBusy || ble.writing || ble.draining != nil)
             action("Sao chép nhật ký BLE") { UIPasteboard.general.string = ble.diagnosticText }
             if ble.hasSelection { Text(tr("Loa đã lưu: " + ble.name)).font(.caption).foregroundStyle(tint) }
             if ble.hasSelection { action("Xóa loa đã lưu") { ble.disconnect(); sheet = nil } }

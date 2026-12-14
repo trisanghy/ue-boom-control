@@ -17,6 +17,11 @@ enum AppLanguage {
         return result.replacingOccurrences(of: "  ·  ĐỔI MÀU", with: "  ·  CHANGE COLOR")
     }
     private static let exact: [String: String] = [
+        "Không nhận được phản hồi kết nối BLE.": "No BLE connection response.",
+        "Hết thời gian đọc GATT.": "GATT read timed out.",
+        "BLE đã lưu • chưa tìm thấy": "Saved BLE • not detected",
+        "Không nhận được BLE của loa đã lưu. Kiểm tra ứng viên hoặc bật chế độ ghép đôi trên loa.": "Saved BLE not detected. Check candidates or enable speaker pairing mode.",
+        "Đang quét BLE trong 30 giây. Bật loa bằng nút vật lý nếu cần.": "Scanning BLE for 30 seconds. Turn the speaker on physically if needed.",
         "Đã hủy xác minh BLE.": "BLE verification cancelled.",
         "Hủy xác minh BLE": "Cancel BLE verification",
         "Đã nối BLE • Đang tìm dịch vụ GATT…": "BLE connected • Discovering GATT services…",
