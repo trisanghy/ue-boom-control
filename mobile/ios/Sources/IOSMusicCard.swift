@@ -15,10 +15,12 @@ struct IOSMusicCard: View {
     @State private var duration: Double = 0
     @State private var position: Double = 0
     @State private var playing = false
+    @State private var hasItem = false
     @State private var seeking = false
     private func refresh() {
         guard authorized else { return }
         let item = player.nowPlayingItem
+        hasItem = item != nil
         title = item?.title ?? "Chưa có bài hát"
         artist = item?.artist ?? "Apple Music"
         cover = item?.artwork?.image(at: CGSize(width: 108, height: 108))
@@ -54,12 +56,12 @@ struct IOSMusicCard: View {
             }).tint(tint).disabled(!authorized || duration <= 0).accessibilityLabel("Tua bài hát")
             HStack { Text(duration > 0 ? clock(position) : "—"); Spacer(); Text(duration > 0 ? clock(duration) : "—") }.font(.system(size: 10)).monospacedDigit()
             HStack {
-                Button { player.skipToPreviousItem(); refresh() } label: { Image(systemName: "backward.end.fill").frame(maxWidth: .infinity, minHeight: 48) }
+                Button { player.skipToPreviousItem(); refresh() } label: { Image(systemName: "backward.end.fill").frame(maxWidth: .infinity, minHeight: 48) }.disabled(!authorized || duration <= 0)
                 Button { if playing { player.pause() } else { player.play() }; refresh() } label: {
                     Image(systemName: playing ? "pause.fill" : "play.fill").font(.system(size: 24)).frame(width: 52,height: 52).overlay(Circle().strokeBorder(.white.opacity(0.35)))
                 }
-                Button { player.skipToNextItem(); refresh() } label: { Image(systemName: "forward.end.fill").frame(maxWidth: .infinity, minHeight: 48) }
-            }.buttonStyle(.plain).foregroundStyle(.white).disabled(!authorized || duration <= 0)
+                Button { player.skipToNextItem(); refresh() } label: { Image(systemName: "forward.end.fill").frame(maxWidth: .infinity, minHeight: 48) }.disabled(!authorized || duration <= 0)
+            }.buttonStyle(.plain).foregroundStyle(.white).disabled(!authorized || !hasItem)
         }.padding(.horizontal,14).padding(.vertical,10)
             .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.08)))

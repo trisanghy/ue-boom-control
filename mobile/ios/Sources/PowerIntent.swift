@@ -55,13 +55,18 @@ struct PowerIntent: Equatable {
         if on == false { return fresh(now: now) || !matchedRoute }
         return !matchedRoute && !lastRouteOn
     }
-    static func matchesRoute(name: String, outputs: [String]) -> Bool {
+    static func matchesRoute(name: String, outputs: [String], alias: String? = nil) -> Bool {
         func normalized(_ value: String) -> String {
             value.trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
                 .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
         }
         let selected = normalized(name)
-        return !selected.isEmpty && outputs.filter { normalized($0) == selected }.count == 1
+        let confirmed = alias.map(normalized) ?? ""
+        let matches = outputs.filter {
+            let output = normalized($0)
+            return !output.isEmpty && ((!selected.isEmpty && output == selected) || (!confirmed.isEmpty && output == confirmed))
+        }
+        return matches.count == 1 && outputs.count == 1
     }
     // FE61 advertisement and 61FE GATT service observed on the user’s BOOM 3.
     // Advertisement is a discovery hint only, never proof of identity.

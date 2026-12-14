@@ -174,3 +174,10 @@ precondition(MobileLabProtocol.frame(.batteryAnnounce) == Data([2,1,0x6b]))
 precondition(MobileLabProtocol.customName("  Bass mạnh  ",slot:2) == "Bass mạnh")
 precondition(MobileLabProtocol.customName("  ",slot:4) == "CUSTOM 4")
 print("Offline EQ naming and speaker language codec checks passed")
+
+// A user-confirmed alias belongs to one chosen BLE identity; never match an ambiguous route.
+precondition(PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["NTS UE BOOM 5001"], alias: "NTS UE BOOM 5001"))
+precondition(!PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["AirPods"], alias: "NTS UE BOOM 5001"))
+precondition(!PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["BOOM 3", "NTS UE BOOM 5001"], alias: "NTS UE BOOM 5001"))
+precondition(!PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["BOOM 3", "AirPods"]))
+print("Explicit Bluetooth audio route alias checks passed")
