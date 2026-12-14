@@ -3189,10 +3189,17 @@ class MainActivity : Activity() {
             runCatching{player?.release()};player=null
             if(focusHeld)runCatching{audio.abandonAudioFocusRequest(request)}
             labVoiceStop=null
-            if(resume && pausedByUs && controller!=null &&
-                mediaCommandEpoch==originalEpoch && seekIdentity(controller.metadata)==originalTrack &&
-                controller.playbackState?.state==PlaybackState.STATE_PAUSED){
-                runCatching{controller.transportControls.play()}
+            // Release focus first, then resume only the session this request paused.
+            // Check again after focus release because some players publish PAUSED late.
+            if(resume && wasPlaying && pauseRequested && controller!=null){
+                main.postDelayed({
+                    if(!destroyed && classic==device && mediaCommandEpoch==originalEpoch &&
+                        seekIdentity(controller.metadata)==originalTrack &&
+                        controller.playbackState?.state==PlaybackState.STATE_PAUSED &&
+                        (pausedByUs || !audio.isMusicActive)){
+                        runCatching{controller.transportControls.play()}
+                    }
+                },200L)
             }
             voiceNotice(message)
         }
@@ -3208,12 +3215,13 @@ class MainActivity : Activity() {
                 }
                 val mp=android.media.MediaPlayer()
                 player=mp
-                mp.setAudioAttributes(attrs)
-                val preferred=mp.setPreferredDevice(output)
-                // Preferred device may be unsupported. If Android confirms the
-                // default media route is the selected speaker, allow that route.
-                check(preferred || device.address.equals(activeMediaAddress(),true)){"Không chọn được đường âm thanh Bluetooth"}
+                // Use the same system media route as music. On the user's
+                // Android build MediaPlayer.setPreferredDevice returned false
+                // and activeMediaAddress was unavailable, despite connected A2DP.
+                // Neither condition is a playback error. Never force a route.
+                mp.setAudioAttributes(mediaAttributes)
                 mp.setDataSource(file.absolutePath)
+                android.util.Log.i("BOOM","Battery voice: default media route; expected A2DP id="+output.id)
                 mp.setOnErrorListener{_,what,extra->finish("Không phát được gói giọng nói ("+what+"/"+extra+").");true}
                 mp.setOnCompletionListener{finish("Pin loa: "+percent+"% · tiếng Việt")}
                 mp.setOnPreparedListener{prepared->
@@ -3225,14 +3233,21 @@ class MainActivity : Activity() {
                         override fun run(){
                             if(finished || player!==prepared)return
                             val route=runCatching{prepared.routedDevice}.getOrNull()
-                            if(route!=null){
-                                if(route.id!=output.id && !route.address.equals(device.address,true))
-                                    finish("Giọng đọc bị chuyển sang thiết bị âm thanh khác.")
-                            }else if(SystemClock.elapsedRealtime()<routeDeadline)main.postDelayed(this,150L)
-                            else if(labVoiceOutput(device)==null)finish("Mất đường âm thanh Bluetooth.")
+                            if(labVoiceOutput(device)==null){
+                                finish("Mất đường âm thanh Bluetooth.");return
+                            }
+                            if(route!=null && (route.id==output.id || route.address.equals(device.address,true))){
+                                android.util.Log.i("BOOM","Battery voice: A2DP route confirmed")
+                                return
+                            }
+                            // Android may publish a null or transitional route
+                            // while resuming A2DP after pausing the music app.
+                            if(SystemClock.elapsedRealtime()<routeDeadline)main.postDelayed(this,150L)
+                            else if(route!=null)finish("Giọng đọc bị chuyển sang thiết bị âm thanh khác.")
+                            else android.util.Log.i("BOOM","Battery voice: route metadata unavailable; using system media output")
                         }
                     }
-                    main.postDelayed(checkRoute,350L)
+                    main.postDelayed(checkRoute,250L)
                 }
                 mp.prepareAsync()
                 main.postDelayed({if(!finished)finish("Đọc pin hết thời gian.")},12000L)
