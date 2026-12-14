@@ -182,6 +182,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private let savedPeripheralKey = "verifiedBoomPeripheralUUID"
     private var savedID: UUID? { UserDefaults.standard.string(forKey: savedPeripheralKey).flatMap(UUID.init(uuidString:)) }
     var hasSelection: Bool { ready || savedID != nil }
+    var selectedEQStorageID: String? { savedID?.uuidString }
     override init() {
         super.init()
         central = CBCentralManager(delegate: self, queue: .main)
@@ -866,6 +867,20 @@ struct Home: View {
                 }
                 batteryChart
                 Text(tr("Nguồn và pin qua BLE. Âm lượng qua đầu ra iOS. EQ và âm báo cần kênh điều khiển được xác minh, chưa hỗ trợ SPP trên iOS.")).font(.caption).foregroundStyle(.secondary)
+            }
+            section("EQ Custom")
+            card {
+                if let id = ble.selectedEQStorageID {
+                    IOSCustomEQDraft(speakerID: id, language: appLanguage).id(id)
+                } else {
+                    Text(appLanguage == "vi" ? "Chọn loa để lưu EQ Custom." : "Select a speaker to save custom EQ.").font(.caption)
+                }
+                Text(appLanguage == "vi" ? "Chỉ lưu trong ứng dụng; chưa thể áp dụng lên loa." : "Saved on this device only; speaker writes are not available.").font(.caption).foregroundStyle(.secondary)
+            }
+            section("Ngôn ngữ loa")
+            card {
+                Text(MobileLabProtocol.languages.joined(separator: " · ")).font(.caption)
+                Text(appLanguage == "vi" ? "Chưa có kênh iOS đã xác minh để đổi giọng loa và đọc pin tự động." : "No verified iOS transport for speaker language changes or automatic battery voice.").font(.caption).foregroundStyle(.secondary)
             }
             section("Cập nhật ứng dụng")
             card {

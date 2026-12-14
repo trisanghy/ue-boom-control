@@ -3,6 +3,8 @@ import Foundation
 enum MobileLabProtocol {
     enum Command: UInt16, CaseIterable {
         case firmwareQuery = 0x0003, firmwareResult = 0x0004
+        case languageQuery = 0x0160, languageResult = 0x0161, languageWrite = 0x0162
+        case languageMaskQuery = 0x0196, languageMaskResult = 0x0197
         case soundQuery = 0x0163, soundResult = 0x0164, soundWrite = 0x0165
         case batteryAnnounce = 0x016b, soundTest = 0x016c
         case nameQuery = 0x016d, nameResult = 0x016e, nameWrite = 0x016f
@@ -25,6 +27,18 @@ enum MobileLabProtocol {
         guard b.count == 6, b[0] == 5, b[1] == 0, b[2] == 0,
               b[3] == UInt8(command.rawValue >> 8), b[4] == UInt8(truncatingIfNeeded: command.rawValue) else { return nil }
         return b[5]
+    }
+    static let languages = ["English", "Français", "Español", "Deutsch"]
+    static func supportedLanguages(_ data: Data) -> [Int] {
+        let b = Array(data)
+        guard b.count == 2 else { return [] }
+        let mask = Int(b[0])*256 + Int(b[1])
+        return languages.indices.filter { mask & (1 << $0) != 0 }
+    }
+    static func customName(_ input: String, slot: Int) -> String {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return "CUSTOM " + String(slot) }
+        return String(value.prefix(40))
     }
     static func eqDisplay(_ raw: Int) -> Double? {
         guard (-128...127).contains(raw) else { return nil }
