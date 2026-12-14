@@ -827,7 +827,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let at=ProcessInfo.processInfo.systemUptime
         guard at>=ledNext, !ledInFlight, !working, !scanning, !actionCooling, confirmedConnected,
               voiceRoute(), let profile=exactMobileProfile("BOOM 3","1.4.38") else { return }
-        let slow=ledStyle=="SLOW" || (ledStyle=="AUTO" && energy>=0.65)
+        let slow=energy>=0.65
         let hold=MobileLegacyPlan.ledHold(slow:slow)
         ledNext=at+hold+0.7; ledInFlight=true
         ledStatus=L("Đang nháy","Pulsing")
@@ -4292,13 +4292,7 @@ struct ContentView: View {
         VStack(alignment:.leading,spacing:8){
             Toggle(isOn: Binding(get:{ model.ledWanted },set:{ model.setMusicLED($0) })){
                 Label(L("Đèn theo nhạc","Music LED"),systemImage:"lightbulb")
-            }.toggleStyle(.switch).disabled(!model.ledWanted && (!model.ledSupported || !model.confirmedConnected))
-            Picker(L("Kiểu nháy","Pattern"),selection:$model.ledStyle){
-                Text(L("Linh động","Adaptive")).tag("AUTO")
-                Text(L("Nháy chậm","Slow")).tag("SLOW")
-                Text(L("Nháy 1 lần","Single pulse")).tag("ONCE")
-            }.pickerStyle(.segmented)
-            Text(model.ledStatus.isEmpty ? L("BOOM 3 firmware 1.4.38 · chạy khi ứng dụng còn mở","BOOM 3 firmware 1.4.38 · while app is running") : model.ledStatus).font(.caption2).foregroundStyle(muted)
+            }.toggleStyle(.switch).disabled(!model.ledWanted && (!model.ledSupported || !model.confirmedConnected || model.ledInFlight))
         }.font(.system(size:12)).padding(9).background(RoundedRectangle(cornerRadius:8).fill(panel))
     }
     private var speakerVoiceSettings: some View {
