@@ -479,7 +479,7 @@ class MainActivity : Activity() {
         main.postDelayed({if(!destroyed && powerEpoch==token)sync()},1600)
         main.postDelayed({if(!destroyed && powerEpoch==token)sync()},12100)
         main.postDelayed({if(!destroyed && powerEpoch==token){expirePowerEvidence();sync()}},45100)
-        if(on)scheduleWakeRead(token,PowerPolicy.wakeRetryDelay(0))
+        if(on){scheduleWakeRead(token,PowerPolicy.wakeRetryDelay(0));armManualWakeFallback(15000L)}else manualWakeGeneration++
     }
     private var wakeProbeAttempts=0
     private var wakeReconnectNeeded=false
@@ -549,6 +549,45 @@ class MainActivity : Activity() {
         scheduleWakeRead(token)
         main.postDelayed({if(!destroyed && powerEpoch==token)sync()},45100L)
         sync()
+    }
+    private var bluetoothSettingsReturn=false
+    private var firstBluetoothSetup=false
+    private var manualWakeGeneration=0L
+    private fun openSystemBluetooth(){
+        if(destroyed || !foreground)return
+        manualWakeGeneration++
+        bluetoothSettingsReturn=true
+        runCatching{startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}.onFailure{
+            bluetoothSettingsReturn=false
+            feedback("Không mở được cài đặt Bluetooth.")
+        }
+    }
+    private fun handleBluetoothResume(){
+        if(bluetoothSettingsReturn){
+            bluetoothSettingsReturn=false
+            main.post{
+                if(!destroyed && foreground)withPermission{
+                    autoSelectClassic();routeChanged()
+                }
+            }
+        }else if(firstBluetoothSetup){
+            firstBluetoothSetup=false
+            prefs.edit().putBoolean("systemBluetoothSetupShown",true).apply()
+            main.post{
+                if(!destroyed && foreground && !routedToSpeaker())openSystemBluetooth()
+            }
+        }
+    }
+    private fun armManualWakeFallback(delay:Long){
+        if(!foreground)return
+        val target=classic?.address ?: return
+        val token=++manualWakeGeneration
+        main.postDelayed({
+            if(!destroyed && foreground && token==manualWakeGeneration && classic?.address==target && !routedToSpeaker() && activePower!=false && queuedPower!=false){
+                feedback("Chưa kết nối âm thanh. Chọn loa trong Bluetooth.")
+                openSystemBluetooth()
+            }
+        },delay)
     }
     private fun wakeReconnectMenu(){
         if(classic==null)return
@@ -2613,6 +2652,7 @@ class MainActivity : Activity() {
     private lateinit var volumeLabel: TextView
     private lateinit var volumeSlider: SeekBar
     private lateinit var powerButton: Button
+    private lateinit var reconnectButton: Button
     private lateinit var selectButton: Button
     private lateinit var refreshButton: Button
     private lateinit var muteButton: Button
@@ -2756,6 +2796,7 @@ class MainActivity : Activity() {
     private fun card() = column().apply { background=GradientDrawable().apply { setColor(0x14ffffff); cornerRadius=dp(12).toFloat();setStroke(dp(1),0x15ffffff) }; setPadding(dp(15),dp(13),dp(15),dp(13)) }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        firstBluetoothSetup=!intent.getBooleanExtra("skipBluetoothSetup",false) && !prefs.getBoolean("systemBluetoothSetupShown",false) && !prefs.contains("classicAddress")
         val spectrumCatalogVersion=prefs.getInt("spectrumCatalogVersion",0)
         if(spectrumCatalogVersion<3){
             val saved=prefs.getInt("spectrumEffect",0)
@@ -2779,14 +2820,14 @@ class MainActivity : Activity() {
             try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; labRestoreAppearance();render();sync() } catch(_:Exception){}
         }
     }
-    override fun onResume(){super.onResume();foreground=true;ensureA2dpProfile();autoSelectClassic();classic?.address?.let{if(LabLedService.desired(this,it) && !LabLedService.enabled(it) && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)LabLedService.start(this,it)};checkVoiceUpdate();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};if(wakeRequestedAt>0)scheduleWakeRead(powerEpoch);requestOriginalArtwork();main.removeCallbacks(batteryPoll)
+    override fun onResume(){super.onResume();foreground=true;ensureA2dpProfile();autoSelectClassic();handleBluetoothResume();classic?.address?.let{if(LabLedService.desired(this,it) && !LabLedService.enabled(it) && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)LabLedService.start(this,it)};checkVoiceUpdate();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};if(wakeRequestedAt>0)scheduleWakeRead(powerEpoch);requestOriginalArtwork();main.removeCallbacks(batteryPoll)
         // On an active audio route, establish control before the slower identity reads.
         if(classic!=null && routedToSpeaker() && !powerRequestedOff && wakeRequestedAt==0L){
             recoveryDueAt=0L
             autoVolumeRecovery()
         }
         main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){cancelMediaHold();labVoiceWaitToken++;labVoiceWaiting=false;labVoiceReading=false;labVoiceStop?.invoke();foreground=false;stopScan();cancelWakeProbe();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
+    override fun onPause(){manualWakeGeneration++;cancelMediaHold();labVoiceWaitToken++;labVoiceWaiting=false;labVoiceReading=false;labVoiceStop?.invoke();foreground=false;stopScan();cancelWakeProbe();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
         window.statusBarColor=base
@@ -2830,6 +2871,14 @@ class MainActivity : Activity() {
         nameRow.addWeight(title)
         powerButton=button(""){toggleSpeakerPower()}.apply{contentDescription="Nguồn loa";setOnLongClickListener{powerDialog();true};textSize=27f;minWidth=0;minimumWidth=0;setPadding(0,0,0,0)}
         if(prefs.getBoolean("swapMainButtons",false)){nameRow.addView(powerButton,0,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)));nameRow.addView(micButton,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)))}else nameRow.addView(powerButton,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)))
+        reconnectButton=button(""){openSystemBluetooth()}.apply{
+            contentDescription=ui("Kết nối Bluetooth")
+            tooltipText=ui("Kết nối Bluetooth")
+            minWidth=0;minimumWidth=0;setPadding(0,0,0,0)
+            icon(this,"handoff",Color.WHITE,23)
+        }
+        val powerIndex=nameRow.indexOfChild(powerButton)
+        nameRow.addView(reconnectButton,if(prefs.getBoolean("swapMainButtons",false))powerIndex+1 else powerIndex,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)).apply{marginStart=dp(4);marginEnd=dp(4)})
         hero.addBlock(nameRow,2);status.gravity=Gravity.CENTER;status.maxLines=2;status.visibility=View.GONE;hero.addBlock(status,2);bindName();addTimerLabel(hero)
         installHold(artPlus,1);installHold(artMinus,-1)
         val media=card().apply{setPadding(dp(14),dp(10),dp(14),dp(9))}
@@ -3063,6 +3112,10 @@ class MainActivity : Activity() {
         }
         powerButton.contentDescription=if(turningOff)"Đang tắt loa, chờ ngắt kết nối" else if(loading)"Đang bật loa, chờ xác nhận kết nối" else if(wantsOff())"Tắt loa" else "Bật loa"
         powerButton.isEnabled=userPowerReady()
+        if(::reconnectButton.isInitialized){
+            icon(reconnectButton,"handoff",if(routedToSpeaker())accent else Color.WHITE,23)
+            reconnectButton.isEnabled=true
+        }
         scheduleWakeUi()
         speakerArt.isEnabled=true
         classic?.address?.let{address->if(prefs.getString("widgetName."+address,null)!=displayName())prefs.edit().putString("widgetName."+address,displayName()).apply()}
@@ -3715,7 +3768,7 @@ class MainActivity : Activity() {
         recoveryEpoch++
         if(ScheduleService.running){feedback("Đang thực hiện lịch nền.");return}
         bleTrace("Power request: "+(if(on)"WAKE" else "OFF"))
-        if(classic==null && !autoSelectClassic(true)){bleTrace("Power blocked: no Classic selection");choose();return}
+        if(classic==null && !autoSelectClassic(true)){bleTrace("Power blocked: no Classic selection");if(on)openSystemBluetooth() else choose();return}
         if(activePower!=null || scanCallback!=null || waitingForOff())return
         if(!on && wakeRequestedAt!=0L){
             bleTrace("OFF preempts passive wake recovery")
@@ -3726,7 +3779,8 @@ class MainActivity : Activity() {
         if(busy || gattBusy){queuedPower=on;if(passiveVolumeSocket)runCatching{socket?.close()};desiredVolume.set(-1);main.removeCallbacks(liveStart);liveScheduled=false;stopHolds();bleTrace("Power queued: Classic/GATT busy");note("Đã xếp lệnh nguồn.");sync();return}
         powerEpoch++;stopHolds();desiredVolume.set(-1);pendingRelative=0;queuedMute=false
         wakeRequestedAt=0;wakeReconnectNeeded=false;cancelWakeProbe()
-        if(on){if(routedToSpeaker()){recoverWakeConnection()}else wake();return}
+        if(on){if(routedToSpeaker()){recoverWakeConnection()}else {armManualWakeFallback(25000L);wake()};return}
+        manualWakeGeneration++
         idleSince=0
         if(micState!=0)stopMic()
         withPermission {
