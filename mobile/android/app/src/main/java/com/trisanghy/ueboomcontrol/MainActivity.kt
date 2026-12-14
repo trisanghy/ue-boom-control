@@ -578,6 +578,27 @@ class MainActivity : Activity() {
         main.postDelayed({if(!destroyed && powerEpoch==token)sync()},45100L)
         sync()
     }
+    // Explicit user action only. Reuse the verified bonded speaker and learned local
+    // host; never send OFF or try a guessed host to obtain an audio connection.
+    private fun connectToThisPhone() = withPermission {
+        if(destroyed || !foreground)return@withPermission
+        if(classic==null && !autoSelectClassic(true)){chooseClassic();return@withPermission}
+        val selected=classic ?: return@withPermission
+        if(selected.bondState!=BluetoothDevice.BOND_BONDED){feedback("Loa chưa ghép đôi.");return@withPermission}
+        if(!powerReady() || connectionBusy() || labHciCapture){feedback("Bluetooth đang bận. Thử lại sau.");return@withPermission}
+        if(routedToSpeaker() && freshVolumeEvidence()){feedback("Loa đã kết nối với máy này.");return@withPermission}
+        val host=selected.address.takeIf{preferDirectVolume(it)}?.let{prefs.getString("lab.wakeHost."+it,null)}
+        val verified=linkedBle()
+        val targeted=host!=null && Protocol.wakePayload(host).take(6).any{it!=0.toByte()}
+        if(!routedToSpeaker() && targeted && verified!=null){
+            feedback("Đang thử kết nối loa về máy này…")
+            // Existing UE-style targeted WAKE, not an established source-switch command.
+            requestPower(true)
+        }else{
+            feedback("Đang kết nối lại loa…")
+            recoverWakeConnection()
+        }
+    }
     private fun wakeReconnectMenu(){
         if(classic==null)return
         showChoices("Kết nối lại loa","Loa có thể đã bật nhưng chưa kết nối với điện thoại này. Không cần xóa ghép đôi.",listOf(
@@ -4612,6 +4633,7 @@ class MainActivity : Activity() {
     private lateinit var volumeLabel: TextView
     private lateinit var volumeSlider: SeekBar
     private lateinit var powerButton: Button
+    private lateinit var reconnectButton: Button
     private lateinit var selectButton: Button
     private lateinit var refreshButton: Button
     private lateinit var muteButton: Button
@@ -4816,6 +4838,15 @@ class MainActivity : Activity() {
         nameRow.addWeight(title)
         powerButton=button(""){toggleSpeakerPower()}.apply{contentDescription="Nguồn loa";setOnLongClickListener{powerDialog();true};textSize=27f;minWidth=0;minimumWidth=0;setPadding(0,0,0,0)}
         if(prefs.getBoolean("swapMainButtons",false)){nameRow.addView(powerButton,0,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)));nameRow.addView(micButton,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)))}else nameRow.addView(powerButton,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)))
+        reconnectButton=button(""){connectToThisPhone()}.apply{
+            contentDescription=ui("Kết nối về máy này")
+            if(Build.VERSION.SDK_INT>=26)tooltipText=ui("Kết nối về máy này")
+            minWidth=0;minimumWidth=0;setPadding(0,0,0,0)
+            setOnLongClickListener{wakeReconnectMenu();true}
+            icon(this,"handoff",Color.WHITE,23)
+        }
+        val powerIndex=nameRow.indexOfChild(powerButton)
+        nameRow.addView(reconnectButton,if(prefs.getBoolean("swapMainButtons",false))powerIndex+1 else powerIndex,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)).apply{marginStart=dp(4);marginEnd=dp(4)})
         hero.addBlock(nameRow,2);status.gravity=Gravity.CENTER;status.maxLines=2;status.visibility=View.GONE;hero.addBlock(status,2);bindName();addTimerLabel(hero)
         installHold(artPlus,1);installHold(artMinus,-1)
         val media=card().apply{setPadding(dp(14),dp(10),dp(14),dp(9))}
@@ -5027,6 +5058,11 @@ class MainActivity : Activity() {
         }
         powerButton.contentDescription=if(turningOff)"Đang tắt loa, chờ ngắt kết nối" else if(loading)"Đang bật loa, chờ xác nhận kết nối" else if(wantsOff())"Tắt loa" else "Bật loa"
         powerButton.isEnabled=userPowerReady()
+        if(::reconnectButton.isInitialized){
+            val connectedHere=routedToSpeaker() && freshVolumeEvidence()
+            icon(reconnectButton,"handoff",if(connectedHere)accent else 0xffa6afc3.toInt(),23)
+            reconnectButton.isEnabled=powerReady() && !connectionBusy() && !labHciCapture
+        }
         scheduleWakeUi()
         speakerArt.isEnabled=true
     }
