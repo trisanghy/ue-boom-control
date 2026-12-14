@@ -14,12 +14,12 @@ Native speaker control for macOS, Android and iOS, focused on Ultimate Ears BOOM
 | Platform / channel | Version | Direct download |
 |---|---|---|
 | Android 8+ · Stable | 0.4.103 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.103/BOOM-Control-0.4.103.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.103) |
-| Android 8+ · Mobile Preview | 0.4.104 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.104/BOOM-Control-0.4.104.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.104) |
-| Android · separate LAB app | LAB.115 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/lab-android-v0.4.35-lab.115/BOOM-Control-0.4.35-lab.115.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-android-v0.4.35-lab.115) |
+| Android 8+ · Mobile Preview | 0.4.105 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.105/BOOM-Control-0.4.105.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.105) |
+| Android · separate LAB app | LAB.116 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/lab-android-v0.4.35-lab.116/BOOM-Control-0.4.35-lab.116.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-android-v0.4.35-lab.116) |
 | macOS 13+, Apple Silicon · Stable | 0.4.53 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.53/UE-Boom-Control-arm64.dmg) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-v0.4.53) |
 | macOS · Preview | 0.4.64 (build 1002001) | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-preview-v0.4.64-build1002001/UE-Boom-Control-arm64.dmg) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-preview-v0.4.64-build1002001) |
 | iOS 16+ · Preview | 0.3.24 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.24/BOOM-Control-0.3.24-unsigned.ipa) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-ios-v0.3.24) |
-| iOS · separate LAB app | 0.3.9 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/download/lab-ios-v0.3.9/BOOM-Control-LAB-unsigned.ipa) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-ios-v0.3.9) |
+| iOS · separate LAB app | 0.3.10 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/download/lab-ios-v0.3.10/BOOM-Control-LAB-unsigned.ipa) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-ios-v0.3.10) |
 
 **Already installed on Android?** Use Settings → Check for updates. Prefer your selected channel; Stable can also offer Mobile Preview. Do not uninstall a compatible installation. LAB uses a separate package ID. An available release is not proof of physical Bluetooth testing; consult its release notes. iOS unsigned IPA requires external signing.
 
