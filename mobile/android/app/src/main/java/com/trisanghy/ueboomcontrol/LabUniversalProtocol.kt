@@ -15,14 +15,28 @@ internal object LabUniversalProtocol {
         // Experimental writes require an exact documented model/firmware and a live baseline.
         val eqWrite:Boolean get()=(id==8 && firmware=="1.4.38") || (id==9 && firmware=="1.6.45")
         val standbyWrite:Boolean get()=id==4 && firmware=="2.4.7"
-        val groupRead:Boolean get()=id==9 && firmware=="1.6.45"
+        val capturedBoom3:Boolean get()=id==8 && firmware=="1.4.38"
+        val languageRead:Boolean get()=capturedBoom3
+        val groupRead:Boolean get()=capturedBoom3 || (id==9 && firmware=="1.6.45")
     }
     data class Level(val raw:Int,val maximum:Int)
     data class Eq(val preset:Int,val bands:List<Int>)
+    enum class LedMode(val code:Int,val title:String){
+        OFF(0,"Tắt đèn"), SOLID(1,"Sáng liên tục"), SLOW(2,"Nháy chậm"), FAST(3,"Nháy nhanh")
+    }
     data class Group(val state:Int,val audioOption:Int)
+    data class Language(val selected:Int,val supported:List<Int>)
+    // Label mapping inferred from the official menu order and the 00/01/02/03 capture.
+    val languages=listOf("English · Tiếng Anh","Français · Tiếng Pháp","Español · Tiếng Tây Ban Nha","Deutsch · Tiếng Đức")
     class Rejected(val status:Int):IOException("Loa từ chối lệnh: $status")
     val presets=listOf("Out Loud","Vocal","Intimate","Bass Boost","Custom")
     fun candidate(model:String?)=model in listOf("BOOM","BOOM 2","BOOM 3","MEGABOOM","MEGABOOM 3")
+    fun eqMenuAvailable(model:String?)=model in listOf("BOOM 3","MEGABOOM 3")
+    // Only a UI hint. Session.identify remains mandatory before every command.
+    fun menuHint(model:String?,firmware:String?):Profile?{
+        val id=when(model){"MEGABOOM"->3;"BOOM 2"->4;"BOOM 3"->8;"MEGABOOM 3"->9;else->return null}
+        return Profile(id,firmware?.takeIf{it.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+"))})
+    }
     private fun u(b:Byte)=b.toInt() and 255
     internal fun packet(code:Int,body:ByteArray=byteArrayOf()):ByteArray {
         require(code in 0..65535 && body.size<=253)
@@ -35,15 +49,27 @@ internal object LabUniversalProtocol {
             return ByteArray(n){next().toByte()}
         }
         private fun exchange(code:Int,expected:Int?,body:ByteArray=byteArrayOf()):ByteArray {
-            out.write(packet(code,body));out.flush()
-            repeat(32){
-                val f=receive();val cmd=(u(f[0]) shl 8) or u(f[1])
+            val name=String.format(java.util.Locale.US,"%04X",code)
+            try{
+            fun send(){out.write(packet(code,body));out.flush()}
+            fun accept(f:ByteArray):ByteArray?{
+                val cmd=(u(f[0]) shl 8) or u(f[1])
                 if(cmd==0 && f.size==5 && ((u(f[2]) shl 8) or u(f[3]))==code){
                     val status=u(f[4]);if(status!=0)throw Rejected(status)
                     if(expected==null)return byteArrayOf()
-                }else if(expected!=null && cmd==expected)return f.copyOfRange(2,f.size)
+                }else if(expected!=null && cmd==expected){
+                    val payload=f.copyOfRange(2,f.size)
+                    LegacyQueryRetry.acknowledge(out,cmd)
+                    return payload
+                }
+                return null
             }
+            if(expected!=null)return LegacyQueryRetry.query(input,::send,::accept)
+            send()
+            repeat(32){accept(receive())?.let{return it}}
             throw IOException("Không có phản hồi đúng mã; không gửi lại")
+            }catch(e:Rejected){throw e}
+            catch(e:IOException){throw IOException("Lệnh "+name+": "+(e.message ?: "mất phản hồi"),e)}
         }
         private fun query(code:Int,expected:Int)=exchange(code,expected)
         private fun write(code:Int,body:ByteArray){exchange(code,null,body)}
@@ -95,9 +121,57 @@ internal object LabUniversalProtocol {
             val actual=bands(p);if(actual!=target)throw IOException("Dải EQ đọc lại không khớp; không gửi lại")
             return actual
         }
-        fun standby(p:Profile):Boolean {require(p.standbyWrite);return one(0x01b7,0x01b8,0..1)==1}
+        fun applyCustom(p:Profile,target:List<Int>):List<Int> {
+            require(p.eqWrite && target.size==5 && target.all{it in -128..127})
+            // Physical capture: SetEQTable ACK, immediately SetEQSetting(4)
+            // ACK, then readback. Do not insert a query between the two writes.
+            val before=eq(p)
+            if(before.preset!=4 || before.bands!=target){
+                write(0x018a,target.map{it.toByte()}.toByteArray())
+                write(0x0179,byteArrayOf(4))
+            }
+            val actual=eq(p)
+            if(actual.bands!=target || actual.preset!=4)throw IOException("Custom đọc lại không khớp; không gửi lại")
+            return actual.bands
+        }
+        fun language(p:Profile):Language {
+            require(p.languageRead)
+            val current=one(0x0160,0x0161,0..255)
+            val b=query(0x0196,0x0197)
+            if(b.size!=2)throw IOException("Danh sách ngôn ngữ chưa xác minh")
+            val mask=(u(b[0]) shl 8) or u(b[1])
+            val supported=languages.indices.filter{mask and (1 shl it)!=0}
+            if(current !in supported)throw IOException("Ngôn ngữ hiện tại chưa có trong bảng mã xác minh")
+            return Language(current,supported)
+        }
+        fun setLanguage(p:Profile,target:Int):Language {
+            require(p.languageRead && target in languages.indices)
+            val before=language(p)
+            require(target in before.supported){"Loa không báo hỗ trợ ngôn ngữ này"}
+            if(before.selected==target)return before
+            write(0x0162,byteArrayOf(target.toByte()))
+            // Original app follows language write with 016B. Voice preview is a
+            // separate existing action; verify stored language before preview.
+            val actual=language(p)
+            if(actual.selected!=target)throw IOException("Đọc lại ngôn ngữ không khớp; không gửi lại")
+            return actual
+        }
+        fun setLanguageAndAnnounce(p:Profile,target:Int):Pair<Language,Boolean>{
+            val actual=setLanguage(p,target)
+            val spoken=try{write(0x016b,byteArrayOf());true}catch(_:IOException){false}
+            return actual to spoken
+        }
+        fun xup(p:Profile):Boolean {require(p.capturedBoom3);return one(0x042a,0x042b,0..1)==1}
+        // Official APK 7.22.0.355 classes4.dex: LEDState OFF=0, SOLID=1,
+        // SLOW=2, FAST=3; LegacySPPDevice.setLEDState packs code as one byte.
+        fun setMagicLed(p:Profile,mode:LedMode){
+            require(p.capturedBoom3)
+            write(0x0441,byteArrayOf(mode.code.toByte()))
+        }
+        fun clearMagicLed(p:Profile)=setMagicLed(p,LedMode.OFF)
+        fun standby(p:Profile):Boolean {require(p.standbyWrite || p.capturedBoom3);return one(0x01b7,0x01b8,0..1)==1}
         fun setStandby(p:Profile,on:Boolean):Boolean {
-            require(p.standbyWrite)
+            require(p.standbyWrite || (p.capturedBoom3 && on))
             if(standby(p)==on)return on
             write(0x01b9,byteArrayOf(if(on)1 else 0))
             val actual=standby(p);if(actual!=on)throw IOException("Standby đọc lại không khớp; không gửi lại")
