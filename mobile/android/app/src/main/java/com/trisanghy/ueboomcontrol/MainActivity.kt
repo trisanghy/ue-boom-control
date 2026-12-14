@@ -538,7 +538,7 @@ class MainActivity : Activity() {
         if(busy || gattBusy || activePower!=null || queuedPower!=null || ScheduleService.running || LabLedService.inFlight){
             feedback("Bluetooth đang bận. Thử lại sau.");return
         }
-        stopMagic();cancelWakeProbe()
+        cancelWakeProbe()
         recoveryEpoch++;val token=++powerEpoch
         powerRequestedOff=false;offRequestedAt=0;offSettled=false
         wakeRequestedAt=SystemClock.elapsedRealtime();wakeProbeAttempts=0;wakeReconnectNeeded=false
