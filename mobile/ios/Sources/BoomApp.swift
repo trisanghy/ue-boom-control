@@ -51,6 +51,34 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     @Published var name = "BOOM 3"
     @Published var status = "Chưa chọn loa"
     @Published var battery: Int?
+    private let voicePack = BoomVoicePack()
+    @Published private(set) var voiceProgress: Int?
+    @Published private(set) var voiceError = false
+    @Published private(set) var vietnameseVoice = UserDefaults.standard.bool(forKey: "boom.voice.vi")
+    private var speakTarget: UUID?
+    func selectVietnameseVoice() {
+        voiceError = false
+        voicePack.update(force: true, progress: { [weak self] in self?.voiceProgress = $0 }, finished: { [weak self] ok in
+            guard let self = self else { return }
+            self.voiceError = !ok && !self.voicePack.ready
+            if ok || self.voicePack.ready {
+                self.vietnameseVoice = true; UserDefaults.standard.set(true, forKey: "boom.voice.vi")
+                self.speakBattery()
+            }
+        })
+    }
+    func disableVoice() {
+        vietnameseVoice = false; UserDefaults.standard.set(false, forKey: "boom.voice.vi")
+        voicePack.stop(); voicePack.remove()
+    }
+    func checkVoiceUpdate() {
+        if vietnameseVoice { voicePack.update(force: false, progress: { _ in }, finished: { _ in }) }
+    }
+    func speakBattery() {
+        guard vietnameseVoice, voicePack.ready, !voicePack.busy, let id = savedID,
+              matchedAudioRoute, !writing, !scanning, draining == nil, !powerBusy, foreground, central.state == .poweredOn else { return }
+        speakTarget = id; refreshBattery()
+    }
     @Published private(set) var batteryHistory: [BatteryObservation] = []
     private func historyKey(_ id: UUID) -> String { "boom.battery.history." + id.uuidString }
     private func loadHistory(_ id: UUID) {
@@ -105,6 +133,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         ((!writing && draining == nil) || batteryInFlight || (!writing && draining != nil))
     }
     func tick() {
+        if foreground { checkVoiceUpdate() }
         if intent.sentAt != nil && !intent.fresh(now: now) { intent.reset() }
         if let _ = draining, drainingPeripheral?.state == .disconnected { drainToken = UUID(); draining = nil; drainingPeripheral = nil }
         if !writing && draining == nil && queuedPower != nil { runQueuedPower() }
@@ -353,6 +382,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         }
     }
     private func finish(_ message: String) {
+        speakTarget = nil
         operationToken = UUID(); let p = target; let close = ownsConnection
         target = nil; ownsConnection = false; submitted = false; writing = false; powerInFlight = nil
         identityReads = []; identityReading = nil; identityCode = nil
@@ -529,8 +559,13 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             let readAt = Date()
             battery = Int(v); batteryUpdatedAt = readAt; batteryPoll.markSuccess(target: peripheral.identifier, now: readAt)
             recordBattery(Int(v), id: peripheral.identifier, at: readAt)
-            finish("Pin loa: \(v)% (BLE)")
-        } else { finish("Đọc pin thất bại: \(error?.localizedDescription ?? "dữ liệu không hợp lệ")") }
+            let speak = speakTarget == peripheral.identifier
+            speakTarget = nil
+            if speak {
+                finish("")
+                voicePack.speak(Int(v), route: { [weak self] in self?.matchedAudioRoute == true && self?.savedID == peripheral.identifier })
+            } else { finish("Pin loa: \(v)% (BLE)") }
+        } else { let silent = speakTarget != nil; speakTarget = nil; finish(silent ? "" : "Đọc pin thất bại: \(error?.localizedDescription ?? "dữ liệu không hợp lệ")") }
     }
     func setPower(_ on: Bool) {
         guard powerReady else { note = "Đang xử lý lệnh nguồn."; return }
@@ -655,7 +690,7 @@ struct Home: View {
         return Button {
             tap()
             if !ble.hasSelection { openDevices() }
-            else { ble.refreshBattery() }
+            else { if ble.vietnameseVoice { ble.speakBattery() } else { ble.refreshBattery() } }
         } label: {
             HStack(spacing: 4) {
                 HStack(spacing: 1) {
@@ -753,7 +788,7 @@ struct Home: View {
     private var utilities: some View {
         card {
             section("Tiện ích loa")
-            action("Đọc % pin") { ble.refreshBattery() }
+            action("Đọc % pin") { if ble.vietnameseVoice { ble.speakBattery() } else { ble.refreshBattery() } }
             action("Đổi giao diện loa", detail: finish.name) { sheet = .appearance }
             action("Mở giao diện mở rộng") { switchMode(true) }
         }
@@ -859,7 +894,7 @@ struct Home: View {
             section("Điều khiển loa")
             card {
                 Toggle(tr("Tự cập nhật pin"), isOn: $autoBattery)
-                action("Đọc pin") { ble.refreshBattery() }
+                action("Đọc pin") { if ble.vietnameseVoice { ble.speakBattery() } else { ble.refreshBattery() } }
                 action("Đọc model, màu và firmware", detail: ble.identityDescription) { ble.readIdentity() }
                 ForEach(ble.identityFields.keys.sorted(), id: \.self) { field in
                     Text(tr(field + ": " + (ble.identityFields[field] ?? "—"))).font(.caption).foregroundStyle(.white)
@@ -879,11 +914,19 @@ struct Home: View {
             section("Ngôn ngữ loa")
             card {
                 HStack {
-                    Text(appLanguage == "vi" ? "Ngôn ngữ hiện tại" : ExtraUILanguage.text("Current language", appLanguage))
+                    Text(tr("Ngôn ngữ hiện tại"))
                     Spacer()
-                    Text(appLanguage == "vi" ? "Chưa đọc được" : ExtraUILanguage.text("Unavailable", appLanguage)).foregroundStyle(.secondary)
+                    Text(ble.vietnameseVoice ? "Tiếng Việt" : tr("Giọng loa mặc định")).foregroundStyle(.secondary)
                 }.font(.caption)
-                Text(appLanguage == "vi" ? "iOS chưa có kênh điều khiển giọng loa đã xác minh." : ExtraUILanguage.text("No verified iOS transport for speaker voice.", appLanguage)).font(.caption2).foregroundStyle(.secondary)
+                if let value = ble.voiceProgress {
+                    Text(tr("Đang tải gói ngôn ngữ") + " · \(value)%").font(.caption.monospacedDigit())
+                    ProgressView(value: Double(value), total: 100)
+                } else {
+                    action("Tiếng Việt · tải gói mới nhất") { ble.selectVietnameseVoice() }
+                    action("Giọng loa mặc định") { ble.disableVoice() }
+                }
+                if ble.voiceError { Text(tr("Chưa tải được gói ngôn ngữ")).font(.caption).foregroundStyle(.secondary) }
+                Text(tr("Tiếng Việt phát qua ứng dụng. iOS chưa hỗ trợ đổi giọng tích hợp trong loa.")).font(.caption2).foregroundStyle(.secondary)
             }
             section("Cập nhật ứng dụng")
             card {
