@@ -1,0 +1,93 @@
+name: Promote verified mobile stable 0.4.82
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/stable-mobile-0482.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: stable-mobile-main
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+      ANDROID_SOURCE: fa0a899a676767dc7b332795d6876ee795063a0e
+      IOS_SOURCE: e48f1fe91341f88c22f28bd9acdebd60a5dcbf42
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact mobile sources and required CI gates
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$ANDROID_SOURCE" "$IOS_SOURCE"
+          git diff --exit-code "$ANDROID_SOURCE" HEAD -- mobile/android mobile/prepare-artwork.py ue-boom-control/assets/approved/v1
+          git diff --exit-code "$IOS_SOURCE" HEAD -- mobile/ios mobile/prepare-artwork.py ue-boom-control/assets/approved/v1
+          python3 - <<'PY'
+          import re, subprocess, pathlib
+          def catalog(s):
+              return (re.search(r'static let ids = \[(.*?)\]',s).group(1),re.search(r'static let revision = "([0-9a-f]+)"',s).group(1),re.findall(r'\.init\(id: "[^"]+", name: "[^"]+", localName: "[^"]+", fabric: 0x[0-9a-f]+, cap: 0x[0-9a-f]+, button: 0x[0-9a-f]+, group:',s))
+          p='ue-boom-control/Sources/Main.swift'
+          import os
+          for ref in [os.environ['ANDROID_SOURCE'],os.environ['IOS_SOURCE']]:
+              assert catalog(pathlib.Path(p).read_text()) == catalog(subprocess.check_output(['git','show',ref+':'+p],text=True))
+          PY
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49259475760" --jq .head_sha)" = "$ANDROID_SOURCE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49248270732" --jq .head_sha)" = "$IOS_SOURCE"
+          for step in 'Compile and test Android before signing' 'Build signed Android APK' 'Verify and package APK' 'Publish verified Android update'; do
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/151549507277" --jq ".steps[] | select(.name == \"$step\") | .conclusion")" = success
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/151511601867" --jq .conclusion)" = success
+          grep -q 'versionName = "0.4.82"' mobile/android/app/build.gradle.kts
+          grep -q 'MARKETING_VERSION: "0.3.21"' mobile/ios/project.yml
+      - uses: actions/download-artifact@v4
+        with:
+          name: BOOM-Control-Android-0.4.82
+          run-id: 49259475760
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/android-ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: BOOM-Control-iOS-0.3.21-unsigned
+          run-id: 49248270732
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/ios-ci
+      - name: Verify exact published files against CI artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apk" "$RUNNER_TEMP/ipa"
+          gh release download android-v0.4.82 --pattern 'BOOM-Control-0.4.82.apk' --pattern SHA256SUMS.txt --pattern SIGNING.txt --dir "$RUNNER_TEMP/apk"
+          gh release download ios-v0.3.21 --pattern 'BOOM-Control-0.3.21-unsigned.ipa' --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/ipa"
+          cd "$RUNNER_TEMP/apk"
+          sha256sum -c SHA256SUMS.txt
+          cmp BOOM-Control-0.4.82.apk "$RUNNER_TEMP/android-ci/BOOM-Control-0.4.82.apk"
+          signer="${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/35.0.0/apksigner"
+          if [ ! -x "$signer" ]; then "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"; fi
+          "$signer" verify --print-certs BOOM-Control-0.4.82.apk | tee verified-signing.txt
+          grep -qi '99a1c5761361183489f60ad953f987de3144a00187da1f3a64df967bd4e7a53f' verified-signing.txt
+          cd "$RUNNER_TEMP/ipa"
+          sha256sum -c SHA256SUMS.txt
+          cmp BOOM-Control-0.3.21-unsigned.ipa "$RUNNER_TEMP/ios-ci/BOOM-Control-0.3.21-unsigned.ipa"
+          unzip -t BOOM-Control-0.3.21-unsigned.ipa
+      - name: Promote original Android release and publish main stable bundle
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          gh release edit android-v0.4.82 --draft=false --prerelease=false --latest --title "BOOM Control Android 0.4.82 — Stable" --notes "Signed APK retained byte-for-byte. Android CI compile, unit tests, packaging and signing passed at $ANDROID_SOURCE; screenshot emulator step failed. Source promoted to main $GITHUB_SHA. Physical support remains model/firmware dependent."
+          test "$(gh release view android-v0.4.82 --json isPrerelease,isDraft --jq '.isPrerelease or .isDraft')" = false
+          # iOS remains an explicitly unsigned preview, not a signed stable app.
+          dir="$RUNNER_TEMP/mobile-stable"
+          mkdir -p "$dir"
+          cp "$RUNNER_TEMP/apk/BOOM-Control-0.4.82.apk" "$RUNNER_TEMP/ipa/BOOM-Control-0.3.21-unsigned.ipa" "$dir/"
+          cd "$dir"
+          sha256sum *.apk *.ipa > SHA256SUMS.txt
+          if gh release view mobile-stable-v0.4.82 >/dev/null 2>&1; then
+            mkdir -p existing
+            gh release download mobile-stable-v0.4.82 --pattern SHA256SUMS.txt --dir existing
+            cmp SHA256SUMS.txt existing/SHA256SUMS.txt
+          else
+            gh release create mobile-stable-v0.4.82 *.apk *.ipa SHA256SUMS.txt --target "$GITHUB_SHA" --title "BOOM Control Mobile 0.4.82 — Stable Android + iOS preview" --latest=false --notes "Main source $GITHUB_SHA. Android 0.4.82 signed stable; iOS 0.3.21 unsigned preview requires external signing, no LED control on iOS. Android emulator screenshot failure is not a successful screenshot test. No physical Bluetooth test in CI."
+          fi

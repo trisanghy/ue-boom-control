@@ -8,15 +8,15 @@ Native speaker control for macOS, Android and iOS, focused on Ultimate Ears BOOM
 
 ## Install
 
-**Stable:** macOS 0.4.49 and Android 0.4.55 are published as stable releases, with source on `main`. iOS remains a preview. [Stable verification](https://github.com/trisanghy/ue-boom-control/actions/runs/49104614933).
+**Mobile on main:** Android 0.4.82 (compiled, tested and signed; emulator screenshot step failed) and iOS 0.3.21 (unsigned preview). [Stable promotion workflow](https://github.com/trisanghy/ue-boom-control/actions/workflows/stable-mobile-0482.yml). Existing macOS stable 0.4.49 is unchanged.
 
 | Platform | Verified release at documentation update | Download |
 |---|---|---|
 | macOS 13+, Apple Silicon | 0.4.49 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.49/UE-Boom-Control-arm64.dmg) |
-| Android 8+ | 0.4.55 | [APK release](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.55) |
-| iOS 16+ | 0.3.12 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.12) |
+| Android 8+ | 0.4.82 | [APK release](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.82) |
+| iOS 16+ | 0.3.21 | [Unsigned IPA](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.21) |
 
-Android 0.4.55 passed CI (APK 12.46 MiB); see Releases for verified downloads. Versions are independent.
+Android 0.4.82 passed compilation, unit tests and signing checks; emulator screenshot step failed. Music LED supports BOOM 3 firmware 1.4.38, not iOS. Platform versions are independent.
 
 <!-- UE_BUILD_BEGIN -->
 **Latest successful branch build: 0.4.50** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49237240970) · Source `a467df096350`

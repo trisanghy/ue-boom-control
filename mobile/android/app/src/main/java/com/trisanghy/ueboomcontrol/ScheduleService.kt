@@ -46,10 +46,11 @@ class ScheduleService:Service(){
     private var ready=false
     private var quickAction:String?=null
     private val history by lazy{BatteryHistory(this)}
+    private fun trustedBle(address:String,key:String)=LabAutoSelection.trustedBinding(address,prefs.getString(key+address,null),prefs.getString("lab.ble.proof."+key+address,null))
     private fun monitorAddress():String?{
         if(!prefs.getBoolean("backgroundBattery",true) || !hasPermission())return null
         val address=prefs.getString("classicAddress",null) ?: return null
-        return address.takeIf{prefs.getString("batteryBLE."+it,null)!=null || prefs.getString("verifiedBLE."+it,null)!=null}
+        return address.takeIf{trustedBle(it,"batteryBLE.")!=null || trustedBle(it,"verifiedBLE.")!=null}
     }
     private val poll=object:Runnable{override fun run(){tick();main.postDelayed(this,15000)}}
     override fun onBind(intent:Intent?)=null
@@ -104,7 +105,7 @@ class ScheduleService:Service(){
                 }.onFailure{android.util.Log.w("BOOM","Alarm scheduling",it)}
             }
         }else if(armedAt!=0L){alarm.cancel(pending);armedAt=0L}
-        if(uiForeground || uiBusy || running)return
+        if(uiForeground || uiBusy || running || LabLedService.inFlight)return
         val command=quickAction
         if(command!=null){
             quickAction=null
@@ -152,7 +153,7 @@ class ScheduleService:Service(){
         }
     }
     private fun runBackground(action:String,address:String,task:()->Unit){
-        if(running)return
+        if(running || LabLedService.inFlight)return
         running=true
         worker.execute{
             var lock:PowerManager.WakeLock?=null
@@ -169,18 +170,17 @@ class ScheduleService:Service(){
     }
     private fun sampleBattery(address:String){
         if(prefs.getString("classicAddress",null)!=address || adapter?.isEnabled!=true)return
-        val ble=prefs.getString("verifiedBLE."+address,null) ?: prefs.getString("batteryBLE."+address,null) ?: return
+        val ble=trustedBle(address,"verifiedBLE.") ?: trustedBle(address,"batteryBLE.") ?: return
         val device=adapter.getRemoteDevice(ble)
         val latch=CountDownLatch(1)
         val result=java.util.concurrent.atomic.AtomicInteger(-1)
         val id=UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
-        val serviceId=UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
         val callback=object:BluetoothGattCallback(){
             override fun onConnectionStateChange(g:BluetoothGatt,status:Int,newState:Int){
                 if(status==BluetoothGatt.GATT_SUCCESS && newState==BluetoothProfile.STATE_CONNECTED){if(!g.discoverServices())latch.countDown()}else latch.countDown()
             }
             override fun onServicesDiscovered(g:BluetoothGatt,status:Int){
-                val c=g.getService(serviceId)?.getCharacteristic(id)
+                val c=SpeakerGatt.battery(g)
                 if(status!=BluetoothGatt.GATT_SUCCESS || c==null || !g.readCharacteristic(c))latch.countDown()
             }
             private fun read(c:BluetoothGattCharacteristic,bytes:ByteArray?,status:Int){
@@ -211,11 +211,20 @@ class ScheduleService:Service(){
         when(item.action){
             "on","off"->{
                 if(item.action=="on" && routed)return
-                val ble=prefs.getString("verifiedBLE."+item.address,null)
+                val ble=trustedBle(item.address,"verifiedBLE.")
                 if(item.action=="off" && (ble!=null || routed))PowerOffMedia.pause(this,item.address)
-                if(ble!=null){sendBle(adapter.getRemoteDevice(ble),item.action=="on");return}
-                require(item.action=="off" && routed){"Chưa xác minh BLE cho loa"}
-                classic(device){socket->Protocol.ack(socket.inputStream,socket.outputStream,byteArrayOf(2,1,0xb6.toByte()))}
+                val model=LabIdentity.lookup(prefs.getInt("lab.color."+item.address,-1))?.model
+                    ?: SpeakerModels.fromModelNumber(prefs.getString("lab.info.model."+item.address,null))
+                    ?: SpeakerModels.fromName(device.name)
+                val on=item.action=="on"
+                when(SpeakerTransport.powerRoute(model,on,ble!=null,routed)){
+                    SpeakerTransport.PowerRoute.LINKED_BLE->sendBle(adapter.getRemoteDevice(requireNotNull(ble)),on,item.address)
+                    SpeakerTransport.PowerRoute.PAIRED_BLE->{
+                        sendBle(device,on,item.address)
+                    }
+                    SpeakerTransport.PowerRoute.CLASSIC_OFF->classic(device){socket->Protocol.ack(socket.inputStream,socket.outputStream,byteArrayOf(2,1,0xb6.toByte()))}
+                    SpeakerTransport.PowerRoute.UNAVAILABLE->error("Chưa xác minh BLE cho loa")
+                }
             }
             "volume","mute","unmute"->{
                 require(routed){"Loa chưa kết nối âm thanh"}
@@ -241,7 +250,7 @@ class ScheduleService:Service(){
         val end=timeout.schedule({runCatching{socket.close()}},30,TimeUnit.SECONDS)
         try{socket.connect();action(socket)}finally{end.cancel(false);runCatching{socket.close()}}
     }
-    private fun sendBle(device:BluetoothDevice,on:Boolean){
+    private fun sendBle(device:BluetoothDevice,on:Boolean,owner:String){
         val latch=CountDownLatch(1)
         val id=UUID.fromString("C6D6DC0D-07F5-47EF-9B59-630622B01FD3")
         val submitted=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -253,8 +262,8 @@ class ScheduleService:Service(){
                 }else if(!submitted.get())latch.countDown()
             }
             override fun onServicesDiscovered(g:BluetoothGatt,status:Int){
-                if(status!=BluetoothGatt.GATT_SUCCESS){latch.countDown();return}
-                val c=g.services.flatMap{it.characteristics}.firstOrNull{it.uuid==id && it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0}
+                if(status!=BluetoothGatt.GATT_SUCCESS || prefs.getString("classicAddress",null)!=owner || !(LabAutoSelection.same(owner,device.address) || LabAutoSelection.same(trustedBle(owner,"verifiedBLE."),device.address))){latch.countDown();return}
+                val c=SpeakerGatt.power(g)
                 if(c==null){latch.countDown();return}
                 val type=if(c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE!=0)BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
                 val bytes=Protocol.automaticPower(on)

@@ -4,12 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SpectrumViewTest{
-    @Test fun twentyStylesAndSilence(){
-        assertEquals(22,SpectrumView.styles.distinct().size)
-        assertTrue(SpectrumView.styles.indices.none{SpectrumView.rendererEffect(it) in 12..15 || SpectrumView.rendererEffect(it)>=26})
+    @Test fun flatStylesAndSilence(){
+        assertEquals(12,SpectrumView.styles.distinct().size)
+        assertEquals(listOf(0,2,3,4,5,8,11,16,17,19,20,22),SpectrumView.styles.indices.map{SpectrumView.rendererEffect(it)})
         assertEquals(0,SpectrumView.migrateEffect(29))
-        assertEquals(16,SpectrumView.migrateEffect(20))
-        assertEquals(20,SpectrumView.rendererEffect(16))
+        assertEquals(10,SpectrumView.migrateEffect(20))
+        assertEquals(10,SpectrumView.migrateEffect(16,2))
+        assertEquals(20,SpectrumView.rendererEffect(10))
+        for(removed in listOf(1,6,7,9,10,14,17,19,20,21))assertEquals(0,SpectrumView.migrateEffect(removed,2))
+        assertEquals(3,SpectrumView.migrateEffect(4,2))
         val bands=SpectrumView.bands(ByteArray(1024),48000000)
         assertEquals(48,bands.size)
         assertTrue(bands.all{it==0f})

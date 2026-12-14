@@ -13,7 +13,59 @@ internal object BatteryCurve {
             return u*u*u*p0+3*u*u*t*c1+3*u*t*t*c2+t*t*t*p1
         }
     }
-    fun smooth(samples:List<BatterySample>):List<Segment>{
+    data class GraphSegment(val curve:Segment,val inferred:Boolean)
+    /** Display-only: connect every pair of valid recorded endpoints with shared
+     *  monotone tangents. Long gaps remain visibly estimated, never new readings. */
+    fun graph(samples:List<BatterySample>,voltage:Boolean=false):List<GraphSegment>{
+        val ordered=samples.filter{if(voltage)it.voltageMv?.let{v->v in 2500..5000}==true else it.percent in 0..100}
+            .sortedBy{it.at}.distinctBy{it.at}
+        val values=if(voltage)ordered.map{it.copy(percent=it.voltageMv!!)} else ordered
+        return smooth(values).mapIndexed{i,s->
+            val a=ordered[i];val b=ordered[i+1]
+            val inferred=if(voltage)b.at-a.at>BatteryAnalytics.MAX_GAP else BatteryAnalytics.graphLink(a,b)!=1
+            GraphSegment(s,inferred)
+        }
+    }
+    /**
+     * Presentation only: suppress small zigzags by retaining time-aware trend
+     * anchors, then soften shared tangents. The first/last readings remain exact.
+     * Raw readings, charge detection and forecasts never use this path.
+     */
+    fun displayGraph(samples:List<BatterySample>,voltage:Boolean=false):List<GraphSegment>{
+        val ordered=samples.filter{if(voltage)it.voltageMv?.let{v->v in 2500..5000}==true else it.percent in 0..100}
+            .sortedBy{it.at}.distinctBy{it.at}
+        val values=if(voltage)ordered.map{it.copy(percent=it.voltageMv!!)} else ordered
+        val anchors=trendAnchors(values,if(voltage)15.0 else 1.2)
+        return smooth(anchors,if(voltage)0.30 else 0.38).map{GraphSegment(it,false)}
+    }
+    // Iterative time-domain simplification; no recursion for long histories.
+    private fun trendAnchors(samples:List<BatterySample>,tolerance:Double):List<BatterySample>{
+        if(samples.size<=2)return samples
+        val keep=BooleanArray(samples.size)
+        keep[0]=true;keep[samples.lastIndex]=true
+        val pending=java.util.ArrayDeque<Pair<Int,Int>>()
+        pending.addLast(0 to samples.lastIndex)
+        while(pending.isNotEmpty()){
+            val (first,last)=pending.removeLast()
+            if(last-first<2)continue
+            val a=samples[first];val b=samples[last]
+            val span=(b.at-a.at).toDouble()
+            var maxError=tolerance
+            var split=-1
+            for(i in first+1 until last){
+                val s=samples[i]
+                val expected=a.percent+(b.percent-a.percent)*((s.at-a.at)/span)
+                val error=abs(s.percent-expected)
+                if(error>maxError){maxError=error;split=i}
+            }
+            if(split>=0){
+                keep[split]=true
+                pending.addLast(first to split);pending.addLast(split to last)
+            }
+        }
+        return samples.filterIndexed{i,_->keep[i]}
+    }
+    fun smooth(samples:List<BatterySample>,tension:Double=1.0):List<Segment>{
         if(samples.size<2)return emptyList()
         val n=samples.size
         val h=DoubleArray(n-1){(samples[it+1].at-samples[it].at)/60000.0}
@@ -49,6 +101,10 @@ internal object BatteryCurve {
             if(b<0)m[i+1]=0.0
             val total=m[i]/d[i]+m[i+1]/d[i]
             if(total>3.0){val scale=3.0/total;m[i]*=scale;m[i+1]*=scale}
+        }
+        if(n>2){
+            val softness=tension.coerceIn(0.0,1.0)
+            for(i in m.indices)m[i]*=softness
         }
         return d.indices.map{i->
             val a=samples[i];val b=samples[i+1]

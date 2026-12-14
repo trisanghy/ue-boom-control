@@ -4,19 +4,19 @@
 
 **Điều khiển loa Ultimate Ears từ Mac, Android và iPhone.** Một ứng dụng độc lập của Nguyễn Trí Sang (trisanghy), giao diện trực quan, tập trung vào BOOM 3.
 
-**Tiếng Việt** · [English](README.en.md) · [Tải ứng dụng](https://github.com/trisanghy/ue-boom-control/releases) · [CI](https://github.com/trisanghy/ue-boom-control/actions) · [Mã nguồn mobile](https://github.com/trisanghy/ue-boom-control/tree/experiment/mobile-ios-android/mobile)
+**Tiếng Việt** · [English](README.en.md) · [Tải ứng dụng](https://github.com/trisanghy/ue-boom-control/releases) · [CI](https://github.com/trisanghy/ue-boom-control/actions) · [Mã nguồn mobile](https://github.com/trisanghy/ue-boom-control/tree/main/mobile)
 
 ## Tải và cài đặt
 
-**Stable:** macOS 0.4.49 và Android 0.4.55 đã phát hành chính thức trên GitHub Releases; mã nguồn hai bản nằm trên `main`. iOS vẫn là preview. [CI xác minh stable](https://github.com/trisanghy/ue-boom-control/actions/runs/49104614933).
+**Mobile trên main:** Android 0.4.82 (APK đã build, test và ký; bước chụp ảnh giả lập chưa đạt), iOS 0.3.21 (IPA preview chưa ký). [Quy trình phát hành stable](https://github.com/trisanghy/ue-boom-control/actions/workflows/stable-mobile-0482.yml). macOS stable 0.4.49 giữ nguyên.
 
 | Nền tảng | Bản đã xác minh tại lần cập nhật tài liệu | Cách cài |
 |---|---|---|
 | macOS Apple Silicon | 0.4.49 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.49/UE-Boom-Control-arm64.dmg) |
-| Android 8+ | 0.4.55 | [APK](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.55) · [Các phiên bản mới](https://github.com/trisanghy/ue-boom-control/releases) |
-| iOS 16+ | 0.3.12 | [IPA chưa ký](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.12) |
+| Android 8+ | 0.4.82 | [APK](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.82) · [Các phiên bản mới](https://github.com/trisanghy/ue-boom-control/releases) |
+| iOS 16+ | 0.3.21 | [IPA chưa ký](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.21) |
 
-Android 0.4.55 đã qua CI, APK 12,46 MiB (13.062.024 byte). Xem Releases và Actions để biết bản đã công bố mới nhất, không tải bản chưa qua kiểm tra. Các phiên bản của ba nền tảng độc lập.
+Android 0.4.82 đã qua compile, unit test và kiểm tra chữ ký; ảnh giả lập chưa được xác nhận. Đèn theo nhạc hỗ trợ BOOM 3 firmware 1.4.38, chưa hỗ trợ iOS. Các phiên bản nền tảng độc lập.
 
 <!-- UE_BUILD_BEGIN -->
 **Bản CI thành công mới nhất trên nhánh: 0.4.50** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49237240970) · Source `a467df096350`

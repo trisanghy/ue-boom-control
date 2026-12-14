@@ -5,8 +5,12 @@ import android.graphics.Bitmap
 internal object CoverBlur {
     // Small three-pass box blur; processing stays on the media worker, not the UI thread.
     fun square(source:Bitmap):Bitmap{
-        val size=minOf(source.width,source.height)
-        val crop=Bitmap.createBitmap(source,(source.width-size)/2,(source.height-size)/2,size,size)
+        val bounds=CoverCropPolicy.square(source.width,source.height){x,y->
+            val pixel=source.getPixel(x,y)
+            (pixel ushr 24)<16 || (((pixel ushr 16) and 255)<=24 && ((pixel ushr 8) and 255)<=24 && (pixel and 255)<=24)
+        }
+        val size=bounds.size
+        val crop=Bitmap.createBitmap(source,bounds.x,bounds.y,size,size)
         return if(size>384)Bitmap.createScaledBitmap(crop,384,384,true) else crop
     }
     fun create(source:Bitmap):Bitmap{
