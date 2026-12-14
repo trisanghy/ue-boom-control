@@ -2381,6 +2381,24 @@ class MainActivity : Activity() {
     private fun stopMagic(){magicSession?.stop()}
     private var magicDialog:AlertDialog?=null
     private var magicStatusView:TextView?=null
+    private var magicTraceView:TextView?=null
+    private var magicTraceOwner:String?=null
+    private val magicTrace=ArrayDeque<String>()
+    private var magicFrameCount=0
+    private fun magicTraceText()="RX: "+magicFrameCount+" gói\n"+magicTrace.joinToString("\n")
+    private fun magicResetTrace(address:String){
+        magicTraceOwner=address;magicTrace.clear();magicFrameCount=0
+        magicTraceView?.text=magicTraceText()
+    }
+    private fun magicFrame(address:String,frame:ByteArray){
+        if(magicTraceOwner!=address)magicResetTrace(address)
+        magicFrameCount++
+        LabMagicButton.diagnostic(frame)?.let{
+            if(magicTrace.size>=12)magicTrace.removeFirst()
+            magicTrace.addLast(it)
+        }
+        magicTraceView?.text=magicTraceText()
+    }
     private fun magicDialogsAllowed()=themedDialogs.all{it===settingsDialog || it===magicDialog}
     private fun magicReport(address:String,message:String){
         magicLastAddress=address;magicLastMessage=message
@@ -2393,6 +2411,14 @@ class MainActivity : Activity() {
         panel.addBlock(label("Nhấn 1 lần: phát/tạm dừng · 2 lần: chuyển bài. Giữ nút: nghe sự kiện thử nghiệm khi app mở.",12f,0xffb6c7ca.toInt()),0)
         val status=label(if(magicLastAddress==device.address)magicLastMessage else "Chưa kiểm tra trên loa này",12f,Color.WHITE)
         panel.addBlock(status,8)
+        if(magicTraceOwner!=device.address)magicResetTrace(device.address)
+        val trace=label(magicTraceText(),11f,Color.WHITE).apply{setTextIsSelectable(true)}
+        panel.addBlock(trace,6)
+        panel.addBlock(button("Sao chép dữ liệu Magic",false){
+            val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Magic Button LAB",magicLastMessage+"\n"+magicTraceText()))
+            Toast.makeText(this,"Đã sao chép dữ liệu Magic",Toast.LENGTH_SHORT).show()
+        },4)
         val options=column();panel.addBlock(options,4)
         val dialog=AlertDialog.Builder(this).setTitle("Magic Button · LAB").setView(ScrollView(this).apply{addView(panel)}).setNegativeButton("Đóng",null).create()
         fun refresh(){
@@ -2407,6 +2433,7 @@ class MainActivity : Activity() {
                         stopMagic()
                         prefs.edit().putString("lab.magic.action."+device.address,choice.name).apply()
                         magicRetryAt=0;magicLastStatus=null
+                        magicResetTrace(device.address)
                         magicReport(device.address,if(choice==LabMagicButton.Action.DEFAULT)"Đã trở về mặc định" else "Đang chờ kết nối nghe nút…")
                         refresh()
                         magicPoll()
@@ -2414,9 +2441,9 @@ class MainActivity : Activity() {
                 }),6)
             }
         }
-        magicDialog=dialog;magicStatusView=status
+        magicDialog=dialog;magicStatusView=status;magicTraceView=trace
         refresh()
-        showThemedDialog(dialog){if(magicDialog===dialog){magicDialog=null;magicStatusView=null}}
+        showThemedDialog(dialog){if(magicDialog===dialog){magicDialog=null;magicStatusView=null;magicTraceView=null}}
         magicPoll()
     }
     private fun magicPoll(){
@@ -2424,11 +2451,16 @@ class MainActivity : Activity() {
         val device=classic ?: return
         val action=magicAction()
         val now=SystemClock.elapsedRealtime()
-        if(action==LabMagicButton.Action.DEFAULT || magicSession!=null || now<magicRetryAt || destroyed || !foreground || connectionBusy() ||
-            labQueuedAction!=null || powerRequestedOff || waitingForOff() || scanCallback!=null || scanDialog!=null ||
-            !magicDialogsAllowed() || draggingVolume || mediaDragging || micState!=0 || desiredVolume.get()>=0 ||
-            pendingRelative!=0 || queuedMute || (!routedToSpeaker() && !freshVolumeEvidence()))return
-        if(labCachedCode(device.address)?.let{LabIdentity.canRename(it)}!=true)return
+        if(action==LabMagicButton.Action.DEFAULT || magicSession!=null || now<magicRetryAt || destroyed || !foreground)return
+        val blocked=when{
+            powerRequestedOff || waitingForOff()->"Loa chưa sẵn sàng"
+            connectionBusy() || labQueuedAction!=null || scanCallback!=null || scanDialog!=null->"Chờ Bluetooth rảnh"
+            !magicDialogsAllowed() || draggingVolume || mediaDragging || micState!=0 || desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute->"Chờ thao tác khác kết thúc"
+            !routedToSpeaker() && !freshVolumeEvidence()->"Chưa xác nhận kết nối âm thanh"
+            labCachedCode(device.address)?.let{LabIdentity.canRename(it)}!=true->"Chưa nhận diện model Magic"
+            else->null
+        }
+        if(blocked!=null){if(magicDialog?.isShowing==true)magicReport(device.address,blocked);return}
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED))return
         if(adapter?.isEnabled!=true)return
         val session=MagicSession(device.address,action)
@@ -2440,6 +2472,7 @@ class MainActivity : Activity() {
             var event:LabMagicButton.Event?=null
             var status:Boolean?=null
             var opened=false
+            var error:String?=null
             try{
                 if(!session.stopped && device.bondState==BluetoothDevice.BOND_BONDED){
                     val active=device.createInsecureRfcommSocketToServiceRecord(spp)
@@ -2461,13 +2494,18 @@ class MainActivity : Activity() {
                                     }}
                                 },{session.stopped},{seen->
                                     main.post{if(magicSession===session && !session.stopped)magicReport(session.address,"Nhận sự kiện: loại "+seen.type+" · retry "+seen.retry)}
+                                },{frame->
+                                    main.post{if(magicSession===session && !session.stopped)magicFrame(session.address,frame)}
                                 })
                             }
                         }
                     }
                 }
             }catch(e:Exception){
-                if(!session.stopped)android.util.Log.d("BOOM","LAB Magic listener ended",e)
+                if(!session.stopped){
+                    error=e.message ?: e.javaClass.simpleName
+                    android.util.Log.d("BOOM","LAB Magic listener ended",e)
+                }
             }finally{
                 deadline?.cancel(false);runCatching{local?.close()}
             }
@@ -2479,8 +2517,8 @@ class MainActivity : Activity() {
                 magicLastAddress=session.address
                 val received=event
                 if(received==null){
-                    if(!opened)magicReport(session.address,"Chưa mở được kết nối Magic · tự thử lại")
-                    else magicReport(session.address,"Chưa nhận giữ nút · "+(status?.let{"trạng thái "+if(it)"1" else "0"} ?: "loa chưa trả trạng thái")+" · tự kết nối lại")
+                    if(!opened)magicReport(session.address,"Chưa mở được kết nối Magic: "+(error ?: "không rõ")+" · tự thử lại")
+                    else magicReport(session.address,"Chưa nhận giữ nút · "+(status?.let{"trạng thái "+if(it)"1" else "0"} ?: "chưa giải mã trạng thái")+" · "+(error ?: "hết phiên nghe"))
                     return@post
                 }
                 if(connectionBusy() || labQueuedAction!=null || powerRequestedOff || !routedToSpeaker() && !freshVolumeEvidence() || !magicDialogsAllowed()){

@@ -4,12 +4,47 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.io.IOException
 
-/** Independent Legacy SPP decoder, UE APK 7.22.0.355 classes4.dex.
- * Only LONG (1) is actionable. LONG_POWER (3) and ADD_PLAYLIST (4) are not. */
+/** Legacy SPP diagnostic decoder. Opcode names independently match the
+ * Linux-Ultimate-Ears Legacy catalog. Event payload interpretation remains
+ * experimental; unknown variants are logged, not mapped to control actions. */
 internal object LabMagicButton {
     const val NOTIFICATION=0x0440
     const val STATUS_QUERY=0x0444
     const val STATUS_RESULT=0x0445
+    const val LED_STATE=0x0441
+    const val POWER_DOWN=0x0443
+    const val ADD_PLAYLIST=0x0446
+    const val TAP_NOTIFICATION=0x0437
+    fun hex(frame:ByteArray)=frame.joinToString(" "){String.format(java.util.Locale.US,"%02X",it.toInt() and 255)}
+    fun diagnostic(frame:ByteArray):String?{
+        val code=command(frame) ?: return null
+        val name=when(code){
+            NOTIFICATION->"Magic"
+            LED_STATE->"LED"
+            POWER_DOWN->"Power down"
+            STATUS_RESULT->"Trạng thái"
+            ADD_PLAYLIST->"Playlist"
+            TAP_NOTIFICATION->"Tap"
+            0->if(frame.size==6 && (frame[3].toInt() and 255)==4 && (frame[4].toInt() and 255)==0x44)"ACK 0444" else return null
+            else->return null
+        }
+        return name+" · "+hex(frame)
+    }
+    // Legacy length is an unsigned byte. The general control reader limits
+    // frames to 64; a diagnostic stream must consume longer frames intact.
+    fun readFrame(input:InputStream):ByteArray{
+        val length=input.read()
+        if(length<2)throw IOException("Khung Magic không hợp lệ hoặc mất kết nối")
+        val frame=ByteArray(length+1)
+        frame[0]=length.toByte()
+        var offset=1
+        while(offset<frame.size){
+            val n=input.read(frame,offset,frame.size-offset)
+            if(n<=0)throw IOException("Khung Magic bị cắt")
+            offset+=n
+        }
+        return frame
+    }
     enum class Action(val label:String) {
         DEFAULT("Mặc định của loa"), OBSERVE("Chỉ kiểm tra nút"), BATTERY("Loa đọc pin"),
         PLAY_PAUSE("Phát / tạm dừng"), NEXT("Chuyển bài"), MUTE("Bật / tắt tiếng"), POWER_OFF("Tắt loa")
@@ -33,9 +68,10 @@ internal object LabMagicButton {
     fun query(out:OutputStream){
         out.write(LabIdentity.frame(STATUS_QUERY));out.flush()
     }
-    fun awaitEvent(input:InputStream,onStatus:(Boolean)->Unit,stopped:()->Boolean,onEvent:(Event)->Unit={}):Event?{
+    fun awaitEvent(input:InputStream,onStatus:(Boolean)->Unit,stopped:()->Boolean,onEvent:(Event)->Unit={},onFrame:(ByteArray)->Unit={}):Event?{
         while(!stopped()){
-            val frame=Protocol.frame(input)
+            val frame=readFrame(input)
+            onFrame(frame)
             status(frame)?.let(onStatus)
             val e=event(frame)
             if(e!=null){

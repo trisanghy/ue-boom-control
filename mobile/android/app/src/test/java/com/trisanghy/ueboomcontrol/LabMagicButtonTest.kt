@@ -15,6 +15,21 @@ class LabMagicButtonTest {
         assertNull(LabMagicButton.status(byteArrayOf(3,4,0x45,2)))
         assertNull(LabMagicButton.event(byteArrayOf(3,4,0x40)))
     }
+    @Test fun diagnosticFramesAndLongFrame(){
+        val ack=byteArrayOf(5,0,0,4,0x44,0)
+        assertEquals("ACK 0444 · 05 00 00 04 44 00",LabMagicButton.diagnostic(ack))
+        assertEquals("LED · 03 04 41 01",LabMagicButton.diagnostic(byteArrayOf(3,4,0x41,1)))
+        assertEquals("Playlist · 04 04 46 01 02",LabMagicButton.diagnostic(byteArrayOf(4,4,0x46,1,2)))
+        val extended=byteArrayOf(5,4,0x45,1,2,3)
+        assertNull(LabMagicButton.status(extended))
+        assertNotNull(LabMagicButton.diagnostic(extended))
+        val long=ByteArray(90).apply{this[0]=89;this[1]=4;this[2]=0x46}
+        val input=ByteArrayInputStream(long+byteArrayOf(3,4,0x40,1))
+        val frames=mutableListOf<ByteArray>()
+        assertEquals(LabMagicButton.Event(1,0),LabMagicButton.awaitEvent(input,{}, {false},onFrame={frames.add(it)}))
+        assertArrayEquals(long,frames.first())
+        assertEquals(2,frames.size)
+    }
     @Test fun longPressOnlyAndNoRetryReplay(){
         val e=LabMagicButton.Event(1,0)
         assertTrue(LabMagicButton.actionable(e,1000,-1))
