@@ -23,7 +23,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-          cache-read-only: false
+          cache-disabled: true
+      - name: Fingerprint Android dependencies (not APK version)
+        id: lab-deps
+        run: |
+          set -euo pipefail
+          fingerprint=$(
+            {
+              cat mobile/android/settings.gradle.kts
+              sed -E '/^[[:space:]]*version(Code|Name)[[:space:]]*=/d' mobile/android/app/build.gradle.kts
+              printf '\nGradle 8.9; JDK 17; Android 35; build-tools 35.0.0\n'
+            } | sha256sum | cut -d' ' -f1
+          )
+          echo "prefix=boom-lab-deps-v2-${RUNNER_OS}-${RUNNER_ARCH}-$fingerprint-" >> "$GITHUB_OUTPUT"
+      - name: Restore last offline-verified Gradle dependencies
+        id: lab-deps-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ steps.lab-deps.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ steps.lab-deps.outputs.prefix }}
       - name: Prepare local artwork
         run: |
           python3 -m venv /tmp/boom-lab-art
@@ -75,32 +95,19 @@ jobs:
           path: ~/.android/boom-lab-test-v1.keystore
           key: boom-lab-test-signing-v1
       - name: Test and build separate lab APK
+        id: lab-build
         working-directory: mobile/android
         run: |
+          set -euo pipefail
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          test -x "$MANAGER"
           export ANDROID_HOME="$SDK"
-          "$MANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
-          # Prefer a complete cached build, and never invalidate usable cached
-          # dependencies merely because a remote repository is temporarily unavailable.
-          log="$RUNNER_TEMP/boom-lab-gradle.log"
-          resolution_error='status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset|Could not find|Could not resolve|Plugin .* was not found|Could not get resource|Temporary failure in name resolution|UnknownHostException|No cached version|offline mode'
-          built=false
-          for attempt in 0 1 2 3; do
-            flags=()
-            if [ "$attempt" = 0 ]; then flags+=(--offline); fi
-            if [ "$attempt" -ge 2 ]; then export BOOM_CENTRAL_ALTERNATE=1; fi
-            if gradle "${flags[@]}" --no-daemon :app:testDebugUnitTest :app:assembleDebug > "$log" 2>&1; then
-              cat "$log"
-              built=true
-              break
-            fi
-            cat "$log"
-            if [ "$attempt" = 3 ] || ! grep -Eqi "$resolution_error" "$log"; then exit 1; fi
-            if [ "$attempt" -gt 0 ]; then sleep $((attempt*20)); fi
-          done
-          test "$built" = true
+          if [ ! -f "$SDK/platforms/android-35/android.jar" ] || [ ! -x "$SDK/build-tools/35.0.0/apksigner" ]; then
+            test -x "$MANAGER"
+            "$MANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          python3 ../ci/test_lab_gradle.py
+          python3 ../ci/lab_gradle.py
           mkdir -p ../../dist/lab
           signer="$SDK/build-tools/35.0.0/apksigner"
           version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
@@ -113,6 +120,12 @@ jobs:
           test -n "$actual" && test "$actual" = "$expected"
           cp "$RUNNER_TEMP/lab-cert.sha256" ../../dist/lab/CERTIFICATE-SHA256.txt
           (cd ../../dist/lab && sha256sum *.apk > SHA256SUMS.txt)
+      - name: Save offline-verified dependency snapshot
+        if: success() && steps.lab-build.outputs.cache_warmed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ steps.lab-deps-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
           name: BOOM-Control-LAB-Android
