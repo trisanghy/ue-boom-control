@@ -30,13 +30,16 @@ class LabPowerRecoveryTest {
         check(!can(at=0))
         check(!can(now=46000))
     }
-    @Test fun classicOffFallbackRequiresNoSubmittedWriteAndSameConnectedSpeaker(){
-        check(PowerPolicy.classicOffFallback(true,false,true,true,true))
-        check(!PowerPolicy.classicOffFallback(true,true,true,true,true))
-        check(!PowerPolicy.classicOffFallback(false,false,true,true,true))
-        check(!PowerPolicy.classicOffFallback(true,false,false,true,true))
-        check(!PowerPolicy.classicOffFallback(true,false,true,false,true))
-        check(!PowerPolicy.classicOffFallback(true,false,true,true,false))
+    @Test fun bleOffFallbackRequiresClassicFailureBeforeWriteAndVerifiedSpeaker(){
+        fun fallback(allowed:Boolean=true,started:Boolean=false,failed:Boolean=true,same:Boolean=true,verified:Boolean=true,idle:Boolean=true)=
+            PowerPolicy.bleOffFallback(allowed,started,failed,same,verified,idle)
+        check(fallback())
+        check(!fallback(started=true))
+        check(!fallback(failed=false))
+        check(!fallback(allowed=false))
+        check(!fallback(same=false))
+        check(!fallback(verified=false))
+        check(!fallback(idle=false))
     }
     @Test fun boundedWakeReads(){
         fun probe(at:Long=1000,now:Long=2000,confirmed:Boolean=false,foreground:Boolean=true,attempts:Int=0,blocked:Boolean=false)=PowerPolicy.wakeProbe(at,now,confirmed,foreground,attempts,blocked)

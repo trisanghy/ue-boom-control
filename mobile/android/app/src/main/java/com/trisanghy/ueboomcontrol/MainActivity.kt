@@ -5737,19 +5737,35 @@ class MainActivity : Activity() {
                     main.postDelayed({if(!destroyed && foreground)refreshMedia(true)},180)
                 }
             }
-            if(verified!=null){
+            if(routedToSpeaker() || freshVolumeEvidence()){
+                sendClassicOff(allowBleFallback=true)
+            }else if(verified!=null){
+                bleTrace("OFF: no Classic connection evidence; verified BLE fallback")
                 connectBle(verified,BleTask.OFF)
-            }else if(routedToSpeaker() || freshVolumeEvidence()){
-                sendClassicOff()
             }else {note("Chưa có BLE đã xác minh hoặc Classic đang kết nối để tắt loa.");sync()}
         }
     }
-    private fun sendClassicOff(){
+    private fun sendClassicOff(allowBleFallback:Boolean){
         val target=classic ?: return
+        val epoch=powerEpoch
+        // Once the command exchange begins, a lost ACK cannot prove OFF was not sent.
+        val started=java.util.concurrent.atomic.AtomicBoolean(false)
+        var failure=false
         activePower=false;sync()
-        direct("Tắt nguồn",recoverConnect=true,onTransportFailure={reason->bleTrace("Classic OFF: "+reason)},completion={activePower=null;sync()} ){s->
+        bleTrace("OFF: Classic first / 02 01 B6")
+        direct("Tắt nguồn",recoverConnect=true,onTransportFailure={reason->failure=true;bleTrace("Classic OFF: "+reason)},completion={
+            activePower=null
+            val verified=linkedBle()
+            if(PowerPolicy.bleOffFallback(allowBleFallback,started.get(),failure,
+                classic==target && powerEpoch==epoch,verified!=null,
+                foreground && !destroyed && queuedPower==null && !busy && !gattBusy && !ScheduleService.running && !LabLedService.inFlight)){
+                bleTrace("OFF Classic not submitted; verified BLE fallback")
+                verified?.let{connectBle(it,BleTask.OFF)}
+            }else sync()
+        }){s->
+            started.set(true)
             Protocol.ack(s.inputStream,s.outputStream,byteArrayOf(2,1,0xb6.toByte()))
-            main.post{if(!destroyed && classic==target)recordPowerSent(false)};null
+            main.post{if(!destroyed && classic==target && powerEpoch==epoch)recordPowerSent(false)};null
         }
     }
     private enum class BleTask { VERIFY, BATTERY, WAKE, OFF, IDENTITY }
@@ -5837,9 +5853,6 @@ class MainActivity : Activity() {
     }
     private fun finishBle(message:String) {
         val wasBattery=bleTask==BleTask.BATTERY
-        val fallbackOff=PowerPolicy.classicOffFallback(bleTask==BleTask.OFF,bleSubmitted,
-            LabAutoSelection.same(bleOwner,classic?.address),routedToSpeaker() || freshVolumeEvidence(),
-            foreground && !destroyed && queuedPower==null && !busy && !ScheduleService.running && !LabLedService.inFlight)
         val identityDevice=classic?.takeIf{bleTask==BleTask.IDENTITY && it.address==labIdentityTarget}
         val identityCode=labBleCode;val identityName=labBleName
         val extrasOnly=labExtrasOnly;val manualExtras=labManualExtras;val batteryProbe=labBatteryProbe && identityDevice!=null;val identityInfo=labBleInfo.toMap()
@@ -5847,7 +5860,6 @@ class MainActivity : Activity() {
         if(identityDevice!=null)labIdentityTarget=null
         if(wasBattery && !message.startsWith("Pin loa:"))batteryRetryAfter=SystemClock.elapsedRealtime()+15000L
         bleTrace(message);closeGatt();activePower=null;pendingWake=false;pendingBattery=false;bleSubmitted=false
-        if(fallbackOff){bleTrace("OFF BLE not submitted; use known Classic 01B6");sendClassicOff();return}
         sync();note(message);drainActions()
         if(identityDevice!=null && foreground && classic==identityDevice){
             if(identityInfo.isNotEmpty()){

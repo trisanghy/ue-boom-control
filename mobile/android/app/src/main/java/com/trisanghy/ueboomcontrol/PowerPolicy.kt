@@ -15,8 +15,9 @@ internal object PowerPolicy {
     // An explicit OFF may preempt passive wake recovery, not an active BLE write.
     fun interruptWakeForOff(wakeAt:Long,now:Long,commandBusy:Boolean,offPending:Boolean,scanBusy:Boolean,scheduled:Boolean)=
         fresh(wakeAt,now) && !commandBusy && !offPending && !scanBusy && !scheduled
-    // Never send Classic OFF after a BLE write has been submitted, even if ACK is lost.
-    fun classicOffFallback(offTask:Boolean,submitted:Boolean,sameSpeaker:Boolean,connected:Boolean,idle:Boolean)=offTask && !submitted && sameSpeaker && connected && idle
+    // One-way fallback: only before the Classic command exchange begins.
+    fun bleOffFallback(allowed:Boolean,started:Boolean,failed:Boolean,sameSpeaker:Boolean,verifiedBle:Boolean,idle:Boolean)=
+        allowed && !started && failed && sameSpeaker && verifiedBle && idle
     const val WAKE_READ_LIMIT=5
     // Mac 0.4.45 opens Classic first at 1.5s, with 3s between attempts.
     const val MAC_FIRST_LIMIT=3

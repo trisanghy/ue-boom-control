@@ -1,0 +1,2 @@
+# LAB.108 — Classic-first power off
+User requested official Legacy SPP power-off behavior (02 01 B6, ACK). Prior source review identified MasterRemoteOff in UE APK 7.22.0.355. When local audio or fresh control evidence is present, use Classic first. Try verified BLE only if Classic fails before entering the command exchange, and never alternate back to Classic. Without Classic evidence, use existing verified BLE fallback. Preserve LAB.105 wake timing, payload and host learning, LAB.106 OFF priority, LAB.107 targeted BLE OFF. No physical verification yet.
