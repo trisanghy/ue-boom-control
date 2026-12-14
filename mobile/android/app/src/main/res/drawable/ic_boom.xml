@@ -4,4 +4,6 @@
 <path android:fillColor="#0D3331" android:strokeColor="#7DDCC2" android:strokeWidth="2" android:pathData="M46,21H62Q73,21 73,34V75Q73,87 62,87H46Q35,87 35,75V34Q35,21 46,21Z"/>
 <path android:fillColor="#46A997" android:pathData="M36,33H72V37H36ZM36,72H72V76H36Z"/>
 <path android:fillColor="#FFFFFF" android:pathData="M51,38H57V47H66V53H57V62H51V53H42V47H51ZM42,67H66V73H42Z"/>
+<path android:fillColor="#092624" android:pathData="M18,77H90Q94,77 94,81V91Q94,95 90,95H18Q14,95 14,91V81Q14,77 18,77Z"/>
+<path android:strokeColor="#FFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" android:pathData="M23,89V81L30,89V81 M34,81H42M38,81V89 M53,81H46V85H53V89H46 M60,81V89H67 M70,89L74,81L78,89M72,86H76 M82,89V81H87Q91,81 91,83Q91,85 87,85H82M87,85Q91,85 91,87Q91,89 87,89H82"/>
 </vector>
