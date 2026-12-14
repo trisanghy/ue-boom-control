@@ -4390,44 +4390,47 @@ struct UEBoomControlApp: App {
 }
 
 
+private final class MacCustomEQDraft: ObservableObject {
+    @Published var slot = 1
+    @Published var name = "CUSTOM 1"
+    @Published var bands = [0,0,0,0,0]
+}
 private struct MacCustomEQPanel: View {
     @ObservedObject var model: Controller
-    @State private var slot = 1
-    @State private var name = "CUSTOM 1"
-    @State private var bands = [0,0,0,0,0]
-    private func key(_ kind: String) -> String { "mobile.eq." + model.classicSelected + "." + String(slot) + "." + kind }
+    @StateObject private var draft = MacCustomEQDraft()
+    private func key(_ kind: String) -> String { "mobile.eq." + model.classicSelected + "." + String(draft.slot) + "." + kind }
     private func load() {
-        name = UserDefaults.standard.string(forKey:key("name")) ?? "CUSTOM " + String(slot)
+        draft.name = UserDefaults.standard.string(forKey:key("name")) ?? "CUSTOM " + String(draft.slot)
         let values = UserDefaults.standard.array(forKey:key("bands")) as? [Int] ?? []
-        bands = values.count == 5 && values.allSatisfy { (-128...127).contains($0) } ? values : [0,0,0,0,0]
+        draft.bands = values.count == 5 && values.allSatisfy { (-128...127).contains($0) } ? values : [0,0,0,0,0]
     }
     private func saveName() {
-        let clean = name.trimmingCharacters(in:.whitespacesAndNewlines)
-        name = clean.isEmpty ? "CUSTOM " + String(slot) : String(clean.prefix(40))
-        UserDefaults.standard.set(name,forKey:key("name"))
+        let clean = draft.name.trimmingCharacters(in:.whitespacesAndNewlines)
+        draft.name = clean.isEmpty || clean.unicodeScalars.contains(where:{CharacterSet.controlCharacters.contains($0)}) ? "CUSTOM " + String(draft.slot) : String(clean.prefix(40))
+        UserDefaults.standard.set(draft.name,forKey:key("name"))
     }
     var body: some View {
         VStack(alignment:.leading,spacing:6) {
-            Picker("Custom EQ",selection:$slot) {
+            Picker("Custom EQ",selection:$draft.slot) {
                 ForEach(1...4,id:\.self) { Text("Custom " + String($0)).tag($0) }
             }.pickerStyle(.segmented)
             HStack {
-                TextField(L("Tên EQ","EQ name"),text:$name)
+                TextField(L("Tên EQ","EQ name"),text:$draft.name)
                 Button(L("Lưu tên","Save name")) { saveName() }
             }
             ForEach(0..<5,id:\.self) { i in
                 HStack {
                     Text(["Bass","Low Mid","Mid","High Mid","Treble"][i]).frame(width:66,alignment:.leading)
-                    Slider(value:Binding(get:{Double(bands[i])},set:{bands[i]=Int($0.rounded())}),in:-128...127,step:1)
-                    Text(String(format:"%+.1f",Double(bands[i])*15/(bands[i]<0 ? 128 : 127))).monospacedDigit().frame(width:44)
+                    Slider(value:Binding(get:{Double(draft.bands[i])},set:{draft.bands[i]=Int($0.rounded())}),in:-128...127,step:1)
+                    Text(String(format:"%+.1f",Double(draft.bands[i])*15/(draft.bands[i]<0 ? 128 : 127))).monospacedDigit().frame(width:44)
                 }
             }
             HStack {
-                Button(L("Lưu Custom","Save custom")) { saveName(); UserDefaults.standard.set(bands,forKey:key("bands")) }
+                Button(L("Lưu Custom","Save custom")) { saveName(); UserDefaults.standard.set(draft.bands,forKey:key("bands")) }
                 Button(L("Áp dụng","Apply")) {
-                    saveName(); UserDefaults.standard.set(bands,forKey:key("bands")); model.applyMobileCustomEQ(bands)
+                    saveName(); UserDefaults.standard.set(draft.bands,forKey:key("bands")); model.applyMobileCustomEQ(draft.bands)
                 }
             }
-        }.onAppear { load() }.onChange(of:slot) { _ in load() }
+        }.onAppear { load() }.onChange(of:draft.slot) { _ in load() }
     }
 }
