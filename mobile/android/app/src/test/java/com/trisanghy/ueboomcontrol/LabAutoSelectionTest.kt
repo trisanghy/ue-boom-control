@@ -20,6 +20,11 @@ class LabAutoSelectionTest {
     @Test fun radios(){
         val a="12:34:56:78:9A:BC";val b="12:34:56:78:9A:BD";val c="12:34:56:78:9A:BE"
         val exact=LabAutoSelection.Radio(a,true,true,false,false);val proof=LabAutoSelection.Radio(b,true,false,false,true);val weak=LabAutoSelection.Radio(c,true,false,false,false)
+        check(LabAutoSelection.immediateMatch(listOf(exact),a.lowercase()))
+        check(!LabAutoSelection.immediateMatch(listOf(exact),b))
+        check(!LabAutoSelection.immediateMatch(listOf(exact.copy(connectable=false)),a))
+        check(!LabAutoSelection.immediateMatch(listOf(proof),a))
+        check(!LabAutoSelection.immediateMatch(listOf(exact,proof),a))
         check(LabAutoSelection.pickRadio(listOf(exact,weak))==exact)
         check(LabAutoSelection.pickRadio(listOf(proof,weak))==proof)
         check(LabAutoSelection.pickRadio(listOf(exact,proof))==null)

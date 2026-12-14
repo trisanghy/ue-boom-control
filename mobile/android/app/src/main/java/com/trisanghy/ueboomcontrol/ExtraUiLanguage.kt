@@ -150,6 +150,9 @@ Allow exact alarms|Autoriser les alarmes exactes|Permitir alarmas exactas|Exakte
 Android already supports exact alarms.|Android prend déjà en charge les alarmes exactes.|Android ya admite alarmas exactas.|Android unterstützt bereits exakte Alarme.|Android は正確なアラームに対応済みです。|Android 已支持精确闹钟。
 Chart, voltage and battery life|Graphique, tension et autonomie|Gráfico, voltaje y autonomía|Diagramm, Spannung und Akkulaufzeit|グラフ・電圧・駆動時間|图表、电压和续航
 Connect a speaker first.|Connectez d’abord une enceinte.|Conecta un altavoz primero.|Zuerst einen Lautsprecher verbinden.|先にスピーカーを接続してください。|请先连接音箱。
+App permissions|Autorisations de l’application|Permisos de la aplicación|App-Berechtigungen|アプリの権限|应用权限
+Open BOOM Control app info|Ouvrir les infos de BOOM Control|Abrir información de BOOM Control|App-Info für BOOM Control öffnen|BOOM Control のアプリ情報を開く|打开 BOOM Control 应用信息
+If blocked, tap ⋮ → Allow restricted settings, then return to Media access.|En cas de blocage, appuyez sur ⋮ → Autoriser les paramètres restreints, puis revenez à Accès aux médias.|Si está bloqueado, toca ⋮ → Permitir ajustes restringidos y vuelve a Acceso multimedia.|Falls gesperrt, tippe auf ⋮ → Eingeschränkte Einstellungen zulassen und gehe zurück zu Medienzugriff.|ブロックされた場合は ⋮ → 制限付き設定を許可を選び、メディアアクセスに戻ります。|如被限制，请点 ⋮ → 允许受限设置，再返回媒体访问权限。
 Media access|Accès aux médias|Acceso multimedia|Medienzugriff|メディアアクセス|媒体访问权限
 Granted|Autorisé|Concedido|Erteilt|許可済み|已授权
 Not granted|Non autorisé|No concedido|Nicht erteilt|未許可|未授权

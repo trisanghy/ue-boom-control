@@ -112,6 +112,22 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     @Published private(set) var scanCount = 0
     private var advertisedNames: [UUID: String] = [:]
     private var audioRouteNames: [String] = []
+    private var routeAliasKey: String? { savedID.map { "boom.audio.route." + $0.uuidString } }
+    private var routeAlias: String? { routeAliasKey.flatMap { UserDefaults.standard.string(forKey: $0) } }
+    var currentBluetoothRoute: String? { audioRouteNames.count == 1 ? audioRouteNames.first : nil }
+    var canBindAudioRoute: Bool { selectedVerified && savedID != nil && currentBluetoothRoute != nil && !matchedAudioRoute }
+    func bindCurrentAudioRoute() {
+        guard canBindAudioRoute, let key = routeAliasKey, let output = currentBluetoothRoute else { return }
+        UserDefaults.standard.set(output, forKey: key)
+        updateAudioRoute(audioRouteNames)
+    }
+    var connectionLabel: String {
+        if powerInFlight == false || queuedPower == false { return "Đang tắt loa…" }
+        if powerInFlight == true || queuedPower == true { return "Đang bật loa…" }
+        if matchedAudioRoute { return "Đã kết nối âm thanh" }
+        if selectedVerified { return "BLE đã xác minh • Chọn đầu ra âm thanh" }
+        return status
+    }
     var diagnosticText: String { logs.joined(separator: "\n") }
     @Published var note = "Chọn loa để bắt đầu."
     @Published private(set) var intent = PowerIntent()
@@ -127,32 +143,59 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     var wantsPowerOn: Bool { intent.wantsOn(now: now, matchedRoute: matchedAudioRoute) }
     var waking: Bool { powerInFlight == true || queuedPower == true || intent.waiting(now: now, matchedRoute: matchedAudioRoute) }
     var powerBusy: Bool { powerInFlight != nil || queuedPower != nil || waking }
-    private var batteryInFlight: Bool { switch task { case .battery, .identity: return writing; default: return false } }
+    var powerStatus: String {
+        if powerInFlight == false || queuedPower == false { return "Đang tắt loa…" }
+        if powerOffRequested { return "Đã gửi tắt • chưa xác nhận nguồn" }
+        if matchedAudioRoute { return "Đã kết nối âm thanh" }
+        if waking { return "Đang bật loa…" }
+        if intent.bleReadback { return "BLE phản hồi • chưa xác nhận nguồn" }
+        if intent.lastRouteOn { return "Mất kết nối âm thanh • chưa rõ nguồn" }
+        if intent.on == true { return "Đã gửi bật • chưa xác nhận nguồn" }
+        if intent.on == false { return "Đã gửi tắt • chưa xác nhận nguồn" }
+        return "Chưa xác nhận nguồn"
+    }
+    private var batteryInFlight: Bool { switch task { case .battery, .wakeRead, .identity: return writing; default: return false } }
     var powerReady: Bool {
         foreground && central.state == .poweredOn && !scanning && !powerBusy &&
         ((!writing && draining == nil) || batteryInFlight || (!writing && draining != nil))
     }
     func tick() {
         if foreground { checkVoiceUpdate() }
-        if intent.sentAt != nil && !intent.fresh(now: now) { intent.reset() }
+        var nextIntent = intent
+        nextIntent.advance(now: now, matchedRoute: matchedAudioRoute)
+        if nextIntent != intent { intent = nextIntent }
         if let _ = draining, drainingPeripheral?.state == .disconnected { drainToken = UUID(); draining = nil; drainingPeripheral = nil }
         if !writing && draining == nil && queuedPower != nil { runQueuedPower() }
         if scanRequested && foreground && central.state == .poweredOn && !writing && draining == nil && queuedPower == nil { scan() }
+        // Same bounded, read-only wake recovery principle as Android LAB.53.
+        // iOS has no verified Classic RFCOMM state query; BLE battery only
+        // proves the selected BLE device responded, not that its amplifier is on.
+        if foreground, central.state == .poweredOn, !writing, !scanning, draining == nil,
+           queuedPower == nil, !scanRequested, intent.wakeProbeDue(now: now, matchedRoute: matchedAudioRoute),
+           let p = savedDevice(), p.identifier == savedID, p.state != .disconnecting {
+            intent.markWakeProbe(now: now)
+            begin(p, task: .wakeRead)
+        }
     }
     func updateAudioRoute(_ names: [String]) {
         audioRouteNames = names
         let speaker = PowerIntent.ueAudioRoute(names)
         if audioSpeaker != speaker { audioSpeaker = speaker }
         scheduleAutoProbe()
-        let matched = savedID != nil && PowerIntent.matchesRoute(name: name, outputs: names)
+        let matched = savedID != nil && PowerIntent.matchesRoute(name: name, outputs: names, alias: routeAlias)
         let wasMatched = matchedAudioRoute
         if matched != matchedAudioRoute { matchedAudioRoute = matched }
-        if matched && intent.on == true { intent.reset() }
-        if !matched && intent.on == false && wasMatched { intent.reset() }
+        var nextIntent = intent
+        nextIntent.observeRoute(matched, wasMatched: wasMatched, now: now)
+        if nextIntent != intent { intent = nextIntent }
     }
     func setForeground(_ active: Bool) {
         foreground = active
-        if !active { stopScan(); clearQueuedPower(); if writing && !submitted { finish("Đã dừng thao tác khi rời ứng dụng.") } }
+        if !active {
+            stopScan(); clearQueuedPower()
+            if writing && !submitted { finish("Đã dừng thao tác khi rời ứng dụng.") }
+            if !writing { releaseRetained() }
+        }
     }
     private func clearQueuedPower() { if queuedPower != nil { queuedPower = nil }; queuedTarget = nil }
     private func runQueuedPower() {
@@ -162,9 +205,9 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard savedID == id, let p = savedDevice(), p.identifier == id else { note = "Loa đã thay đổi; chưa gửi lệnh."; return }
         begin(p, task: .power(on))
     }
-    private func recordPower(_ on: Bool) { intent.record(on, now: now) }
+    private func recordPower(_ on: Bool) { intent.record(on, now: now, matchedRoute: matchedAudioRoute) }
     private var logs: [String] = []
-    private enum Task { case verify, probe, battery, power(Bool), identity }
+    private enum Task { case verify, probe, battery, wakeRead, power(Bool), identity }
     @Published private(set) var identityDescription = "Chưa đọc model/màu"
     @Published private(set) var detectedArtworkID: String?
     @Published private(set) var identityFields: [String: String] = [:]
@@ -205,6 +248,17 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private var scanRequested = false
     private var submitted = false
     private var ownsConnection = false
+    // Retain the selected peripheral across successful operations. Never reuse a
+    // timed-out operation or retain a different speaker selected for probing.
+    private var retainedPeripheral: CBPeripheral?
+    private var retainedOwned = false
+    private func releaseRetained() {
+        let p = retainedPeripheral; let close = retainedOwned
+        retainedPeripheral = nil; retainedOwned = false
+        if let p = p, close, p !== target, p.state != .disconnected {
+            central.cancelPeripheralConnection(p)
+        }
+    }
     private var attempt = 0
     private var batteryPoll = BatteryPollPolicy()
     @Published private(set) var batteryUpdatedAt: Date?
@@ -227,6 +281,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     private func savedDevice() -> CBPeripheral? {
         guard let id = savedID else { return nil }
+        if let p = retainedPeripheral, p.identifier == id, p.state == .connected { return p }
         return central.retrievePeripherals(withIdentifiers: [id]).first
             ?? central.retrieveConnectedPeripherals(withServices: hints).first(where: { $0.identifier == id })
             ?? devices.first(where: { $0.identifier == id })
@@ -258,6 +313,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             else if UserDefaults.standard.object(forKey: "autoBattery") == nil || UserDefaults.standard.bool(forKey: "autoBattery") { pollBattery() }
         } else {
             clearQueuedPower(); intent.reset(); matchedAudioRoute = false
+            releaseRetained()
             let resumeScan = scanRequested || scanning
             stopScan(); finish("Bluetooth chưa sẵn sàng")
             scanRequested = resumeScan
@@ -345,7 +401,8 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     func disconnect() {
         guard !writing else { return }
-        clearQueuedPower(); stopScan(); finish("Đã xóa lựa chọn BLE."); intent.reset(); matchedAudioRoute = false
+        clearQueuedPower(); stopScan(); releaseRetained(); finish("Đã xóa lựa chọn BLE."); intent.reset(); matchedAudioRoute = false
+        UserDefaults.standard.removeObject(forKey: "boom.audio.route." + (savedID?.uuidString ?? ""))
         UserDefaults.standard.removeObject(forKey: savedPeripheralKey)
         UserDefaults.standard.removeObject(forKey: "verifiedBoomName")
         batteryPoll = BatteryPollPolicy(); batteryUpdatedAt = nil; batteryHistory = []; clearIdentity()
@@ -367,23 +424,33 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         identityReads = []; identityReading = nil; identityCode = nil
         if case .power(let on) = task { powerInFlight = on } else { powerInFlight = nil }
         power = nil; batteryChar = nil; deviceNameChar = nil; readingDeviceName = false; pendingServices = []; discoveryComplete = false
-        ownsConnection = p.state != .connected
+        if let old = retainedPeripheral, old !== p { releaseRetained() }
+        ownsConnection = p.state != .connected || (retainedPeripheral === p && retainedOwned)
         p.delegate = self
-        status = "Đang kết nối BLE"; note = "Đang xác minh dịch vụ 61FE…"
+        if !selectedVerified || savedID != p.identifier { status = "Đang kết nối BLE" }
+        note = "Đang xác minh dịch vụ 61FE…"
         trace("Connect \(p.identifier.uuidString.suffix(6)) attempt=\(attempt)")
         let token = UUID(); operationToken = token
         if p.state == .connected { p.discoverServices(nil) }
         else { central.connect(p, options: nil) }
-        let timeout: TimeInterval = { switch task { case .battery: return 9; case .probe: return 12; default: return 22 } }()
+        let timeout: TimeInterval = { switch task { case .battery, .wakeRead: return 9; case .probe: return 12; default: return 22 } }()
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
             guard let self = self, self.operationToken == token, self.writing else { return }
             if self.submitted, case .power(let on) = self.task { self.recordPower(on) }
             self.finish(self.submitted ? "Đã gửi lệnh; chưa xác nhận nguồn." : "Hết thời gian BLE. Thử lại khi loa ở gần.")
         }
     }
-    private func finish(_ message: String) {
+    private func finish(_ message: String, retain: Bool = false) {
         speakTarget = nil
-        operationToken = UUID(); let p = target; let close = ownsConnection
+        operationToken = UUID(); let p = target
+        let keep = retain && foreground && central.state == .poweredOn && discoveryComplete &&
+            power != nil && p?.identifier == savedID && p?.state == .connected
+        let close = ownsConnection && !keep
+        if keep, let p = p {
+            retainedPeripheral = p; retainedOwned = ownsConnection
+        } else if let p = p, retainedPeripheral === p {
+            retainedPeripheral = nil; retainedOwned = false
+        }
         target = nil; ownsConnection = false; submitted = false; writing = false; powerInFlight = nil
         identityReads = []; identityReading = nil; identityCode = nil
         power = nil; batteryChar = nil; deviceNameChar = nil; readingDeviceName = false; pendingServices = []; discoveryComplete = false
@@ -411,7 +478,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         guard target === peripheral else { return }
-        let oldTask = task; let retry = attempt == 0 && !submitted && queuedPower == nil && foreground && { if case .probe = task { return false }; return true }()
+        let oldTask = task; let retry = attempt == 0 && !submitted && queuedPower == nil && foreground && { switch task { case .probe, .wakeRead: return false; default: return true } }()
         finish("Kết nối thất bại: \(error?.localizedDescription ?? "không rõ")")
         if retry {
             let token = operationToken
@@ -422,6 +489,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         }
     }
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        if retainedPeripheral === peripheral { retainedPeripheral = nil; retainedOwned = false }
         if draining == peripheral.identifier { drainToken = UUID(); draining = nil; drainingPeripheral = nil; runQueuedPower(); return }
         guard target === peripheral else { return }
         if submitted, case .power(let on) = task { recordPower(on) }
@@ -483,7 +551,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             identityReads.sort { ($0.uuid == labColor4 ? 0 : $0.uuid == labColor3 ? 1 : 2) < ($1.uuid == labColor4 ? 0 : $1.uuid == labColor3 ? 1 : 2) }
             if let c = deviceNameChar { readingDeviceName = true; peripheral.readValue(for: c) }
             else { nextIdentityRead(peripheral) }
-        case .battery:
+        case .battery, .wakeRead:
             readVerifiedBattery(peripheral)
         case .power(let on):
             guard let c = power else { finish("Không có đặc tính nguồn."); return }
@@ -501,7 +569,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                 guard let self = self, self.operationToken == token, self.writing, self.submitted else { return }
                 self.recordPower(on)
-                self.finish("Đã gửi lệnh không phản hồi; kiểm tra nguồn thực tế.")
+                self.finish("Đã gửi lệnh không phản hồi; kiểm tra nguồn thực tế.", retain: on)
             }
         } else { note = "Đang chờ Bluetooth sẵn sàng gửi lệnh…" }
     }
@@ -559,12 +627,17 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             let readAt = Date()
             battery = Int(v); batteryUpdatedAt = readAt; batteryPoll.markSuccess(target: peripheral.identifier, now: readAt)
             recordBattery(Int(v), id: peripheral.identifier, at: readAt)
+            if case .wakeRead = task {
+                guard savedID == peripheral.identifier else { finish(""); return }
+                intent.markBLEReadback(now: now)
+                finish("", retain: true); return
+            }
             let speak = speakTarget == peripheral.identifier
             speakTarget = nil
             if speak {
-                finish("")
+                finish("", retain: true)
                 voicePack.speak(Int(v), route: { [weak self] in self?.matchedAudioRoute == true && self?.savedID == peripheral.identifier })
-            } else { finish("Pin loa: \(v)% (BLE)") }
+            } else { finish("", retain: true) }
         } else { let silent = speakTarget != nil; speakTarget = nil; finish(silent ? "" : "Đọc pin thất bại: \(error?.localizedDescription ?? "dữ liệu không hợp lệ")") }
     }
     func setPower(_ on: Bool) {
@@ -578,7 +651,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
         guard writing, target === peripheral, characteristic === power, submitted, case .power(let on) = task else { return }
-        if error == nil { recordPower(on); finish("Đã gửi lệnh \(on ? "bật" : "tắt"); kiểm tra nguồn thực tế.") }
+        if error == nil { recordPower(on); finish("Đã gửi lệnh \(on ? "bật" : "tắt"); kiểm tra nguồn thực tế.", retain: on) }
         else { finish("Gửi nguồn thất bại: \(error?.localizedDescription ?? "không rõ")") }
     }
 }
@@ -640,7 +713,7 @@ struct Home: View {
     private var tint: Color { mixed(finish.fabric, 0xffffff, 0.56) }
     private var controlFill: Color { mixed(finish.fabric, 0x32343f, 0.82) }
     private var wantsPowerOn: Bool { ble.wantsPowerOn }
-    private var dimmed: Bool { ble.powerOffRequested || (!ble.waking && ble.wantsPowerOn) }
+    private var dimmed: Bool { ble.powerOffRequested && !ble.matchedAudioRoute }
     private var sizes: [Int] { [100,125,135,150,170] }
     private func tap() { if haptic { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
     private func power(_ on: Bool) {
@@ -648,9 +721,17 @@ struct Home: View {
         guard ble.powerReady else { return }
         tap(); ble.setPower(on)
     }
+    private func prepareAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+        } catch { NSLog("BOOM audio session: %@", String(describing:error)) }
+    }
     private func updateRoute() {
         let session = AVAudioSession.sharedInstance()
-        let names = session.currentRoute.outputs.filter { $0.portType == .bluetoothA2DP || $0.portType == .bluetoothLE || $0.portType == .bluetoothHFP }.map(\.portName)
+        // HFP is a call route, not a music output.
+        let names = session.currentRoute.outputs.filter { $0.portType == .bluetoothA2DP || $0.portType == .bluetoothLE }.map(\.portName)
         let next = names.joined(separator: ", ")
         if route != next { route = next }
         ble.updateAudioRoute(names)
@@ -718,7 +799,7 @@ struct Home: View {
         HStack {
             Button { tap(); sheet = .settings } label: { Image(systemName: "gearshape").font(.system(size: 20, weight: .medium)).frame(width: 44, height: 44).background(.white.opacity(0.10), in: Circle()) }.buttonStyle(PressFeedback()).accessibilityLabel(tr("Cài đặt"))
             Spacer()
-            Text(tr(ble.hasSelection ? ble.status : "Chưa chọn loa")).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.center)
+            Text(tr(ble.hasSelection ? ble.connectionLabel : "Chưa chọn loa")).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.center)
             Spacer()
             battery
         }
@@ -846,6 +927,14 @@ struct Home: View {
                 powerButton
             }
             expandedAudio
+            if !ble.matchedAudioRoute {
+                HStack {
+                    Text(tr(ble.currentBluetoothRoute == nil ? "Chọn đầu ra Bluetooth" : "Xác nhận đầu ra âm thanh")).font(.caption)
+                    Spacer()
+                    if ble.canBindAudioRoute { Button(tr("Dùng loa này")) { ble.bindCurrentAudioRoute() }.font(.caption.weight(.semibold)) }
+                    else { RoutePicker().frame(width:32,height:32) }
+                }.foregroundStyle(tint)
+            }
             HStack(spacing: 12) {
                 Image(systemName: "speaker.wave.2.fill").foregroundStyle(.white).frame(width: 32)
                 volumeTrack
@@ -875,7 +964,17 @@ struct Home: View {
                 }.pickerStyle(.menu)
             }
             section("Kết nối")
-            card { action("Chọn loa", detail: ble.hasSelection ? ble.name : "Chưa chọn") { openDevices() } }
+            card {
+                action("Chọn loa", detail: ble.hasSelection ? ble.name : "Chưa chọn") { openDevices() }
+                HStack {
+                    Text(ble.currentBluetoothRoute ?? tr("Chọn đầu ra Bluetooth")).font(.subheadline)
+                    Spacer()
+                    RoutePicker().frame(width:44,height:44)
+                }
+                if ble.canBindAudioRoute, let output = ble.currentBluetoothRoute {
+                    action("Dùng đầu ra âm thanh này", detail: output + " → " + ble.name) { ble.bindCurrentAudioRoute() }
+                }
+            }
             section("Giao diện loa")
             card {
                 action("Mẫu loa", detail: finish.name) { sheet = .appearance }
@@ -1049,7 +1148,7 @@ struct Home: View {
         .sheet(isPresented: Binding(get: { sheet != nil }, set: { if !$0 { sheet = nil } }), onDismiss: { ble.stopScan() }) { if let panel = sheet { popup(panel) } }
         .onAppear {
             UserDefaults.standard.removeObject(forKey: "hostMAC")
-            updateRoute()
+            prepareAudioSession(); updateRoute()
             #if targetEnvironment(simulator)
             let args = ProcessInfo.processInfo.arguments
             if args.contains("--capture-expanded") { expanded = true }
@@ -1077,6 +1176,12 @@ struct Home: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in updateRoute() }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { n in
+            if let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+               raw == AVAudioSession.InterruptionType.ended.rawValue, scenePhase == .active {
+                prepareAudioSession(); updateRoute()
+            }
+        }
         .onReceive(AVAudioSession.sharedInstance().publisher(for: \.outputVolume, options: [.initial, .new]).removeDuplicates().receive(on: RunLoop.main)) { value in setVolume(value) }
         .onReceive(routePoll) { _ in if scenePhase == .active { updateRoute() } }
         .onReceive(poll) { _ in if scenePhase == .active { ble.tick(); if autoBattery && sheet == nil { ble.pollBattery() } } }
@@ -1086,7 +1191,7 @@ struct Home: View {
         .onChange(of: scenePhase) { phase in
             if phase == .background { ble.setForeground(false) }
             else if phase == .active {
-                ble.setForeground(true); updateRoute(); ble.tick()
+                ble.setForeground(true); prepareAudioSession(); updateRoute(); ble.tick()
                 if sheet == .devices && !ble.scanning && !ble.writing { ble.openSelection() }
             }
         }

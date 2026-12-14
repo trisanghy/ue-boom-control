@@ -2,6 +2,15 @@ package com.trisanghy.ueboomcontrol
 import org.junit.Assert.*
 import org.junit.Test
 class MobileUpdatePolicyTest {
+    @Test fun staleIndexCannotHideMobileUpdate(){
+        val current="0.4.100"
+        for(tag in listOf(null,"invalid","mobile-preview-android-v0.4.99","mobile-preview-android-v0.4.100")){
+            assertTrue(MobileUpdatePolicy.needsReleaseCheck(tag,current))
+        }
+        assertFalse(MobileUpdatePolicy.needsReleaseCheck("mobile-preview-android-v0.4.101",current))
+        val mobile=MobileUpdatePolicy.Channel.MOBILE
+        assertNotEquals(MobileUpdatePolicy.freshIndexUrl(mobile,1L),MobileUpdatePolicy.freshIndexUrl(mobile,2L))
+    }
     @Test fun versionOrder(){
         assertTrue(MobileUpdatePolicy.newer("0.4.57","0.4.56"))
         assertTrue(MobileUpdatePolicy.newer("0.4.100","0.4.99"))

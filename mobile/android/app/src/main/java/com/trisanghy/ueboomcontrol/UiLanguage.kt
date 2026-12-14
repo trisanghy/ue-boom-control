@@ -168,7 +168,8 @@ internal object UiLanguage {
         "Tác vụ" to "Action",
         "Ngày và giờ" to "Date and time",
         "Thực hiện trên loa đã chọn khi tạo lịch, nếu loa vẫn là loa đang được điều khiển. Tác vụ nhạc cần phiên phát đang có." to "Runs on the speaker selected when the schedule was created, if still controlled. Music actions require an active playback session.",
-        "Không tìm thấy ứng dụng phát nhạc mặc định." to "Default music app not found.",
+        "Chọn ứng dụng nghe nhạc hoặc xem phim" to "Choose a music or video app",
+        "Không tìm thấy ứng dụng nghe nhạc hoặc xem phim." to "No music or video apps found.",
         "Không tìm thấy trang cấp quyền trên thiết bị." to "Permission page not found on this device.",
         "Mở Cài đặt > Ứng dụng > BOOM Control." to "Open Settings > Apps > BOOM Control.",
         "Quyền đọc bài hát chưa được cấp; kiểm tra Thông tin ứng dụng trong Cài đặt." to "Media access not granted; check app info in Settings.",
@@ -396,6 +397,7 @@ internal object UiLanguage {
         "Đang sạc" to "Charging",
         "Còn lại" to "Remaining",
         "Đến 100%" to "To 100%",
+        "Trung bình đến 100%" to "Average until full",
         "Dòng hiện tại: chưa có mẫu mới" to "Current: no fresh sample",
         "Dòng hiện tại: —" to "Current: —",
         "Điện áp pin: chưa nhận dữ liệu" to "Battery voltage: no data",
@@ -458,6 +460,9 @@ internal object UiLanguage {
         "Nghe lệnh Bluetooth và sao chép log" to "Capture Bluetooth commands and copy log",
         "Âm thanh và nhạc" to "Audio and music",
         "Quyền đọc bài hát" to "Media access",
+        "Quyền ứng dụng" to "App permissions",
+        "Mở thông tin ứng dụng BOOM Control" to "Open BOOM Control app info",
+        "Nếu bị chặn, chọn ⋮ → Cho phép cài đặt bị hạn chế, rồi quay lại cấp quyền đọc bài hát." to "If blocked, tap ⋮ → Allow restricted settings, then return to Media access.",
         "Đã cấp quyền" to "Granted",
         "Chưa cấp quyền" to "Not granted",
         "Giới thiệu" to "About",
@@ -566,6 +571,8 @@ internal object UiLanguage {
     )
     private val uppercase=exact.entries.associate{it.key.uppercase(Locale.ROOT) to it.value.uppercase(Locale.ROOT)}
     private val prefixes=listOf(
+        "Dòng sạc: " to "Charge current: ",
+        "Công suất: " to "Power: ",
         "Đợt kiểm thử: " to "Test round: ",
         "Bài đang chờ: " to "Pending test: ",
         "Gửi log gần nhất: " to "Last log upload: ",

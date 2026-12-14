@@ -171,4 +171,36 @@ class BatteryAnalyticsTest{
         val current=listOf(90,89,88).mapIndexed{i,p->BatterySample(start+2*3600000L+i*5*60000L,p,1,12)}
         assertFalse(BatteryAnalytics.forecast(old+current,1,12,current.last().at).charging)
     }
+    @Test fun chargePowerUsesObservedSocNotZeroRaw(){
+        val data=(0..6).map{i->BatterySample(start+i*300000L,70+i*2,1,12,4000,0,true)}
+        val result=BatteryAnalytics.chargePower(data,3200,data.last().at,2.0)!!
+        assertEquals(768.0,result.milliamps,1e-8)
+        assertEquals(3.072,result.watts!!,1e-8)
+        assertFalse(result.fromForecast)
+    }
+    @Test fun chargePowerFallbackMatchesDemo(){
+        val data=listOf(BatterySample(start,77,1,12,4016,0,true))
+        val result=BatteryAnalytics.chargePower(data,3200,start,110.0/60)!!
+        assertEquals(401.0,kotlin.math.round(result.milliamps),1e-8)
+        assertEquals(1.61,kotlin.math.round(result.watts!!*100)/100,1e-8)
+        assertTrue(result.fromForecast)
+        assertNull(BatteryAnalytics.chargePower(data,3200,start,null))
+    }
+    @Test fun chargePowerRejectsUnpluggedStaleFullAndInvalidVoltage(){
+        val data=listOf(BatterySample(start,77,1,12,4016,0,true))
+        assertNull(BatteryAnalytics.chargePower(data,3200,start+120001L,2.0))
+        assertNull(BatteryAnalytics.chargePower(data+data.last().copy(at=start+5000L,plugged=false),3200,start+5000L,2.0))
+        assertNull(BatteryAnalytics.chargePower(listOf(data.last().copy(percent=100)),3200,start,2.0))
+        assertNull(BatteryAnalytics.chargePower(listOf(data.last().copy(voltageMv=4300)),3200,start,2.0)!!.watts)
+        assertNull(BatteryAnalytics.chargePower(data,3200,start,0.0))
+    }
+    @Test fun chargePowerDoesNotBridgePreviousSession(){
+        val data=listOf(BatterySample(start,60,1,12,3900,0,true),
+            BatterySample(start+300000L,70,1,12,4000,0,true),
+            BatterySample(start+305000L,70,1,12,4000,10,false),
+            BatterySample(start+310000L,70,1,12,4000,0,true))
+        val result=BatteryAnalytics.chargePower(data,3200,data.last().at,2.0)!!
+        assertTrue(result.fromForecast)
+        assertEquals(480.0,result.milliamps,1e-8)
+    }
 }

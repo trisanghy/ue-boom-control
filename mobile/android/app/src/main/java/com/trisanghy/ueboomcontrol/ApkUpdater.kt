@@ -68,26 +68,27 @@ internal object ApkUpdater{
         // The publisher updates it only after verifying the versioned APK and checksum.
         val index=runCatching {
             cancellation.check()
-            val data=JSONObject(text(MobileUpdatePolicy.indexUrl(channel),65536,cancellation))
+            val data=JSONObject(text(MobileUpdatePolicy.freshIndexUrl(channel,System.currentTimeMillis()),65536,cancellation))
             require(data.getInt("schema")==1 && data.getString("channel")==channel.name.lowercase())
             val tag=data.getString("tag")
             require(MobileUpdatePolicy.indexTag(channel,tag))
             tag
         }.getOrNull()
         cancellation.check()
-        if(index!=null){
-            val candidate=MobileUpdatePolicy.versionFromTag(index)!!
-            foundMobile=true
-            if(MobileUpdatePolicy.newer(candidate,current)){
-                bestVersion=candidate;apkName=MobileUpdatePolicy.apkName(candidate)
-                apkUrl=MobileUpdatePolicy.assetUrl(index,apkName!!)
-                checksumUrl=MobileUpdatePolicy.assetUrl(index,"SHA256SUMS.txt")
-            }
+        // An old but valid index must never short-circuit a manual update check.
+        if(!MobileUpdatePolicy.needsReleaseCheck(index,current)){
+            val tag=requireNotNull(index)
+            bestVersion=requireNotNull(MobileUpdatePolicy.versionFromTag(tag))
+            val name=MobileUpdatePolicy.apkName(bestVersion)
+            apkName=name
+            apkUrl=MobileUpdatePolicy.assetUrl(tag,name)
+            checksumUrl=MobileUpdatePolicy.assetUrl(tag,"SHA256SUMS.txt")
         }else{
             progress("Đang kiểm tra qua nguồn dự phòng…")
         // Public immutable release assets: no GitHub login or temporary Actions URLs.
+        val requestId=System.currentTimeMillis()
         for(page in 1..5){
-            val releases=JSONArray(text("$api/releases?per_page=100&page=$page",8*1024*1024,cancellation))
+            val releases=JSONArray(text("$api/releases?per_page=100&page=$page&check=$requestId",8*1024*1024,cancellation))
             for(i in 0 until releases.length()){
             cancellation.check()
                 val release=releases.getJSONObject(i)
@@ -116,7 +117,9 @@ internal object ApkUpdater{
                     bestVersion=candidate;apkName=name;apkUrl=expectedApk;checksumUrl=expectedHash
                 }
             }
-            if(releases.length()<100){completeIndex=true;break}
+            // With a valid pointer, cross-check the latest published batch only.
+            // If it is missing, retain the full paginated recovery path.
+            if(releases.length()<100 || (index!=null && foundMobile)){completeIndex=true;break}
         }
         require(completeIndex){"Chưa kiểm tra hết danh sách bản cập nhật. Thử lại sau."}
         require(!MobileUpdatePolicy.hasNewerIncomplete(newestIncomplete,bestVersion)){"Có phiên bản mới nhưng chưa phát hành đủ APK. Thử lại sau."}

@@ -32,6 +32,9 @@ internal object MobileUpdatePolicy {
         versionFromTag(tag)!=null && tag.startsWith(if(channel==Channel.STABLE)stablePrefix else tagPrefix)
     fun indexUrl(channel:Channel):String =
         "https://github.com/trisanghy/ue-boom-control/releases/download/android-update-index-"+channel.name.lowercase()+"/latest.json"
+    fun freshIndexUrl(channel:Channel,requestId:Long)=indexUrl(channel)+"?check="+requestId
+    fun needsReleaseCheck(index:String?,current:String):Boolean =
+        index?.let{versionFromTag(it)}?.let{newer(it,current)}!=true
     fun apkName(version:String)="BOOM-Control-$version.apk"
     fun assetUrl(tag:String,name:String):String?{
         val version=versionFromTag(tag) ?: return null

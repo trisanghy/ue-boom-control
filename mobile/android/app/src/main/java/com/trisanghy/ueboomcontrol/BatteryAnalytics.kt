@@ -107,6 +107,34 @@ internal object BatteryAnalytics{
         fun valid(v:Double?)=v?.takeIf{it.isFinite() && it in 0.0..240.0}
         return BatteryForecast(valid(remaining),valid(charge),(remaining!=null && measured.remainingHours==null)||(charge!=null && (measured.chargeHours==null || rises<3)),charging,plugged)
     }
+    // Net energy stored in the battery, not the USB charger input.
+    // The vendor load field is not a charging-current measurement.
+    data class ChargePower(val milliamps:Double,val watts:Double?,val fromForecast:Boolean)
+    fun chargePower(samples:List<BatterySample>,capacityMah:Int,now:Long,etaHours:Double?):ChargePower?{
+        if(capacityMah !in 100..50000)return null
+        val latest=samples.lastOrNull() ?: return null
+        if(latest.percent !in 0..99 || now-latest.at !in 0..120000L)return null
+        val confirmed=samples.filter{it.plugged!=null && it.at in (now-60*60000L)..now}
+        val last=confirmed.lastOrNull() ?: return null
+        if(last.plugged!=true || now-last.at !in 0..120000L || last.percent !in 0..99)return null
+        var first=last
+        for(i in confirmed.lastIndex-1 downTo 0){
+            val a=confirmed[i];val b=confirmed[i+1]
+            if(a.plugged!=true || b.plugged!=true || !contiguous(a,b) ||
+                a.percent !in 0..100 || a.percent>b.percent)break
+            first=a
+        }
+        val elapsed=(last.at-first.at)/HOUR
+        val gain=last.percent-first.percent
+        val observed=if(elapsed>=5.0/60 && gain>=2)(gain/elapsed).takeIf{it in 0.1..100.0} else null
+        val rate=observed ?: etaHours?.takeIf{it.isFinite() && it>0}
+            ?.let{(100-latest.percent)/it}?.takeIf{it in 0.1..100.0} ?: return null
+        val ma=capacityMah*rate/100.0
+        val mv=confirmed.lastOrNull{it.at>=first.at && it.plugged==true && it.voltageMv!=null}
+            ?.takeIf{now-it.at in 0..120000L}?.voltageMv?.takeIf{it in 2500..4250}
+        return ChargePower(ma,mv?.let{ma*it/1000000.0},observed==null)
+    }
+
     // Experimental only: interpret the vendor raw load field as mAh consumed
     // per hour (equivalent to mA). Its physical unit is not independently verified.
     // Never replace the SOC/history forecast with this experimental estimate.

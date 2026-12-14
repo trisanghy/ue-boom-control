@@ -162,7 +162,7 @@ final class BoomVoicePack: NSObject, AVAudioPlayerDelegate {
         do {
             #if os(iOS)
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [])
+            try session.setCategory(.playback, mode: .default, options: [.duckOthers, .mixWithOthers])
             try session.setActive(true)
             #endif
             guard route() else { stop(); finished(); return }
@@ -181,7 +181,9 @@ final class BoomVoicePack: NSObject, AVAudioPlayerDelegate {
     func stop() {
         player?.stop(); player = nil; playingRoute = nil
         #if os(iOS)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        // Restore the foreground mixed playback route, rather than deactivating
+        // the audio session and losing output-volume/route observation.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
         #endif
         let done = completion; completion = nil; done?()
     }

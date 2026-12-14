@@ -1,6 +1,11 @@
 package com.trisanghy.ueboomcontrol
 import org.junit.Test
 class UiLanguageTest {
+    @Test fun appPermissionsShortcut(){
+        check(UiLanguage.text("Quyền ứng dụng","en")=="App permissions")
+        check(UiLanguage.text("Quyền ứng dụng","zh-Hans")=="应用权限")
+        check(UiLanguage.text("Quyền ứng dụng","vi")=="Quyền ứng dụng")
+    }
     @Test fun defaultAndOrdering(){
         check(UiLanguage.normalize(null)=="en");check(UiLanguage.normalize("invalid")=="en")
         check(UiLanguage.choices.map{it.first}==listOf("en","vi","fr","es","de","ja","zh-Hans"))

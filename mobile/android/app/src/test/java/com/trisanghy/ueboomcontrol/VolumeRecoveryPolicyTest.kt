@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VolumeRecoveryPolicyTest {
+    @Test fun staleControlIsRecheckedOnActiveAudioOnly(){
+        assertTrue(VolumeRecoveryPolicy.needsProbe(true,true,false))
+        assertFalse(VolumeRecoveryPolicy.needsProbe(true,true,true))
+        assertFalse(VolumeRecoveryPolicy.needsProbe(true,false,false))
+        assertTrue(VolumeRecoveryPolicy.needsProbe(false,true,false))
+    }
     @Test fun freshSocketRetryOnlyBeforeInitialRead(){
         assertTrue(VolumeRecoveryPolicy.canRetry(true,0,false,true,true))
         assertFalse(VolumeRecoveryPolicy.canRetry(true,0,true,true,true))

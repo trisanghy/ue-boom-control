@@ -16,6 +16,10 @@ internal object LabAutoSelection {
     }
     fun trustedBinding(owner:String?,stored:String?,proof:String?):String? = stored?.takeIf{valid(owner) && valid(it) && (same(owner,it)||same(it,proof))}
     data class Radio(val address:String,val connectable:Boolean,val exact:Boolean,val saved:Boolean,val freshProof:Boolean)
+    fun immediateMatch(radios:List<Radio>,paired:String?):Boolean {
+        val match=pickRadio(radios) ?: return false
+        return match.exact && same(match.address,paired)
+    }
     fun pickRadio(radios:List<Radio>):Radio? {
         val live=radios.filter{valid(it.address) && it.connectable && (it.exact || it.saved || it.freshProof)}.distinctBy{it.address.uppercase(java.util.Locale.ROOT)}
         val saved=live.filter{it.saved}
