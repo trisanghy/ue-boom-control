@@ -64,38 +64,29 @@ jobs:
             if [ "$attempt" = 3 ] || ! grep -Eq '429|502|503|504|Read timed out|Connection reset' "$RUNNER_TEMP/boom-gradle.log"; then exit 1; fi
             sleep $((attempt*20))
           done
-      - name: Restore disposable test signing key
+      - name: Restore existing compatible Android signing key
         id: test-key
         uses: actions/cache/restore@v4
         with:
           path: ~/.android/boom-ci-test.keystore
           key: boom-android-test-signing-v1
-      - name: Configure Android signing
+      - name: Enforce original Android signing identity
         env:
           BOOM_ANDROID_KEYSTORE_BASE64: ${{ secrets.BOOM_ANDROID_KEYSTORE_BASE64 }}
         run: |
-          set -eu
+          set -euo pipefail
           umask 077
           mkdir -p "$HOME/.android"
           if [ -n "$BOOM_ANDROID_KEYSTORE_BASE64" ]; then
             printf '%s' "$BOOM_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
-            echo "Signing mode: repository secret"
-          else
-            echo "::warning::Using disposable CI test key, not a production signing key. Cache eviction may require uninstall."
-            if [ ! -s "$HOME/.android/boom-ci-test.keystore" ]; then
-              keytool -genkeypair -keystore "$HOME/.android/boom-ci-test.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" -storetype JKS
-            fi
+          elif [ -s "$HOME/.android/boom-ci-test.keystore" ]; then
             cp "$HOME/.android/boom-ci-test.keystore" "$HOME/.android/debug.keystore"
+          else
+            echo "::error::Original signing key unavailable; restore matching BOOM_ANDROID_KEYSTORE_BASE64. Never generate a replacement."
+            exit 1
           fi
-          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
           keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/boom-cert.sha256"
-      - name: Save disposable test signing key
-        if: steps.test-key.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        continue-on-error: true
-        with:
-          path: ~/.android/boom-ci-test.keystore
-          key: boom-android-test-signing-v1
+          test "$(cat "$RUNNER_TEMP/boom-cert.sha256")" = "99a1c5761361183489f60ad953f987de3144a00187da1f3a64df967bd4e7a53f" || { echo "::error::Signing certificate differs from Android 0.4.82. Publication blocked."; exit 1; }
       - name: Build signed Android APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify and package APK
@@ -112,7 +103,7 @@ jobs:
           actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' ../../dist/android/SIGNING.txt | head -n 1 | tr -d '\r: ' | tr 'A-F' 'a-f')
           expected=$(tr -d '\r: \n' < "$RUNNER_TEMP/boom-cert.sha256" | tr 'A-F' 'a-f')
           echo "APK signer digest: $actual; expected: $expected"
-          test -n "$actual" && test "$actual" = "$expected"
+          test -n "$actual" && test "$actual" = "$expected" && test "$actual" = "99a1c5761361183489f60ad953f987de3144a00187da1f3a64df967bd4e7a53f"
           python3 - "../../dist/android/BOOM-Control-$version.apk" <<'PY'
           import pathlib, sys, zipfile
           apk = pathlib.Path(sys.argv[1])
@@ -126,7 +117,6 @@ jobs:
           sha256sum *.apk > SHA256SUMS.txt
       - name: Publish verified Android update
         if: success() && (github.ref == 'refs/heads/experiment/mobile-ios-android' || github.ref == 'refs/heads/main')
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
         run: |
