@@ -4,6 +4,28 @@ import org.junit.Test
 import java.io.IOException
 
 class LabLedRhythmTest {
+    @Test fun continuousGateIgnoresMissingStaleAndRepeatedFrames(){
+        val gate=LabLedRhythm.PulseGate()
+        check(!gate.accept(null,0,true))
+        check(!gate.accept(LabLedRhythm.Sample(0.9f,0),500,true))
+        check(gate.accept(LabLedRhythm.Sample(0.5f,600),600,true))
+        check(!gate.accept(LabLedRhythm.Sample(0.5f,600),700,true))
+        check(!gate.accept(LabLedRhythm.Sample(0.5f,2400),2400,true))
+        check(!gate.accept(LabLedRhythm.Sample(0.1f,2500),2500,true))
+        check(gate.accept(LabLedRhythm.Sample(0.4f,2600),2600,true))
+    }
+    @Test fun continuousGateDropsBusyBeatsAndLimitsRate(){
+        val gate=LabLedRhythm.PulseGate()
+        fun sample(e:Float,t:Long,ready:Boolean=true)=gate.accept(LabLedRhythm.Sample(e,t),t,ready)
+        check(!sample(0.7f,0,false))
+        check(!sample(0.7f,100,true))
+        check(!sample(0.1f,200))
+        check(sample(0.45f,300))
+        check(!sample(0.1f,400))
+        check(!sample(0.6f,500))
+        check(!sample(0.1f,2000))
+        check(sample(0.4f,2100))
+    }
     @Test fun serialOneShotAndBoundedRate(){
         var time=0L
         val starts=mutableListOf<Long>()

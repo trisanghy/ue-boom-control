@@ -10,6 +10,28 @@ internal object LabLedRhythm {
     const val pulseMs=1500L
     const val intervalMs=1500L
     const val sampleFreshMs=400L
+    /** Main-thread onset detector for timed or continuous foreground mode.
+     * Drop beats while transport is occupied; do not queue stale samples. */
+    class PulseGate {
+        private var lastSampleAt=Long.MIN_VALUE
+        private var lastPulseAt=Long.MIN_VALUE
+        private var previous=0f
+        private var armed=true
+        fun accept(sample:Sample?,at:Long,ready:Boolean):Boolean{
+            if(sample==null || !sample.energy.isFinite() || sample.at>at ||
+                at-sample.at>sampleFreshMs || sample.at<=lastSampleAt)return false
+            lastSampleAt=sample.at
+            val energy=sample.energy.coerceIn(0f,1f)
+            if(energy<=0.20f || energy<=previous-0.12f)armed=true
+            val onset=energy>=0.25f && (armed && energy>=0.35f || energy-previous>=0.10f)
+            previous=energy
+            if(!onset)return false
+            armed=false
+            if(!ready || (lastPulseAt!=Long.MIN_VALUE && at-lastPulseAt<intervalMs))return false
+            lastPulseAt=at
+            return true
+        }
+    }
     fun run(pulse:(()->Boolean)->Boolean,
             sample:()->Sample?,active:()->Boolean,
             now:()->Long,pause:(Long)->Unit):Result {

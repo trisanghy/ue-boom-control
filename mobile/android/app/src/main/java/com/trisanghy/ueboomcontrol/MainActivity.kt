@@ -3079,14 +3079,15 @@ class MainActivity : Activity() {
         val panel=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
         val indicator=label("LED · xem trước trên màn hình",18f,Color.WHITE,true).apply{gravity=Gravity.CENTER;minHeight=dp(70)}
         panel.addBlock(indicator,0)
-        panel.addBlock(label("BOOM 3: tắt, nháy chậm (thực tế khá nhanh), nháy một lần và test bass 8 giây đã chạy thật. Test theo nhạc dùng đúng chuỗi nháy một lần của hãng.",12f,0xffb6c7ca.toInt()),6)
+        panel.addBlock(label("BOOM 3: tắt, nháy chậm và nháy một lần đã chạy thật. Bật nháy theo nhạc để thử liên tục khi mở cửa sổ này; dùng dữ liệu âm thanh thật và chuỗi nháy một lần của hãng.",12f,0xffb6c7ca.toInt()),6)
         val dialog=AlertDialog.Builder(this).setTitle(ui("Đèn Magic · LAB")).setView(ScrollView(this).apply{addView(panel)}).setNegativeButton(ui("Đóng"),null).create()
         var ledBusy=false
         val ledTestOpen=java.util.concurrent.atomic.AtomicBoolean(true)
         labLedManualTest=ledTestOpen
         val modeButtons=mutableListOf<Button>()
         var rhythmButton:Button?=null
-        fun controls(enabled:Boolean){modeButtons.forEach{it.isEnabled=enabled};rhythmButton?.isEnabled=enabled}
+        var timedRhythmButton:Button?=null
+        fun controls(enabled:Boolean){modeButtons.forEach{it.isEnabled=enabled};rhythmButton?.isEnabled=enabled;timedRhythmButton?.isEnabled=enabled}
         val ledResult=label("Chưa gửi lệnh trong phiên này",12f,Color.WHITE)
         panel.addBlock(ledResult,6)
         fun setMode(mode:LabUniversalProtocol.LedMode){
@@ -3173,48 +3174,93 @@ class MainActivity : Activity() {
             }
         }
         modeButtons.add(allButton);panel.addBlock(allButton,6)
-        rhythmButton=button("Test nháy một lần theo nhạc · 8 giây",false){
-            if(ledBusy || labLedRhythm!=null || classic!=device || !dialog.isShowing)return@button
-            if(connectionBusy() || labQueuedAction!=null || scanDialog!=null || scanCallback!=null){
-                ledResult.text=ui("Bluetooth đang bận, thử lại sau.");return@button
-            }
-            if(!routedToSpeaker() || mediaSnapshot.state?.state!=PlaybackState.STATE_PLAYING){
-                ledResult.text=ui("Phát nhạc qua loa trước khi test LED.");return@button
-            }
+        // Explicit foreground experiment: actual FFT is the audio evidence.
+        // Each pulse uses a short verified RFCOMM session; no long-held socket.
+        fun startRhythm(timed:Boolean){
+            if(ledBusy || labLedRhythm!=null || classic!=device || !dialog.isShowing)return
+            if(micState!=0){ledResult.text="Tắt chế độ micro trước khi test LED.";return}
             if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
-                ledResult.text=ui("Cấp quyền âm thanh rồi thử lại.");return@button
+                ledResult.text="Cấp quyền âm thanh rồi bấm bật nháy theo nhạc.";return
             }
             val run=LedRhythmSession()
+            val gate=LabLedRhythm.PulseGate()
             labLedRhythm=run;labLedPreview=indicator;labLedLastPulse=0L
-            visualizerAttempted=false;updateMusicMotion(true)
-            if(musicVisualizer==null){
-                run.active=false;labLedRhythm=null
-                if(labLedPreview===indicator)labLedPreview=null
-                ledResult.text=ui("Không nhận được phổ tần âm thanh.");return@button
-            }
             ledBusy=true;controls(false)
-            ledResult.text=ui("Đang test nháy một lần theo bass · dùng chuỗi hãng 500 ms / 1000 ms.")
+            if(!timed){rhythmButton?.isEnabled=true;rhythmButton?.text=ui("Tắt nháy theo nhạc")}
+            val started=SystemClock.elapsedRealtime()
+            var inFlight=false
+            var pulses=0
+            var finished=false
+            var lastReport=0L
             fun finish(message:String){
-                run.active=false
+                if(finished)return
+                finished=true;run.active=false
                 if(labLedRhythm===run)labLedRhythm=null
                 if(labLedPreview===indicator)labLedPreview=null
                 ledBusy=false
-                if(dialog.isShowing){ledResult.text=message;controls(true)}
+                if(dialog.isShowing){
+                    rhythmButton?.text=ui("Bật nháy theo nhạc")
+                    ledResult.text=message
+                    controls(true)
+                }
+                updateMusicMotion(mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING)
             }
-            labUniversalRun(device,{s,p->
-                require(p.capturedBoom3){"Chỉ hỗ trợ BOOM 3 firmware 1.4.38"}
-                LabLedRhythm.run({keepGoing->s.feedbackMagicLed(p,keepGoing)}, {run.sample}, {run.active},
-                    {SystemClock.elapsedRealtime()},{Thread.sleep(it)})
-            },onFailure={reason->finish(ui("Test LED chưa xác nhận; nếu đèn còn nháy, bấm Tắt đèn. ")+reason)}){result->
-                finish(ui("Số nhịp hoàn chỉnh có ACK: ")+result.pulses+" · "+ui(when(result.reason){
-                    "no-audio"->"Không có dữ liệu nhạc mới"
-                    "stopped"->"Đã dừng"
-                    else->"Hết thời gian test"
-                })+" · "+ui("Kiểm tra đèn thật trên loa."))
+            visualizerAttempted=false;updateMusicMotion(true)
+            if(musicVisualizer==null){
+                finish("Android không cho đọc phổ âm thanh. Kiểm tra quyền âm thanh rồi thử lại.");return
             }
+            indicator.alpha=1f;indicator.text="Đang nghe nhạc · LED thật"
+            ledResult.text="Đã bật · chờ dữ liệu âm thanh. Không cần nhận diện ứng dụng phát nhạc."
+            val tick=object:Runnable{
+                override fun run(){
+                    if(finished || labLedRhythm!==run)return
+                    val at=SystemClock.elapsedRealtime()
+                    if(!foreground || destroyed || classic!=device || !dialog.isShowing || micState!=0)run.active=false
+                    if(timed && at-started>=LabLedRhythm.durationMs)run.active=false
+                    if(!run.active){
+                        // Allow the shared one-shot to send OFF before releasing the controls.
+                        if(inFlight && connectionBusy()){main.postDelayed(this,100);return}
+                        finish("Đã dừng · số nhịp hoàn chỉnh có ACK: "+pulses);return
+                    }
+                    val sample=run.sample
+                    val ready=!inFlight && !connectionBusy() && !waitingForOff() && labQueuedAction==null && scanDialog==null && scanCallback==null &&
+                        (!timed || at-started<=LabLedRhythm.durationMs-LabLedRhythm.pulseMs)
+                    if(gate.accept(sample,at,ready)){
+                        inFlight=true
+                        labUniversalRun(device,{s,p->
+                            require(p.capturedBoom3){"Chỉ hỗ trợ BOOM 3 firmware 1.4.38"}
+                            s.feedbackMagicLed(p,{run.active})
+                        },onFailure={reason->
+                            inFlight=false
+                            finish("Lỗi LED: "+reason+" · dùng Tắt đèn nếu cần.")
+                        }){full->
+                            inFlight=false
+                            if(full)pulses++
+                        }
+                    }
+                    if(!finished && at-lastReport>=500L){
+                        lastReport=at
+                        val fresh=sample!=null && at>=sample.at && at-sample.at<=LabLedRhythm.sampleFreshMs
+                        val level=if(fresh)(sample!!.energy*100f).toInt() else 0
+                        ledResult.text=(if(!fresh)"Chờ dữ liệu FFT" else if(level<5)"Đã nhận FFT · chờ nhạc" else "Bass "+level+"%")+
+                            " · "+pulses+" nhịp ACK"+(if(inFlight)" · đang nháy" else "")
+                    }
+                    if(!finished)main.postDelayed(this,80)
+                }
+            }
+            main.post(tick)
+        }
+        rhythmButton=button("Bật nháy theo nhạc",false){
+            if(labLedRhythm?.active==true){
+                labStopLedRhythm()
+                rhythmButton?.isEnabled=false
+                ledResult.text="Đang dừng và tắt đèn…"
+            }else startRhythm(false)
         }
         panel.addBlock(rhythmButton!!,6)
+        timedRhythmButton=button("Test nháy theo nhạc · 8 giây",false){startRhythm(true)}
+        panel.addBlock(timedRhythmButton!!,6)
         panel.addBlock(button("Dừng test LED",false){ledTestOpen.set(false);labStopLedRhythm()},6)
         panel.addBlock(button("Nháy thử trên màn hình",false){
             if(ledBusy)return@button
@@ -3227,13 +3273,14 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45);feedback("Cấp quyền âm thanh rồi mở lại mục LED.");return@button
             }
             labLedPreview=indicator;labLedLastPulse=0L;indicator.text="Chờ nhạc · chỉ xem trước trên màn hình"
-            visualizerAttempted=false;updateMusicMotion(mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING)
+            visualizerAttempted=false;updateMusicMotion(true)
         },6)
         showThemedDialog(dialog){
             ledTestOpen.set(false)
             if(labLedManualTest===ledTestOpen)labLedManualTest=null
             labStopLedRhythm()
             if(labLedPreview===indicator){labLedPreview=null;indicator.animate().cancel()}
+            updateMusicMotion(mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING)
         }
     }
     private fun labSpeakerCatalog(){
@@ -3807,8 +3854,9 @@ class MainActivity : Activity() {
         panel.addView(spectrumView,LinearLayout.LayoutParams(-1,dp(48)).apply{topMargin=dp(5)})
     }
     private fun updateMusicMotion(playing:Boolean){
-        val view=activeSpectrum() ?: return
-        val enabled=playing && foreground && micState==0 && (prefs.getBoolean("audioSpectrum",false) || labLedPreview!=null) && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
+        val view=activeSpectrum()
+        val ledRequested=labLedPreview!=null || labLedRhythm?.active==true
+        val enabled=foreground && micState==0 && (ledRequested || (playing && prefs.getBoolean("audioSpectrum",false))) && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
         if(!enabled){stopMusicMotion();return}
         if(!visualizerAttempted){
             visualizerAttempted=true
@@ -3837,7 +3885,7 @@ class MainActivity : Activity() {
                                     labLedLastPulse=at
                                     // Real FFT bass energy; no Bluetooth writes or fabricated LED state.
                                     val energy=levels.take(6).maxOrNull()?.toFloat()?.coerceIn(0f,1f) ?: 0f
-                                    led.alpha=0.35f+0.65f*energy;led.setTextColor(accent);led.text=ui("LED · nhịp nhạc (màn hình)")
+                                    led.alpha=0.35f+0.65f*energy;led.setTextColor(accent);led.text=ui(if(labLedRhythm?.active==true)"LED · đang nghe nhạc thật" else "LED · nhịp nhạc (màn hình)")
                                 }
                             }
                         }
@@ -3846,10 +3894,12 @@ class MainActivity : Activity() {
                 require(result==android.media.audiofx.Visualizer.SUCCESS)
                 musicVisualizer=v
                 require(v.setEnabled(true)==android.media.audiofx.Visualizer.SUCCESS)
-            }catch(e:Exception){runCatching{effect?.release()};musicVisualizer=null;view.visibility=View.GONE;android.util.Log.i("BOOM","Audio spectrum not supported",e)}
+            }catch(e:Exception){runCatching{effect?.release()};musicVisualizer=null;view?.visibility=View.GONE;android.util.Log.i("BOOM","Audio spectrum not supported",e)}
         }
         if(musicVisualizer!=null && SystemClock.elapsedRealtime()-lastSpectrumAt>4000L){
-            runCatching{musicVisualizer?.release()};musicVisualizer=null;view.visibility=View.GONE
+            runCatching{musicVisualizer?.release()};musicVisualizer=null;view?.visibility=View.GONE
+            // Explicit LED mode may wait for music; allow capture recovery on the next media update.
+            if(ledRequested)visualizerAttempted=false
         }
     }
     private fun stopMusicMotion(){
