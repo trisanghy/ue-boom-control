@@ -110,6 +110,10 @@ for required in ['static let all: [SpeakerFinish]', 'ApprovedSpeakerArt.ids.map 
 assert src.count('group: "studio")') == 6
 # Standalone macOS 27 SDK uses a State macro plugin not shipped in some CLT installs.
 assert '@State ' not in src
+assert 'linkedID ?? legacyWakeLinkedID()' in src
+assert 'c == .on && !verifyOnly && legacyWakeLinkedID() == id' in src
+assert 'allowsLegacyWake(peripheral.identifier, command)' in src
+assert '(wake ? 60 : 12)' in src
 assert 'central = CBCentralManager(delegate: self, queue: .main)' in src
 assert 'func refreshClassic(quiet: Bool = false) {' in src
 assert 'Timer.publish(every: 1, on: .main, in: .common)' in src

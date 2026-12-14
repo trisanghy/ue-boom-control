@@ -938,6 +938,15 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard !key.isEmpty, let value = UserDefaults.standard.string(forKey: "verifiedBLE." + key), UserDefaults.standard.string(forKey: "mobileBLEProof." + key) == value else { return nil }
         return UUID(uuidString: value)
     }
+    // The 0.4.45 release stored the verified GATT UUID per paired Classic speaker.
+    // Accept that exact saved UUID for power-on only; never infer identity from a name.
+    private func legacyWakeLinkedID() -> UUID? {
+        guard !classicSelected.isEmpty, activeClassic != nil else { return nil }
+        return UserDefaults.standard.string(forKey: "verifiedBLE." + classicSelected).flatMap { UUID(uuidString: $0) }
+    }
+    private func allowsLegacyWake(_ id: UUID, _ c: Command) -> Bool {
+        c == .on && !verifyOnly && legacyWakeLinkedID() == id
+    }
     private func hasRadioProof(_ id: UUID) -> Bool {
         guard let proof = radioProof[id], proof.0 == classicSelected else { return false }
         let age = Date().timeIntervalSince(proof.1)
@@ -1470,7 +1479,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 }
             }
         }
-        followup = work; DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 1 ? 1.2 : 3), execute: work)
+        followup = work; DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 1 ? 1.5 : 3), execute: work)
     }
     func resetScheduleDraft() {
         editingSchedule = nil; scheduleAction = .on; scheduleDays = []; scheduleAmount = 10
@@ -1609,14 +1618,14 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             self.run(.on)
             if !self.busy { self.verifyOnly = false; self.bindingClassic = "" }
         }
-        scanTimeout = end; DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: end)
+        scanTimeout = end; DispatchQueue.main.asyncAfter(deadline: .now() + (wake ? 60 : 12), execute: end)
     }
     func stopScan() { scanGeneration = UUID(); scanTimeout?.cancel(); scanTimeout = nil; if scanning { central.stopScan() }; scanning = false; wakeSearching = false; wakeMatches.removeAll() }
     func wake() {
         guard ready, !working, let d = classic.first(where: { $0.id == classicSelected }) else { say(L("Chọn loa đã ghép đôi trước.", "Select a paired speaker first.")); return }
         guard Self.macBytes(mac) != nil else { autoMAC(); say(L("Đang đọc địa chỉ Mac tự động; thử bật lại sau khi đọc.", "Reading Mac address automatically; retry wake after it is available.")); return }
         stopScan()
-        if let id = linkedID, let p = known[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first {
+        if let id = linkedID ?? legacyWakeLinkedID(), let p = known[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first {
             known[id] = p
             if !devices.contains(where: { $0.id == id }) { devices.append(Speaker(id: id, name: d.name, rssi: nil, hint: true, detail: L("GATT đã xác minh", "Verified GATT"))) }
             selected = id; say(L("Thử BLE đã xác minh của \(d.name)…", "Trying verified BLE for \(d.name)…")); run(.on); return
@@ -1673,7 +1682,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func run(_ c: Command) {
         guard ready, !working, let id = selected else { return }
-        guard linkedID == id || hasRadioProof(id) else { say(L("Chưa có bằng chứng đúng loa; tự xác minh BLE trước.", "Speaker identity unverified; verify BLE first.")); return }
+        guard linkedID == id || hasRadioProof(id) || allowsLegacyWake(id, c) else { say(L("Chưa có bằng chứng đúng loa; tự xác minh BLE trước.", "Speaker identity unverified; verify BLE first.")); return }
         if c != .battery && !verifyOnly { guard let b = Self.macBytes(mac) else { say(L("MAC không hợp lệ. Cần 6 byte, ví dụ AA:BB:CC:DD:EE:FF.", "Invalid MAC. Six bytes required, e.g. AA:BB:CC:DD:EE:FF.")); return }; payload = Data(b + [c == .on ? UInt8(1) : UInt8(2)]) }
         guard let peripheral = known[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first else { say(L("Không tìm thấy loa đã lưu. Quét lại và chọn loa.", "Saved speaker not found. Scan again and select the speaker.")); return }
         stopScan(); current = peripheral; command = c; wrote = false; submittedPower = false; pending.removeAll(); busy = true; peripheral.delegate = self
@@ -1702,7 +1711,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard busy, current === peripheral, !wrote, let command = command, pendingServices.remove(ObjectIdentifier(service)) != nil else { return }
         if error == nil { usableServices.insert(ObjectIdentifier(service)) }
         guard pendingServices.isEmpty else { return }
-        guard linkedID == peripheral.identifier || hasRadioProof(peripheral.identifier) else { finish(L("Bằng chứng BLE hết hạn.", "BLE identity evidence expired.")); return }
+        guard linkedID == peripheral.identifier || hasRadioProof(peripheral.identifier) || allowsLegacyWake(peripheral.identifier, command) else { finish(L("Bằng chứng BLE hết hạn.", "BLE identity evidence expired.")); return }
         let target = command == .battery ? batt : power
         let candidates: [(CBService, CBCharacteristic)] = (peripheral.services ?? []).filter { usableServices.contains(ObjectIdentifier($0)) }.flatMap { service in
             (service.characteristics ?? []).filter { c in c.uuid == target && (command == .battery ? c.properties.contains(.read) : c.properties.contains(.write) || c.properties.contains(.writeWithoutResponse)) }.map { (service, $0) }
@@ -3428,6 +3437,7 @@ private final class SpeakerAppearanceState: ObservableObject {
     @Published var photoMessage = ""
     @Published var expanded = false
     @Published var advancedExpanded = false
+    @Published var chargePanelOpen = false
     @Published var productPhotos: [String: NSImage] = [:]
     @Published var failedPhotos = Set<String>()
     private var selectedProductID: String?
@@ -3632,7 +3642,6 @@ struct ContentView: View {
     @AppStorage(languageKey) private var language = "en"
     @AppStorage(startHiddenKey) private var startHidden = false
     @AppStorage("speakerImageSize.v1") private var speakerImageSize = 100
-    @State private var chargePanelOpen = false
     private var speakerImagePercent: Int {
         SpeakerImageSizing.normalized((captureMode ? captureArg("--speaker-size").flatMap { Int($0) } : nil) ?? speakerImageSize)
     }
@@ -3898,11 +3907,11 @@ struct ContentView: View {
             }.buttonStyle(PressFeedback()).disabled(!canAct)
                 .contextMenu { Button(L("Cập nhật pin BLE", "Refresh BLE battery")) { model.readLinkedBattery() }.disabled(!canAct || model.linkedID == nil) }
                 .help(model.batteryUpdatedAt.map { L("Lần đọc gần nhất: \($0.formatted(date: .omitted, time: .shortened)). Bấm để cập nhật.", "Last read: \($0.formatted(date: .omitted, time: .shortened)). Click to refresh.") } ?? L("Bấm để cập nhật pin BLE", "Click to refresh BLE battery"))
-            Button { chargePanelOpen.toggle() } label: {
+            Button { appearanceState.chargePanelOpen.toggle() } label: {
                 Image(systemName:"chart.bar.xaxis")
             }.buttonStyle(PressFeedback())
                 .help(L("Quản lý pin","Battery management"))
-                .popover(isPresented:$chargePanelOpen) { chargePanel }
+                .popover(isPresented:$appearanceState.chargePanelOpen) { chargePanel }
         }.font(.system(size: 11))
     }
     private var chargePanel: some View {
@@ -4710,7 +4719,7 @@ struct ContentView: View {
             // settings controls. Defer only passive reads while editing settings.
             // Connection detection, schedules and queued user writes stay active.
             speakerVolume.refresh(allowPassiveRead: !model.advanced)
-            if chargePanelOpen { model.pollChargeInfo() }
+            if appearanceState.chargePanelOpen { model.pollChargeInfo() }
             if !model.advanced { model.pollBatteryIfDue() }
         }
         .onReceive(clock) { _ in
