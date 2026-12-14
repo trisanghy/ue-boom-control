@@ -4178,7 +4178,6 @@ struct UEBoomControlApp: App {
     }
 }
 
-
 // Offline UI catalog; speaker firmware voice languages remain independent.
 enum ExtraUILanguage {
     static let choices: [(String,String)] = [("en","English"),("vi","Tiếng Việt"),("fr","Français"),("es","Español"),("de","Deutsch"),("ja","日本語"),("zh-Hans","简体中文")]
