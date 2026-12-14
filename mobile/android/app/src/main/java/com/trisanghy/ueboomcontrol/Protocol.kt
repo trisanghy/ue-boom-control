@@ -172,6 +172,8 @@ internal object Protocol {
         return null
     }
     fun wakePayload(host:String?):ByteArray=host?.let{runCatching{power(it,true)}.getOrNull()} ?: automaticPower(true)
+    // Mac 0.4.45 / 0.4.64 both send the same six host bytes with action 02.
+    fun offPayload(host:String?):ByteArray=host?.let{runCatching{power(it,false)}.getOrNull()} ?: automaticPower(false)
     fun frame(input: InputStream): ByteArray {
         val n = input.read()
         if (n < 1 || n > 64) throw IOException("Frame RFCOMM không hợp lệ")

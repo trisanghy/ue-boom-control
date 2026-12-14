@@ -432,6 +432,9 @@ class MainActivity : Activity() {
         if(foreground && powerLoading())main.postDelayed(wakeUiPoll,350)
     }
     private fun powerReady()=!ScheduleService.running && activePower==null && queuedPower==null && scanDialog==null && scanCallback==null && !waitingForWake() && !waitingForOff() && SystemClock.elapsedRealtime()>=powerCooldownUntil
+    private fun canInterruptWakeForOff()=PowerPolicy.interruptWakeForOff(wakeRequestedAt,SystemClock.elapsedRealtime(),
+        activePower!=null || queuedPower!=null,waitingForOff(),scanDialog!=null || scanCallback!=null,ScheduleService.running)
+    private fun userPowerReady()=powerReady() || canInterruptWakeForOff()
     private fun expirePowerEvidence(){
         val now=SystemClock.elapsedRealtime()
         if(wakeRequestedAt!=0L){
@@ -2934,7 +2937,7 @@ class MainActivity : Activity() {
             powerButton.text=ui(when(transition){true->"Đang bật…";false->"Đang tắt…";null->if(loading)"Đang chờ kết nối…" else if(wantsOff())"Tắt loa" else "Bật loa"})
         }
         powerButton.contentDescription=if(turningOff)"Đang tắt loa, chờ ngắt kết nối" else if(loading)"Đang bật loa, chờ xác nhận kết nối" else if(wantsOff())"Tắt loa" else "Bật loa"
-        powerButton.isEnabled=powerReady()
+        powerButton.isEnabled=userPowerReady()
         scheduleWakeUi()
         speakerArt.isEnabled=true
         classic?.address?.let{address->if(prefs.getString("widgetName."+address,null)!=displayName())prefs.edit().putString("widgetName."+address,displayName()).apply()}
@@ -3089,11 +3092,11 @@ class MainActivity : Activity() {
         catch(e:Exception){android.util.Log.d("BOOM","SDP refresh unavailable",e)}
         finally{if(registered)runCatching{unregisterReceiver(receiver)}}
     }
-    private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, telemetryCompat:Boolean?=null,onTransportFailure:(String)->Unit={}, task:(BluetoothSocket)->Int?) {
+    private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, telemetryCompat:Boolean?=null,onTransportFailure:(String)->Unit={}, recoverConnect:Boolean=false,task:(BluetoothSocket)->Int?) {
         val device=classic ?: run{feedback("Chọn loa trước khi thực hiện.");onTransportFailure("Chưa chọn loa");completion?.invoke(null);return}
         if(LabLedService.inFlight){
             main.postDelayed({
-                if(!destroyed && classic==device && foreground)direct(action,completion,passive,telemetryCompat,onTransportFailure,task)
+                if(!destroyed && classic==device && foreground)direct(action,completion,passive,telemetryCompat,onTransportFailure,recoverConnect,task)
                 else{onTransportFailure("Kết nối thay đổi");completion?.invoke(null)}
             },120L);return
         }
@@ -3117,15 +3120,16 @@ class MainActivity : Activity() {
                     var local:BluetoothSocket?=null
                     var deadline:java.util.concurrent.ScheduledFuture<*>?=null
                     initialVolumeConfirmed=false
+                    var taskStarted=false
                     var phase="Mở RFCOMM"
                     try{
                         val identityOperation=action=="Đọc model và màu loa" || action=="Đổi tên thật" || action=="Đọc thông tin bổ sung" || action=="Ghi dữ liệu pin"
-                        val compat=telemetryCompat ?: (identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat)))
+                        val compat=if(recoverConnect)VolumeRecoveryPolicy.connectionMode(preferred,attempt) else telemetryCompat ?: (identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat)))
                         phase="Mở RFCOMM ("+ (if(compat)"tương thích" else "chuẩn") +")"
                         if(attempt>0 || (telemetryCompat==false) || (passive && startCompat!=preferred)){
                             if(epoch!=recoveryEpoch || Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException("Đã hủy kết nối")
                             refreshRfcommService(device)
-                            Thread.sleep(if(telemetryCompat!=null)450L else 350L)
+                            Thread.sleep(if(recoverConnect || telemetryCompat!=null)450L else 350L)
                             if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
                         }
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
@@ -3135,14 +3139,14 @@ class MainActivity : Activity() {
                         deadline=timer.schedule({runCatching{active.close()}},if(action=="Ghi dữ liệu pin")8 else if(passive)wakeTimeout else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else 12,TimeUnit.SECONDS)
                         adapter.cancelDiscovery();active.connect()
                         phase="Chuẩn bị phiên SPP"
-                        if(volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
+                        if(recoverConnect || volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
-                        phase="Đọc phản hồi SPP";result=task(active)
+                        phase="Đọc phản hồi SPP";taskStarted=true;result=task(active)
                         if(learnHost && result!=null && initialVolumeConfirmed && epoch==recoveryEpoch){
                             val host=runCatching{Protocol.readSourceHost(active.inputStream,active.outputStream)}.getOrNull()
                             if(host!=null && epoch==recoveryEpoch){prefs.edit().putString("lab.wakeHost."+device.address,host).putLong("lab.wakeHostAt."+device.address,System.currentTimeMillis()).apply()}
                         }
-                        if(volumeOperation && initialVolumeConfirmed)prefs.edit().putBoolean("rfcommCompat."+device.address,compat).apply()
+                        if(recoverConnect || volumeOperation && initialVolumeConfirmed)prefs.edit().putBoolean("rfcommCompat."+device.address,compat).apply()
                         failed=false
                         if(result!=null)message="Đã đọc lại mức âm lượng từ loa."
                         break
@@ -3150,7 +3154,8 @@ class MainActivity : Activity() {
                         failed=true
                         transportFailure=phase+": "+(e.message ?: e.javaClass.simpleName)
                         android.util.Log.w("BOOM","RFCOMM "+action+" attempt "+(attempt+1),e)
-                        val retry=!passive && VolumeRecoveryPolicy.canRetry(volumeOperation,attempt,initialVolumeConfirmed,e is java.io.IOException && e !is java.io.InterruptedIOException,epoch==recoveryEpoch)
+                        val ioFailure=e is java.io.IOException && e !is java.io.InterruptedIOException
+                        val retry=!passive && (VolumeRecoveryPolicy.canRetry(volumeOperation,attempt,initialVolumeConfirmed,ioFailure,epoch==recoveryEpoch) || recoverConnect && VolumeRecoveryPolicy.canRetryConnection(attempt,taskStarted,ioFailure,epoch==recoveryEpoch))
                         message=if(volumeOperation)"Chưa đồng bộ được âm lượng loa." else "Chưa xác nhận: "+(e.message ?: "lỗi kết nối")
                         if(!retry)break
                     }finally{
@@ -3380,11 +3385,11 @@ class MainActivity : Activity() {
         }
     }
     private fun speakerPowerGesture(on:Boolean){
-        if(!powerReady()){feedback("Loa đang xử lý lệnh nguồn.");return}
+        if(!(powerReady() || !on && canInterruptWakeForOff())){feedback("Loa đang xử lý lệnh nguồn.");return}
         if(classic==null){if(on)choose() else feedback("Chưa chọn loa.");return}
         if(on && wantsOff()){feedback("Loa đang bật.");return}
         if(!on && powerRequestedOff){feedback("Đã gửi lệnh tắt loa.");return}
-        if(!on && !wantsOff() && !routedToSpeaker() && linkedBle()==null){feedback("Chưa xác định loa đang bật.");return}
+        if(!on && !wantsOff() && !routedToSpeaker() && linkedBle()==null && !canInterruptWakeForOff()){feedback("Chưa xác định loa đang bật.");return}
         feedback(if(on)"Đang gửi lệnh bật loa…" else "Đang gửi lệnh tắt loa…")
         requestPower(on)
     }
@@ -3537,7 +3542,7 @@ class MainActivity : Activity() {
         lastBatteryAttempt=now;connectBle(d,BleTask.BATTERY)
         return gattBusy
     }
-    private fun toggleSpeakerPower(){if(powerReady()){if(wakeReconnectNeeded && !wantsOff())wakeReconnectMenu() else requestPower(!wantsOff())}}
+    private fun toggleSpeakerPower(){if(canInterruptWakeForOff()){requestPower(false);return};if(powerReady()){if(wakeReconnectNeeded && !wantsOff())wakeReconnectMenu() else requestPower(!wantsOff())}}
     private fun requestPower(on:Boolean){
         if(LabLedService.inFlight){main.postDelayed({if(!destroyed && foreground)requestPower(on)},120L);return}
         recoveryEpoch++
@@ -3545,6 +3550,10 @@ class MainActivity : Activity() {
         bleTrace("Power request: "+(if(on)"WAKE" else "OFF"))
         if(classic==null && !autoSelectClassic(true)){bleTrace("Power blocked: no Classic selection");choose();return}
         if(activePower!=null || scanDialog!=null || waitingForOff())return
+        if(!on && wakeRequestedAt!=0L){
+            bleTrace("OFF preempts passive wake recovery")
+            powerEpoch++;wakeRequestedAt=0;wakeReconnectNeeded=false;cancelWakeProbe()
+        }
         if(on){offRouteSeen=false;offDisconnectedAt=0;offSettled=false}else offRouteSeen=offRouteSeen || routedToSpeaker()
         if(gattBusy && bleTask==BleTask.BATTERY){bleTrace("Power priority: cancel passive battery");closeGatt();pendingBattery=false}
         if(busy || gattBusy){queuedPower=on;if(passiveVolumeSocket)runCatching{socket?.close()};desiredVolume.set(-1);main.removeCallbacks(liveStart);liveScheduled=false;stopHolds();bleTrace("Power queued: Classic/GATT busy");note("Đã xếp lệnh nguồn.");sync();return}
@@ -3563,20 +3572,35 @@ class MainActivity : Activity() {
                     main.postDelayed({if(!destroyed && foreground)refreshMedia(true)},180)
                 }
             }
-            val selected=classic ?: return@withPermission
-            val model=identifiedModel(selected.address) ?: SpeakerModels.fromName(selected.name)
-            when(SpeakerTransport.powerRoute(model,false,verified!=null,routedToSpeaker() || freshVolumeEvidence())){
-                SpeakerTransport.PowerRoute.LINKED_BLE->verified?.let{connectBle(it,BleTask.OFF)}
-                SpeakerTransport.PowerRoute.PAIRED_BLE->connectBle(selected,BleTask.OFF)
-                SpeakerTransport.PowerRoute.CLASSIC_OFF->{
-                    activePower=false;sync()
-                    direct("Tắt nguồn",completion={activePower=null;sync()}){s->
-                        Protocol.ack(s.inputStream,s.outputStream,byteArrayOf(2,1,0xb6.toByte()))
-                        main.post{if(!destroyed)recordPowerSent(false)};null
-                    }
-                }
-                SpeakerTransport.PowerRoute.UNAVAILABLE->{note("Chưa có BLE đã xác minh hoặc Classic đang kết nối để tắt loa.");sync()}
-            }
+            if(routedToSpeaker() || freshVolumeEvidence()){
+                sendClassicOff(allowBleFallback=true)
+            }else if(verified!=null){
+                bleTrace("OFF: no Classic connection evidence; verified BLE fallback")
+                connectBle(verified,BleTask.OFF)
+            }else {note("Chưa có BLE đã xác minh hoặc Classic đang kết nối để tắt loa.");sync()}
+        }
+    }
+    private fun sendClassicOff(allowBleFallback:Boolean){
+        val target=classic ?: return
+        val epoch=powerEpoch
+        // Once the command exchange begins, a lost ACK cannot prove OFF was not sent.
+        val started=java.util.concurrent.atomic.AtomicBoolean(false)
+        var failure=false
+        activePower=false;sync()
+        bleTrace("OFF: Classic first / 02 01 B6")
+        direct("Tắt nguồn",recoverConnect=true,onTransportFailure={reason->failure=true;bleTrace("Classic OFF: "+reason)},completion={
+            activePower=null
+            val verified=linkedBle()
+            if(PowerPolicy.bleOffFallback(allowBleFallback,started.get(),failure,
+                classic==target && powerEpoch==epoch,verified!=null,
+                foreground && !destroyed && queuedPower==null && !busy && !gattBusy && !ScheduleService.running && !LabLedService.inFlight)){
+                bleTrace("OFF Classic not submitted; verified BLE fallback")
+                verified?.let{connectBle(it,BleTask.OFF)}
+            }else sync()
+        }){s->
+            started.set(true)
+            Protocol.ack(s.inputStream,s.outputStream,byteArrayOf(2,1,0xb6.toByte()))
+            main.post{if(!destroyed && classic==target && powerEpoch==epoch)recordPowerSent(false)};null
         }
     }
     private enum class BleTask { VERIFY, BATTERY, WAKE, OFF, IDENTITY }
@@ -3841,9 +3865,9 @@ class MainActivity : Activity() {
         scan(forBattery=true)
     }
     private fun powerDialog(){
-        if(!powerReady())return
+        if(!userPowerReady())return
         if(classic==null){choose();return}
-        showChoices("Nguồn loa",choices=listOf(Choice("Bật loa"){requestPower(true)},Choice("Tắt loa"){requestPower(false)}))
+        showChoices("Nguồn loa",choices=listOf(Choice("Bật loa",enabled=powerReady()){requestPower(true)},Choice("Tắt loa"){requestPower(false)}))
     }
     private fun wake() = withPermission {
         if(classic==null && !autoSelectClassic(true)){chooseClassic();return@withPermission}
@@ -3854,9 +3878,9 @@ class MainActivity : Activity() {
         val g=gatt ?: return; val c=power ?: return
         if(!batteryIdentityConfirmed || !LabAutoSelection.same(bleOwner,classic?.address)){finishBle("Loa chưa được xác minh.");return}
         if(gattBusy || busy)return
-        val host=if(on)classic?.address?.takeIf{preferDirectVolume(it)}?.let{prefs.getString("lab.wakeHost."+it,null)} else null
-        val payload=if(on)Protocol.wakePayload(host) else Protocol.automaticPower(false)
-        if(on)bleTrace(if(host!=null && payload.take(6).any{it!=0.toByte()})"WAKE: learned local host" else "WAKE: automatic host (not learned yet)")
+        val host=classic?.address?.takeIf{preferDirectVolume(it)}?.let{prefs.getString("lab.wakeHost."+it,null)}
+        val payload=if(on)Protocol.wakePayload(host) else Protocol.offPayload(host)
+        bleTrace((if(on)"WAKE" else "OFF")+if(payload.take(6).any{it!=0.toByte()})": learned local host" else ": automatic host (not learned yet)")
         try {
             c.writeType=if(c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE!=0) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             bleTrace("GATT power write: "+(if(on)"WAKE" else "OFF")+" / 7 bytes / type="+c.writeType)

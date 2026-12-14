@@ -20,6 +20,27 @@ class LabPowerRecoveryTest {
         check(!p.offRouteSettled(true,false,1000,900))
         check(!p.offRouteSettled(true,true,1000,2000))
     }
+    @Test fun explicitOffCanInterruptPassiveWakeButNotAnActivePowerWrite(){
+        fun can(at:Long=1000,now:Long=2000,busy:Boolean=false,off:Boolean=false,scan:Boolean=false,scheduled:Boolean=false)=PowerPolicy.interruptWakeForOff(at,now,busy,off,scan,scheduled)
+        check(can())
+        check(!can(busy=true))
+        check(!can(off=true))
+        check(!can(scan=true))
+        check(!can(scheduled=true))
+        check(!can(at=0))
+        check(!can(now=46000))
+    }
+    @Test fun bleOffFallbackRequiresClassicFailureBeforeWriteAndVerifiedSpeaker(){
+        fun fallback(allowed:Boolean=true,started:Boolean=false,failed:Boolean=true,same:Boolean=true,verified:Boolean=true,idle:Boolean=true)=
+            PowerPolicy.bleOffFallback(allowed,started,failed,same,verified,idle)
+        check(fallback())
+        check(!fallback(started=true))
+        check(!fallback(failed=false))
+        check(!fallback(allowed=false))
+        check(!fallback(same=false))
+        check(!fallback(verified=false))
+        check(!fallback(idle=false))
+    }
     @Test fun boundedWakeReads(){
         fun probe(at:Long=1000,now:Long=2000,confirmed:Boolean=false,foreground:Boolean=true,attempts:Int=0,blocked:Boolean=false)=PowerPolicy.wakeProbe(at,now,confirmed,foreground,attempts,blocked)
         check(probe()==PowerPolicy.WakeProbe.READ)

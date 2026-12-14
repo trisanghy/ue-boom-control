@@ -50,6 +50,16 @@ class ProtocolTest {
         assertEquals(host,Protocol.readSourceHost(ByteArrayInputStream(byteArrayOf(8,1,0xad.toByte())+raw),tx))
         assertArrayEquals(byteArrayOf(2,1,0xac.toByte()),tx.toByteArray())
     }
+    @Test fun offUsesSameLearnedHostAsMacWithoutChangingWake(){
+        val host="28:9D:12:34:56:78"
+        val on=Protocol.wakePayload(host)
+        val off=Protocol.offPayload(host)
+        assertArrayEquals(on.copyOfRange(0,6),off.copyOfRange(0,6))
+        assertEquals(1,on[6].toInt())
+        assertEquals(2,off[6].toInt())
+        assertArrayEquals(Protocol.automaticPower(false),Protocol.offPayload(null))
+        assertArrayEquals(Protocol.automaticPower(false),Protocol.offPayload("02:00:00:00:00:00"))
+    }
     @Test fun readsVolumeWithUnrelatedFrame() {
         val rx=ByteArrayInputStream(byteArrayOf(2,1,0x75,3,1,0x8f.toByte(),17))
         val tx=ByteArrayOutputStream()
