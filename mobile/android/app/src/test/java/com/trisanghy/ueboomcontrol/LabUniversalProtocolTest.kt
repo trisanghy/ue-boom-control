@@ -32,4 +32,8 @@ class LabUniversalProtocolTest {
     @Test fun invalidFrameNoRetry(){val o=ByteArrayOutputStream();check(runCatching{session(b(1,0),o).level(p)}.isFailure);check(o.size()==3)}
     @Test fun eqMismatchNoReplay(){val o=ByteArrayOutputStream();check(runCatching{session(b(3,1,0x78,0,5,0,0,1,0x79,0,3,1,0x78,0),o).setPreset(p,1)}.isFailure);check(o.size()==10)}
     @Test fun invalidEqDraftNeverWrites(){val o=ByteArrayOutputStream();check(runCatching{session(b(),o).setBands(p,listOf(0,0,0,0,128))}.isFailure);check(o.size()==0)}
+    @Test fun bandsWithTrailingData(){val o=ByteArrayOutputStream();check(session(b(9,1,0x89,255,0,1,2,3,99,100),o).bands(p)==listOf(-1,0,1,2,3))}
+    @Test fun shortBandsRejected(){check(runCatching{session(b(6,1,0x89,0,1,2,3),ByteArrayOutputStream()).bands(p)}.isFailure)}
+    @Test fun bandsWriteIndependentOfPreset(){val o=ByteArrayOutputStream();val target=listOf(0,1,2,3,4);check(session(b(7,1,0x89,0,0,0,0,0,5,0,0,1,0x8a,0,7,1,0x89,0,1,2,3,4),o).setBands(p,target)==target);check(o.toByteArray().contentEquals(b(2,1,0x88,7,1,0x8a,0,1,2,3,4,2,1,0x88)))}
+    @Test fun bandsSameValueDoesNotWrite(){val o=ByteArrayOutputStream();check(session(b(7,1,0x89,0,1,2,3,4),o).setBands(p,listOf(0,1,2,3,4))==listOf(0,1,2,3,4));check(o.size()==3)}
 }
