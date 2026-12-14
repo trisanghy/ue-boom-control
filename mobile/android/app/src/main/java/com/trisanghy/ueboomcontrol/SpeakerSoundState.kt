@@ -16,7 +16,14 @@ internal object SpeakerSoundState {
             if(cmd==0 && f.size==5 && ((u(f[2]) shl 8) or u(f[3]))==opcode){
                 if(u(f[4])!=0)throw IOException("Loa từ chối âm báo: "+u(f[4]))
                 if(expected==null)return byteArrayOf()
-            }else if(expected!=null && cmd==expected)return f.copyOfRange(2,f.size)
+            }else if(expected!=null && cmd==expected){
+                // Captured official client ACKs 0164 before the next command.
+                val data=f.copyOfRange(2,f.size)
+                if(cmd==0x0164 && data.size==1 && u(data[0]) in 0..1){
+                    out.write(byteArrayOf(5,0,0,1,0x64,0));out.flush()
+                }
+                return data
+            }
         }
         throw IOException("Không nhận được phản hồi âm báo")
     }

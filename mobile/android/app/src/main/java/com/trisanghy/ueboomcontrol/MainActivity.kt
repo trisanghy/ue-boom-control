@@ -2422,6 +2422,7 @@ class MainActivity : Activity() {
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Magic Button LAB",magicLastMessage+"\n"+magicTraceText()))
             Toast.makeText(this,"Đã sao chép dữ liệu Magic",Toast.LENGTH_SHORT).show()
         },4)
+        panel.addBlock(button("Khôi phục kết nối RFCOMM",false){stopMagic();magicDialog?.dismiss();rfcommRecoveryMenu()},4)
         val options=column();panel.addBlock(options,4)
         val dialog=AlertDialog.Builder(this).setTitle("Magic Button · LAB").setView(ScrollView(this).apply{addView(panel)}).setNegativeButton("Đóng",null).create()
         fun refresh(){
@@ -2478,6 +2479,7 @@ class MainActivity : Activity() {
             var opened=false
             var error:String?=null
             var connectionMode=""
+            var serviceHint=""
             val preferred=prefs.getBoolean("rfcommCompat."+device.address,false)
             val modes=LabMagicButton.connectionModes(preferred)
             for((attempt,insecure) in modes.withIndex()){
@@ -2487,8 +2489,8 @@ class MainActivity : Activity() {
                     connectionMode=LabMagicButton.modeLabel(insecure)
                     main.post{if(magicSession===session && !session.stopped)magicReport(session.address,"Kết nối Magic · "+connectionMode+" · lần "+(attempt+1))}
                     if(attempt>0){
-                        refreshRfcommService(device)
-                        Thread.sleep(350L)
+                        serviceHint=VolumeRecoveryPolicy.serviceHint(refreshRfcommService(device))
+                        Thread.sleep(450L)
                     }
                     if(session.stopped)break
                     adapter.cancelDiscovery()
@@ -2523,7 +2525,7 @@ class MainActivity : Activity() {
                     break
                 }catch(e:Exception){
                     if(!session.stopped){
-                        error=connectionMode+": "+(e.message ?: e.javaClass.simpleName)
+                        error=connectionMode+": "+(e.message ?: e.javaClass.simpleName)+(if(!opened && serviceHint.isNotEmpty())" · "+serviceHint else "")
                         android.util.Log.d("BOOM","LAB Magic listener ended",e)
                     }
                     if(opened || session.stopped || e !is java.io.IOException)break
@@ -2536,11 +2538,14 @@ class MainActivity : Activity() {
                 if(magicSession===session)magicSession=null
                 if(destroyed || session.stopped || !foreground || classic?.address!=session.address || magicAction()!=session.action)return@post
                 val at=SystemClock.elapsedRealtime()
-                magicRetryAt=at+if(opened)1000L else 12000L
+                magicRetryAt=at+if(opened)1000L else 30000L
                 magicLastAddress=session.address
                 val received=event
                 if(received==null){
-                    if(!opened)magicReport(session.address,"Chưa mở được RFCOMM Magic: "+(error ?: "không rõ")+" · tự thử lại")
+                    if(!opened){
+                        rfcommFailureOwner=session.address;rfcommFailureDetail="Mở RFCOMM Magic: "+(error ?: "không rõ")
+                        magicReport(session.address,"Chưa mở được RFCOMM Magic: "+(error ?: "không rõ")+" · dùng Khôi phục kết nối")
+                    }
                     else magicReport(session.address,"Chưa nhận giữ nút · "+(status?.let{"trạng thái "+if(it)"1" else "0"} ?: "chưa giải mã trạng thái")+" · "+(error ?: "hết phiên nghe"))
                     return@post
                 }
@@ -4151,6 +4156,7 @@ class MainActivity : Activity() {
             Choice("Chọn loa đã ghép đôi","Điều khiển âm lượng và liên kết loa",classic!=null,!connectionBusy()){chooseClassic()},
             Choice("Tự xác minh kết nối","Tự tìm nguồn và pin của loa đã chọn",linkedBle()!=null,!connectionBusy()){scan()},
             Choice("Nhận diện và đổi tên thật (LAB)","Model, màu và tên Bluetooth",false,classic!=null){labIdentityMenu()},
+            Choice("Khôi phục kết nối điều khiển","Kiểm tra cổng RFCOMM · xử lý app khác giữ kết nối"){rfcommRecoveryMenu()},
             Choice("Mở Bluetooth","Ghép đôi hoặc kết nối âm thanh"){startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))},
             Choice("Xóa loa đã lưu","Chỉ xóa lựa chọn trong ứng dụng",false,!connectionBusy() && classic!=null){confirmForget()}
         ))
@@ -4216,14 +4222,48 @@ class MainActivity : Activity() {
     }
     // Similar to macOS's refreshed service retry: wait for the SDP result,
     // but keep a bounded deadline so a missing Android broadcast cannot stall.
-    private fun refreshRfcommService(device:BluetoothDevice){
+    private var rfcommFailureOwner:String?=null
+    private var rfcommFailureDetail:String?=null
+    private fun rfcommRecoveryMenu(){
+        val device=classic ?: run{feedback("Chọn loa trước.");return}
+        val reason=rfcommFailureDetail?.takeIf{rfcommFailureOwner==device.address}
+        showChoices("Khôi phục kết nối điều khiển loa",listOfNotNull(reason,
+            "Kết nối nhạc Bluetooth vẫn có thể hoạt động khi cổng điều khiển SPP bị app khác giữ. Dừng hẳn app UE chính hãng và bản BOOM Control khác rồi thử lại. Không cần xóa ghép đôi.").joinToString("\n\n"),listOf(
+            Choice("Mở thông tin app UE chính hãng","Chọn Buộc dừng; chỉ bạn mới có thể xác nhận"){
+                runCatching{startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:com.logitech.ueboom")))}.onFailure{feedback("Mở Cài đặt ứng dụng và buộc dừng UE BOOM.")}
+            },
+            Choice("Mở thông tin BOOM Control Mobile","Buộc dừng nếu đang cài và chạy bản khác"){
+                runCatching{startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:com.trisanghy.ueboomcontrol")))}.onFailure{feedback("Không mở được thông tin bản Mobile.")}
+            },
+            Choice("Kiểm tra lại cổng điều khiển","Đọc âm lượng trực tiếp bằng RFCOMM, không đổi âm lượng"){
+                stopMagic();magicRetryAt=SystemClock.elapsedRealtime()+30000L
+                labHciCapture=false
+                if(connectionBusy()){feedback("Bluetooth đang bận. Thử lại sau khi lệnh hiện tại kết thúc.");return@Choice}
+                var failure:String?=null
+                direct("Kiểm tra RFCOMM",recoverConnect=true,onTransportFailure={failure=it},completion={value->
+                    if(!destroyed && foreground && classic==device){
+                        if(value!=null)showUpdateResult("Kết nối điều khiển","Đã đọc âm lượng trực tiếp từ loa: "+value+"/31. Hãy thử EQ, âm báo hoặc Magic.")
+                        else rfcommRecoveryMenu()
+                    }
+                }){s->readVolume(s)}
+            },
+            Choice("Mở Bluetooth","Ngắt/kết nối lại loa nếu đã dừng các app trên"){startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}
+        ))
+    }
+    private fun refreshRfcommService(device:BluetoothDevice):Boolean?{
         val latch=java.util.concurrent.CountDownLatch(1)
+        val advertised=java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
         val receiver=object:BroadcastReceiver(){
             override fun onReceive(context:Context?,intent:Intent?){
                 if(intent?.action!=BluetoothDevice.ACTION_UUID)return
                 @Suppress("DEPRECATION")
                 val found=intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
-                if(found?.address==device.address)latch.countDown()
+                if(found?.address==device.address){
+                    @Suppress("DEPRECATION")
+                    val uuids=intent.getParcelableArrayExtra(BluetoothDevice.EXTRA_UUID)
+                    if(uuids!=null)advertised.set(uuids.filterIsInstance<android.os.ParcelUuid>().any{it.uuid==spp})
+                    latch.countDown()
+                }
             }
         }
         var registered=false
@@ -4235,6 +4275,7 @@ class MainActivity : Activity() {
         }catch(e:InterruptedException){Thread.currentThread().interrupt();throw e}
         catch(e:Exception){android.util.Log.d("BOOM","SDP refresh unavailable",e)}
         finally{if(registered)runCatching{unregisterReceiver(receiver)}}
+        return advertised.get()
     }
     private fun direct(action:String, completion:((Int?)->Unit)?=null, passive:Boolean=false, testTimeoutSeconds:Int?=null,
         recoverConnect:Boolean=false,onTransportFailure:(String)->Unit={},task:(BluetoothSocket)->Int?) {
@@ -4247,6 +4288,8 @@ class MainActivity : Activity() {
             val epoch=recoveryEpoch
             val preferred=prefs.getBoolean("rfcommCompat."+device.address,false)
             val startCompat=volumeOperation && VolumeRecoveryPolicy.compatibilityMode(preferred,recoveryFailures,0)
+            val sharedRecovery=VolumeRecoveryPolicy.manualConnection(passive,recoverConnect)
+            if(!passive)magicRetryAt=maxOf(magicRetryAt,SystemClock.elapsedRealtime()+2500L)
             passiveVolumeSocket=passive
             busy=true; sync(); if(!passive)note("$action…")
             worker.execute {
@@ -4260,14 +4303,16 @@ class MainActivity : Activity() {
                     initialVolumeConfirmed=false
                     var taskStarted=false
                     var phase="Mở RFCOMM"
+                    var serviceHint=""
                     try{
                         val identityOperation=action=="Đọc model và màu loa" || action=="Đổi tên thật" || action=="Đọc thông tin bổ sung" || action=="Ghi dữ liệu pin" || action=="Kiểm tra giao thức pin"
-                        val compat=if(recoverConnect)VolumeRecoveryPolicy.connectionMode(preferred,attempt)
+                        val compat=if(sharedRecovery)VolumeRecoveryPolicy.connectionMode(if(volumeOperation)startCompat else preferred,attempt)
                             else identityOperation || (volumeOperation && (if(attempt==0)startCompat else !startCompat))
+                        phase="Mở RFCOMM ("+LabMagicButton.modeLabel(compat)+")"
                         if(attempt>0 || (passive && startCompat!=preferred)){
                             if(epoch!=recoveryEpoch || Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException("Đã hủy kết nối")
-                            refreshRfcommService(device)
-                            Thread.sleep(350)
+                            serviceHint=VolumeRecoveryPolicy.serviceHint(refreshRfcommService(device))
+                            Thread.sleep(450)
                             if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
                         }
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
@@ -4277,11 +4322,11 @@ class MainActivity : Activity() {
                         deadline=timer.schedule({runCatching{active.close()}},if(testTimeoutSeconds!=null && passive)testTimeoutSeconds.coerceIn(5,18).toLong() else if(action=="Ghi dữ liệu pin" || action=="Kiểm tra giao thức pin")8 else if(passive)5 else if(action=="Tắt nguồn")15 else if(action=="Đọc âm lượng")8 else if(action=="Đặt âm lượng")25 else if(recoverConnect)20 else 12,TimeUnit.SECONDS)
                         adapter.cancelDiscovery();active.connect()
                         phase="Chuẩn bị phiên"
-                        if(volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
+                        if(sharedRecovery || volumeOperation || identityOperation)Thread.sleep(if(attempt==0)180L else 450L)
                         if(epoch!=recoveryEpoch)throw java.io.InterruptedIOException("Đã hủy kết nối")
                         phase="Trao đổi dữ liệu";taskStarted=true
                         result=task(active)
-                        if(recoverConnect)prefs.edit().putBoolean("rfcommCompat."+device.address,compat).apply()
+                        if(sharedRecovery)prefs.edit().putBoolean("rfcommCompat."+device.address,compat).apply()
                         transportFailure=null
                         if(volumeOperation && initialVolumeConfirmed)prefs.edit().putBoolean("rfcommCompat."+device.address,compat).apply()
                         failed=false
@@ -4290,10 +4335,10 @@ class MainActivity : Activity() {
                     }catch(e:Exception){
                         failed=true
                         android.util.Log.w("BOOM","RFCOMM "+action+" attempt "+(attempt+1),e)
-                        transportFailure=phase+": "+(e.message ?: e.javaClass.simpleName)
+                        transportFailure=phase+": "+(e.message ?: e.javaClass.simpleName)+(if(!taskStarted && serviceHint.isNotEmpty())" · "+serviceHint else "")
                         val ioFailure=e is java.io.IOException && e !is java.io.InterruptedIOException
                         val retry=!passive && (VolumeRecoveryPolicy.canRetry(volumeOperation,attempt,initialVolumeConfirmed,ioFailure,epoch==recoveryEpoch) ||
-                            (recoverConnect && VolumeRecoveryPolicy.canRetryConnection(attempt,taskStarted,ioFailure,epoch==recoveryEpoch)))
+                            (sharedRecovery && VolumeRecoveryPolicy.canRetryConnection(attempt,taskStarted,ioFailure,epoch==recoveryEpoch)))
                         message=if(volumeOperation)"Chưa đồng bộ được âm lượng loa." else "Chưa xác nhận: "+(e.message ?: "lỗi kết nối")
                         if(!retry)break
                     }finally{
@@ -4314,7 +4359,12 @@ class MainActivity : Activity() {
                                 if(action=="Tắt nguồn")volume=null
                                 if(volumeOperation && failed){recoveryFailures=(recoveryFailures+1).coerceAtMost(10);recoveryDueAt=SystemClock.elapsedRealtime()+VolumeRecoveryPolicy.delay(recoveryFailures)}
                             }
-                            if(!passive || result!=null)note(message)
+                            if(!passive){
+                                if(failed){rfcommFailureOwner=device.address;rfcommFailureDetail=transportFailure
+                                    if(transportFailure?.startsWith("Mở RFCOMM")==true)magicRetryAt=maxOf(magicRetryAt,SystemClock.elapsedRealtime()+30000L)
+                                } else if(rfcommFailureOwner==device.address){rfcommFailureOwner=null;rfcommFailureDetail=null}
+                            }
+                            if(!passive || result!=null)note(if(failed && transportFailure!=null)"Chưa xác nhận: "+transportFailure else message)
                         }
                         if(failed)transportFailure?.let(onTransportFailure)
                         completion?.invoke(result);sync();drainActions()
@@ -4382,7 +4432,22 @@ class MainActivity : Activity() {
         }
     }
     private fun speakerCommand(name:String,packet:ByteArray) {
-        direct(name) { s -> Protocol.ack(s.inputStream,s.outputStream,packet);null }
+        val device=classic ?: run{feedback("Chọn loa trước.");return}
+        if(connectionBusy() || scanDialog!=null || scanCallback!=null){
+            if(labQueuedAction!=null){feedback("Đang có lệnh chờ.");return}
+            labWhenReady(device){speakerCommand(name,packet)};return
+        }
+        var acked=false
+        var failure:String?=null
+        direct(name,recoverConnect=true,onTransportFailure={failure=it},completion={
+            if(!destroyed && foreground && classic==device){
+                if(acked){feedback(name+" · loa đã ACK");Toast.makeText(this,name+" · loa đã ACK",Toast.LENGTH_SHORT).show()}
+                else showChoices(name,failure ?: "Chưa nhận ACK từ loa.",listOf(
+                    Choice("Khôi phục kết nối"){rfcommRecoveryMenu()},
+                    Choice("Thử lại","Chỉ gửi khi bạn chọn lại"){speakerCommand(name,packet)}
+                ))
+            }
+        }) { s -> Protocol.ack(s.inputStream,s.outputStream,packet);acked=true;null }
     }
     private fun soundMenu(device:BluetoothDevice,detail:String?=null){
         if(destroyed || !foreground || classic!=device)return
@@ -4390,7 +4455,8 @@ class MainActivity : Activity() {
             Choice("Bật âm báo",selected=soundRequest==true,enabled=soundRequest!=null){readOrSetSound(device,true)},
             Choice("Tắt âm báo",selected=soundRequest==false,enabled=soundRequest!=null){readOrSetSound(device,false)},
             Choice("Thử âm báo"){speakerCommand("Thử âm báo loa",Protocol.testSound)},
-            Choice("Đọc lại trạng thái"){readOrSetSound(device,null)}
+            Choice("Đọc lại trạng thái"){readOrSetSound(device,null)},
+            Choice("Khôi phục kết nối RFCOMM"){rfcommRecoveryMenu()}
         ))
     }
     private fun readOrSetSound(device:BluetoothDevice,target:Boolean?){
@@ -4399,7 +4465,7 @@ class MainActivity : Activity() {
         var actual:Boolean?=null
         var failure:String?=null
         soundRequest=null
-        direct("Đọc thông tin bổ sung",completion={
+        direct("Đọc thông tin bổ sung",recoverConnect=true,onTransportFailure={reason->if(failure==null)failure=reason},completion={
             if(!destroyed && foreground && classic==device){
                 soundRequest=actual;sync()
                 soundMenu(device,failure ?: if(actual==null)"Chưa nhận được phản hồi từ loa" else null)
@@ -5054,6 +5120,7 @@ class MainActivity : Activity() {
         val connection=settingsSection(box,"Kết nối")
         settingAction(connection,"Chọn loa",if(classic!=null)displayName() else "Chưa chọn loa"){choose()}
         settingAction(connection,"Các mẫu loa","Danh sách 12 nhóm có hình minh họa"){labSpeakerCatalog()}
+        settingAction(connection,"Khôi phục kết nối điều khiển","EQ, Magic, đọc pin, âm báo không phản hồi"){rfcommRecoveryMenu()}
         val detected=classic?.address?.let{labCachedCode(it)}?.let{LabIdentity.lookup(it)}
         settingAction(connection,"Thông tin loa",detected?.let{it.model+" · "+it.color} ?: "Chưa nhận diện"){labIdentityMenu()}
         if(classic!=null)settingAction(connection,"Đổi tên loa",classic?.address?.let{labCachedName(it)} ?: displayName()){labRename()}
