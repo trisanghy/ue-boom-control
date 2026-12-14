@@ -15,6 +15,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
+      GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
       ANDROID_SOURCE: fa0a899a676767dc7b332795d6876ee795063a0e
       IOS_SOURCE: e48f1fe91341f88c22f28bd9acdebd60a5dcbf42
