@@ -828,13 +828,14 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard at>=ledNext, !ledInFlight, !working, !scanning, !actionCooling, confirmedConnected,
               voiceRoute(), let profile=exactMobileProfile("BOOM 3","1.4.38") else { return }
         let slow=ledStyle=="SLOW" || (ledStyle=="AUTO" && energy>=0.65)
-        let hold=slow ? 3.0 : 1.0
+        let hold=MobileLegacyPlan.ledHold(slow:slow)
         ledNext=at+hold+0.7; ledInFlight=true
         ledStatus=L("Đang nháy","Pulsing")
         // OFF is the next step only after the acknowledged native hold.
         runMobileLegacy(profile + [.write(0x0441,[2],delayAfter:hold),.write(0x0441,[0])],label:"Music LED",silent:true) { [weak self] ok,_ in
             guard let self=self else { return }
             self.ledInFlight=false
+            self.ledNext=max(self.ledNext,ProcessInfo.processInfo.systemUptime+MobileLegacyPlan.ledQuietAfterOff)
             self.ledStatus=self.ledWanted ? (ok ? L("Đã bật · chờ nhịp","On · waiting for beat") : L("Chờ kết nối","Waiting for connection")) : L("Đang tắt","Off")
         }
     }

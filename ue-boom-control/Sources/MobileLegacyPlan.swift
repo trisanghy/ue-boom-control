@@ -21,6 +21,9 @@ struct MobileLegacyPlan {
     private(set) var values: [UInt16: [UInt8]] = [:]
     private(set) var responseACK: [UInt8]?
     private(set) var nextDelay: Double = 0
+    // Video IMG_9278: trial calibration; residual light at old 1s OFF edge.
+    static func ledHold(slow: Bool) -> Double { slow ? 3.0 : 1.2 }
+    static let ledQuietAfterOff = 0.2
     static let languages = ["English", "Français", "Español", "Deutsch"]
     static func supportedLanguages(_ data: [UInt8]) -> [Int] {
         guard data.count == 2 else { return [] }
