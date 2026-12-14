@@ -316,6 +316,44 @@ jobs:
           fi
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.tag_name' | grep -Fx "$tag"
           gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha' | grep -Fx "$GITHUB_SHA"
+      - name: Refresh LiveContainer update source
+        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
+        env:
+          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
+          VERSION: ${{ steps.ios-package.outputs.version }}
+        run: |
+          set -euo pipefail
+          source_branch="downloads/ios-livecontainer-source"
+          endpoint="repos/$GITHUB_REPOSITORY/contents/livecontainer-source.json"
+          tag="mobile-preview-ios-v$VERSION"
+          tmp=$(mktemp -d)
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$tmp/release.json"
+          gh api "$endpoint?ref=$source_branch" > "$tmp/current.json"
+          python3 - "$tmp" "$VERSION" "$source_branch" <<'PY'
+          import base64, json, pathlib, sys
+          root, version, branch = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+          release = json.loads((root / "release.json").read_text())
+          current = json.loads((root / "current.json").read_text())
+          source = json.loads(base64.b64decode(current["content"]))
+          app = source["apps"][0]
+          assert app["bundleIdentifier"] == "com.trisanghy.ueboomcontrol"
+          assert not release["draft"] and release["published_at"]
+          asset = next(a for a in release["assets"] if a["name"] == f"BOOM-Control-{version}-unsigned.ipa")
+          assert asset["size"] > 0 and asset["state"] == "uploaded"
+          def key(v): return tuple(map(int, v.split(".")))
+          if key(version) <= key(app["version"]):
+              sys.exit(0)
+          entry = dict(version=version, date=release["published_at"], downloadURL=asset["browser_download_url"],
+                       size=asset["size"], localizedDescription="BOOM Control iOS preview; unsigned IPA for LiveContainer.")
+          app.update(version=version, versionDate=entry["date"], downloadURL=entry["downloadURL"], size=entry["size"])
+          app["versions"] = ([entry] + [v for v in app.get("versions", []) if v["version"] != version])[:10]
+          payload = dict(message=f"Update LiveContainer source to iOS {version}", branch=branch, sha=current["sha"],
+                         content=base64.b64encode((json.dumps(source, indent=2) + "\n").encode()).decode())
+          (root / "update.json").write_text(json.dumps(payload))
+          PY
+          if test -f "$tmp/update.json"; then
+            gh api --method PUT "$endpoint" --input "$tmp/update.json" --jq '.commit.sha'
+          fi
       - name: Compile and capture actual iOS simulator app
         run: bash ../ci/capture-ios.sh
       - uses: actions/upload-artifact@v4
