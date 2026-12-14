@@ -34,7 +34,7 @@ struct PowerIntent: Equatable {
         }
     }
     func wakeProbeDue(now: TimeInterval, matchedRoute: Bool) -> Bool {
-        guard on == true, !matchedRoute, !bleReadback, fresh(now: now),
+        guard on == true, !matchedRoute, !lastRouteOn, !bleReadback, fresh(now: now),
               probeAttempts < 3, let at = sentAt, now - at >= 1.2 else { return false }
         return lastProbeAt.map { now - $0 >= 2 } ?? true
     }
@@ -47,7 +47,7 @@ struct PowerIntent: Equatable {
         return now >= at && now - at < 45
     }
     func waiting(now: TimeInterval, matchedRoute: Bool) -> Bool {
-        guard on == true, !matchedRoute, let at = sentAt else { return false }
+        guard on == true, !matchedRoute, !waitingExpired, let at = sentAt else { return false }
         return now >= at && now - at < 12
     }
     func wantsOn(now: TimeInterval, matchedRoute: Bool) -> Bool {
