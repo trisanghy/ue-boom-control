@@ -13,7 +13,7 @@ Native speaker control for macOS, Android and iOS, focused on Ultimate Ears BOOM
 
 | Platform / channel | Version | Direct download |
 |---|---|---|
-| Android 8+ · Stable | 0.4.103 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.103/BOOM-Control-0.4.103.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.103) |
+| Android 8+ · Stable | 0.4.105 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.105/BOOM-Control-0.4.105.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.105) |
 | Android 8+ · Mobile Preview | 0.4.105 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.105/BOOM-Control-0.4.105.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.105) |
 | Android · separate LAB app | LAB.116 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/lab-android-v0.4.35-lab.116/BOOM-Control-0.4.35-lab.116.apk) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-android-v0.4.35-lab.116) |
 | macOS 13+, Apple Silicon · Stable | 0.4.53 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.53/UE-Boom-Control-arm64.dmg) · [Release](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-v0.4.53) |
