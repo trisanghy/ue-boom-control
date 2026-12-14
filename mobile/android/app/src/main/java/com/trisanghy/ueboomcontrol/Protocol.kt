@@ -156,6 +156,22 @@ internal object Protocol {
         require(s.matches(Regex("[0-9a-fA-F]{12}")) && s.lowercase() !in listOf("000000000000","020000000000","ffffffffffff")) { "MAC host không hợp lệ" }
         return s.chunked(2).map { it.toInt(16).toByte() }.toByteArray() + byteArrayOf(if(on) 1 else 2)
     }
+    // Official UE LegacySPPDevice.getPhoneBluetoothAddress uses a six-byte MAC.
+    fun sourceHost(payload:ByteArray):String?{
+        if(payload.size!=6)return null
+        val mac=payload.joinToString(":"){String.format(java.util.Locale.US,"%02X",it.toInt() and 255)}
+        return mac.takeIf{runCatching{power(it,true)}.isSuccess}
+    }
+    fun readSourceHost(input:InputStream,out:OutputStream):String?{
+        send(out,byteArrayOf(2,1,0xac.toByte()))
+        val deadline=System.nanoTime()+1_000_000_000L
+        while(System.nanoTime()<deadline){
+            val f=timedFrame(input,deadline)
+            if(f.size>=3 && f[1]==1.toByte() && f[2]==0xad.toByte())return sourceHost(f.copyOfRange(3,f.size))
+        }
+        return null
+    }
+    fun wakePayload(host:String?):ByteArray=host?.let{runCatching{power(it,true)}.getOrNull()} ?: automaticPower(true)
     fun frame(input: InputStream): ByteArray {
         val n = input.read()
         if (n < 1 || n > 64) throw IOException("Frame RFCOMM không hợp lệ")
