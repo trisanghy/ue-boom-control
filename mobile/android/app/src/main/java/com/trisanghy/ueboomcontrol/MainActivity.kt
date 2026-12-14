@@ -586,17 +586,23 @@ class MainActivity : Activity() {
         val selected=classic ?: return@withPermission
         if(selected.bondState!=BluetoothDevice.BOND_BONDED){feedback("Loa chưa ghép đôi.");return@withPermission}
         if(!powerReady() || connectionBusy() || labHciCapture){feedback("Bluetooth đang bận. Thử lại sau.");return@withPermission}
-        if(routedToSpeaker() && freshVolumeEvidence()){feedback("Loa đã kết nối với máy này.");return@withPermission}
         val host=selected.address.takeIf{preferDirectVolume(it)}?.let{prefs.getString("lab.wakeHost."+it,null)}
-        val verified=linkedBle()
         val targeted=host!=null && Protocol.wakePayload(host).take(6).any{it!=0.toByte()}
-        if(!routedToSpeaker() && targeted && verified!=null){
-            feedback("Đang thử kết nối loa về máy này…")
-            // Existing UE-style targeted WAKE, not an established source-switch command.
-            requestPower(true)
-        }else{
-            feedback("Đang kết nối lại loa…")
-            recoverWakeConnection()
+        val audioConnected=routedToSpeaker()
+        val activeHere=selected.address.equals(activeMediaAddress(),true)
+        when(HostReconnectPolicy.choose(audioConnected,activeHere,freshVolumeEvidence(),targeted)){
+            HostReconnectPolicy.Action.READY->feedback("Android đã chọn loa làm đầu ra nhạc.")
+            HostReconnectPolicy.Action.RECOVER_CONTROL->recoverWakeConnection()
+            HostReconnectPolicy.Action.TARGETED_WAKE->{
+                feedback("Đang thử kết nối theo host đã lưu…")
+                // requestPower uses verified discovery if no saved BLE binding exists.
+                // This is a known wake command, not a verified disconnect or host switch.
+                requestPower(true)
+            }
+            HostReconnectPolicy.Action.SYSTEM_AUDIO->{
+                feedback(if(audioConnected)"Chọn loa làm đầu ra nhạc trong Bluetooth." else "Kết nối loa trong Bluetooth để xác minh host máy này.")
+                runCatching{startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}.onFailure{feedback("Không mở được Bluetooth.")}
+            }
         }
     }
     private fun wakeReconnectMenu(){
@@ -5059,7 +5065,7 @@ class MainActivity : Activity() {
         powerButton.contentDescription=if(turningOff)"Đang tắt loa, chờ ngắt kết nối" else if(loading)"Đang bật loa, chờ xác nhận kết nối" else if(wantsOff())"Tắt loa" else "Bật loa"
         powerButton.isEnabled=userPowerReady()
         if(::reconnectButton.isInitialized){
-            val connectedHere=routedToSpeaker() && freshVolumeEvidence()
+            val connectedHere=routedToSpeaker() && classic?.address?.equals(activeMediaAddress(),true)==true && freshVolumeEvidence()
             icon(reconnectButton,"handoff",if(connectedHere)accent else 0xffa6afc3.toInt(),23)
             reconnectButton.isEnabled=powerReady() && !connectionBusy() && !labHciCapture
         }
