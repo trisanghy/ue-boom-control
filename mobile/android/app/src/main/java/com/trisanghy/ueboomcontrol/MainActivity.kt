@@ -1358,12 +1358,41 @@ class MainActivity : Activity() {
         }
         schedule()
     }
+    private var settingsVoiceLabel:TextView?=null
+    private var voiceState:Pair<String,Int>?=null
+    private var voiceReadToken=0
+    private fun voiceName(index:Int)=LabUniversalProtocol.languages.getOrNull(index)?.substringBefore(" · ") ?: "Chưa xác nhận"
+    private fun currentVoiceName():String {
+        val device=classic ?: return "Chưa chọn loa"
+        return voiceState?.takeIf{it.first==device.address}?.let{voiceName(it.second)} ?: "Chưa xác nhận"
+    }
+    private fun updateVoiceState(device:BluetoothDevice,index:Int){
+        if(classic!=device)return
+        voiceState=device.address to index
+        settingsVoiceLabel?.let{setTextIfChanged(it,voiceName(index))}
+    }
+    private fun refreshSettingsVoice(dialog:AlertDialog,device:BluetoothDevice,token:Int,attempt:Int=0){
+        if(destroyed || !foreground || classic!=device || settingsDialog!==dialog || !dialog.isShowing || token!=voiceReadToken)return
+        if(powerRequestedOff || !labUniversalCandidate(device))return
+        if(connectionBusy() || labQueuedAction!=null || waitingForOff() || scanCallback!=null || scanDialog!=null){
+            if(attempt<40)main.postDelayed({refreshSettingsVoice(dialog,device,token,attempt+1)},250L)
+            return
+        }
+        labUniversalRun(device,{session,p->session.language(p)},onFailure={settingsVoiceLabel?.let{setTextIfChanged(it,ui("Chưa xác nhận"))}}){state->
+            updateVoiceState(device,state.selected)
+        }
+    }
     private fun labLanguageMenu(device:BluetoothDevice){
-        labUniversalRun(device,{s,p->s.language(p)}){state->
+        voiceReadToken++
+        labUniversalRun(device,{session,p->session.language(p)}){state->
+            updateVoiceState(device,state.selected)
             showChoices("Ngôn ngữ loa","Chọn ngôn ngữ; loa tự đọc pin bằng giọng vừa chọn.",LabUniversalProtocol.languages.mapIndexed{index,name->
                 Choice(name,"",index==state.selected,index in state.supported){
-                    labUniversalRun(device,{s,p->s.setLanguageAndAnnounce(p,index)}){result->
-                        feedback(LabUniversalProtocol.languages[result.first.selected]+if(result.second)" · Đã gửi lệnh đọc pin" else " · Đã đổi ngôn ngữ; chưa xác nhận đọc pin")
+                    voiceState=null
+                    settingsVoiceLabel?.let{setTextIfChanged(it,ui("Chưa xác nhận"))}
+                    labUniversalRun(device,{session,p->session.setLanguageAndAnnounce(p,index)}){result->
+                        updateVoiceState(device,result.first.selected)
+                        feedback(voiceName(result.first.selected)+if(result.second)" · Đã gửi lệnh đọc pin" else " · Đã đổi ngôn ngữ; chưa xác nhận đọc pin")
                     }
                 }
             })
@@ -3525,8 +3554,9 @@ class MainActivity : Activity() {
         settingAction(speaker,"Điều khiển nhanh","Widget và Quick Settings"){quickControlsSettings()}
         settingAction(speaker,"Quản lý pin","Biểu đồ, điện áp và thời lượng pin"){batteryDashboard()}
         settingAction(speaker,"EQ của loa","4 preset · 4 Custom"){classic?.let{labUniversalEq(it)} ?: feedback("Kết nối loa trước.")}
-        settingAction(speaker,"Ngôn ngữ loa","English · Français · Español · Deutsch"){classic?.let{labLanguageMenu(it)} ?: feedback("Kết nối loa trước.")}
-        settingAction(speaker,"Giao thức và EQ","Đọc âm lượng 16/32 nấc"){labUniversalMenu()}
+        voiceState=null
+        val voiceRow=settingAction(speaker,"Ngôn ngữ loa",currentVoiceName()){classic?.let{labLanguageMenu(it)} ?: feedback("Kết nối loa trước.")} as LinearLayout
+        settingsVoiceLabel=voiceRow.getChildAt(1) as? TextView
         settingAction(speaker,"Loa đọc pin"){speakerCommand("Loa đọc pin",Protocol.announceBattery)}
         val soundRow=settingAction(speaker,"Âm báo loa",soundSettingText()){
             classic?.let{soundMenu(it)} ?: feedback("Kết nối loa trước.")
@@ -3552,9 +3582,9 @@ class MainActivity : Activity() {
         }
         val dialog=AlertDialog.Builder(this).setTitle(ui("Cài đặt")).setView(scroll).setPositiveButton(ui("Xong"),null).create()
         settingsDialog=dialog;settingsScroll=scroll
-        showThemedDialog(dialog){if(settingsDialog===dialog){settingsDialog=null;settingsScroll=null;settingsScheduleRow=null;settingsSoundLabel=null}}
+        showThemedDialog(dialog){if(settingsDialog===dialog){settingsDialog=null;settingsScroll=null;settingsScheduleRow=null;settingsSoundLabel=null;settingsVoiceLabel=null;voiceReadToken++}}
         soundPollAt=0L
-        scroll.post{scroll.scrollTo(0,scrollOffset);pollSoundSetting()}
+        scroll.post{scroll.scrollTo(0,scrollOffset);pollSoundSetting();classic?.let{refreshSettingsVoice(dialog,it,++voiceReadToken)}}
     }
     private val themedDialogs=mutableSetOf<AlertDialog>()
     private val compactDialogs=mutableSetOf<AlertDialog>()
