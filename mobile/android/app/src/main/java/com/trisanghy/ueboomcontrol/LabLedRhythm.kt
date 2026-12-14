@@ -14,7 +14,7 @@ internal object LabLedRhythm {
         AUTO("Linh động"), SLOW("Nháy chậm"), ONCE("Nháy 1 lần");
         companion object{fun from(name:String?)=entries.firstOrNull{it.name==name} ?: AUTO}
     }
-    enum class Pulse(val duration:Long){ONCE(1500L),SLOW(2400L)}
+    enum class Pulse(val duration:Long){ONCE(1500L),SLOW(3000L)}
     fun choose(style:Style,energy:Float)=when(style){
         Style.SLOW->Pulse.SLOW
         Style.ONCE->Pulse.ONCE

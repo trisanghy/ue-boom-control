@@ -90,7 +90,9 @@ class LabUniversalProtocolTest {
         val o=ByteArrayOutputStream()
         val ack=b(5,0,0,4,0x41,0)
         var keep=true
-        check(!session(ack+ack,o).feedbackMagicLed(p,{keep},{if(o.size()==4)keep=false}))
+        var held=0L
+        check(!session(ack+ack,o).feedbackMagicLed(p,{keep},{ms->if(o.size()==4){keep=false;held+=ms}}))
+        check(held==1000L) // stop does not cut the active pulse
         check(o.toByteArray().contentEquals(b(3,4,0x41,2,3,4,0x41,0)))
         val none=ByteArrayOutputStream()
         check(!session(b(),none).feedbackMagicLed(p,{false},{}))
@@ -98,6 +100,14 @@ class LabUniversalProtocolTest {
         val reject=ByteArrayOutputStream()
         check(runCatching{session(b(5,0,0,4,0x41,9),reject).feedbackMagicLed(p,{true},{})}.isFailure)
         check(reject.toByteArray().contentEquals(b(3,4,0x41,2)))
+    }
+    @Test fun slowRhythmFinishesBeforeOffOnStop(){
+        val o=ByteArrayOutputStream()
+        val ack=b(5,0,0,4,0x41,0)
+        var keep=true;var held=0L
+        check(!session(ack+ack,o).rhythmSlowLed(p,{keep},{ms->keep=false;held+=ms;check(o.size()==4)}))
+        check(held==3000L)
+        check(o.toByteArray().contentEquals(b(3,4,0x41,2,3,4,0x41,0)))
     }
     @Test fun ledProbeHoldsSameSessionAndClears(){
         val o=ByteArrayOutputStream()

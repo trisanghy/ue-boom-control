@@ -184,13 +184,11 @@ internal object LabUniversalProtocol {
             repeat(5){if(!keepGoing())return false;pause(100L)}
             if(!keepGoing())return false
             setMagicLed(p,LedMode.SLOW)
-            var full=true
-            repeat(10){
-                if(!keepGoing())full=false
-                if(full)pause(100L)
-            }
+            // Once SLOW is acknowledged, finish the full native pulse even
+            // if stop is requested. OFF must never truncate this hold.
+            repeat(10){pause(100L)}
             clearMagicLed(p)
-            return full && keepGoing()
+            return keepGoing()
         }
         // Bounded slow burst: the two physically observed commands only.
         // Always turn off on this same socket, including normal cancellation.
@@ -199,14 +197,10 @@ internal object LabUniversalProtocol {
             require(p.capturedBoom3)
             if(!keepGoing())return false
             setMagicLed(p,LedMode.SLOW)
-            var full=true
-            try{
-                repeat(24){
-                    if(!keepGoing())full=false
-                    if(full)pause(100L)
-                }
-            }finally{clearMagicLed(p)}
-            return full && keepGoing()
+            // Whole multiples of the observed one-second feedback window.
+            // Do not shorten the firmware fade on cancellation.
+            try{repeat(30){pause(100L)}}finally{clearMagicLed(p)}
+            return keepGoing()
         }
         // Isolate a possible socket-lifetime / previous-mode dependency.
         // OFF and SLOW are device-tested; SOLID/FAST ACK but no visible effect.
@@ -219,14 +213,11 @@ internal object LabUniversalProtocol {
             pause(250L)
             if(!keepGoing())return false
             setMagicLed(p,mode)
-            var full=true
-            repeat(16){
-                if(!keepGoing())full=false
-                if(full)pause(250L)
-            }
+            // A manual diagnostic also finishes its current hold before OFF.
+            repeat(16){pause(250L)}
             // Cleanup on this same live socket, never reconnect/replay if it failed.
             clearMagicLed(p)
-            return full && keepGoing()
+            return keepGoing()
         }
         fun standby(p:Profile):Boolean {require(p.standbyWrite || p.capturedBoom3);return one(0x01b7,0x01b8,0..1)==1}
         fun setStandby(p:Profile,on:Boolean):Boolean {
