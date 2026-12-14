@@ -39,6 +39,20 @@ class MainActivity : Activity() {
     private val batteryId = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
     private val batteryService = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
     private val prefs by lazy { getSharedPreferences("boom",MODE_PRIVATE) }
+    private fun languageCode()=UiLanguage.normalize(prefs.getString(UiLanguage.key,null))
+    private fun ui(value:String)=UiLanguage.text(value,languageCode())
+    private fun languageMenu(){
+        showChoices("Ngôn ngữ ứng dụng",choices=UiLanguage.choices.map{(code,name)->
+            Choice(name,selected=languageCode()==code){
+                if(languageCode()!=code){
+                    prefs.edit().putString(UiLanguage.key,code).apply()
+                    val offset=settingsScroll?.scrollY ?: 0
+                    settingsDialog?.dismiss()
+                    render();settings(offset)
+                }
+            }
+        })
+    }
     private val adapter get() = getSystemService(BluetoothManager::class.java).adapter
     private val audio get() = getSystemService(AudioManager::class.java)
     private data class Finish(val id:String,val name:String,val fabric:Int,val cap:Int)
@@ -240,7 +254,7 @@ class MainActivity : Activity() {
                     .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
             }
         }
-        micStateLabel?.text=when(state){1->"Đang kết nối mic…";2->"● Micro đang bật";else->message}
+        micStateLabel?.text=ui(when(state){1->"Đang kết nối mic…";2->"● Micro đang bật";else->message})
         if(message.isNotEmpty())feedback(message)
     }
     private fun stopMic(message:String=""){
@@ -609,10 +623,10 @@ class MainActivity : Activity() {
     }
     private fun batteryDashboard(){
         if(batteryDialog?.isShowing==true)return
-        if(classic==null){showThemedDialog(AlertDialog.Builder(this).setTitle("Quản lý pin").setMessage("Chọn loa để bắt đầu ghi lịch sử pin.").setPositiveButton("Chọn loa"){_,_->choose()}.setNegativeButton("Đóng",null).create());return}
+        if(classic==null){showThemedDialog(AlertDialog.Builder(this).setTitle(ui("Quản lý pin")).setMessage(ui("Chọn loa để bắt đầu ghi lịch sử pin.")).setPositiveButton(ui("Chọn loa")){_,_->choose()}.setNegativeButton(ui("Đóng"),null).create());return}
         val body=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
         val scroll=ScrollView(this).apply{addView(body);isVerticalScrollBarEnabled=false}
-        val dialog=AlertDialog.Builder(this).setTitle("Quản lý pin").setView(scroll).setNegativeButton("Đóng",null).setPositiveButton("Đọc pin",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Quản lý pin")).setView(scroll).setNegativeButton(ui("Đóng"),null).setPositiveButton(ui("Đọc pin"),null).create()
         batteryViewport=BatteryTimeViewport();batteryViewportAddress=classic?.address
         batteryBody=body;batteryDialog=dialog
         showThemedDialog(dialog){batteryViewToken++;batteryBody=null;batteryDialog=null}
@@ -1046,11 +1060,11 @@ class MainActivity : Activity() {
         if(classic?.address!=address || !labRuntimeAllowed(address) || (!foreground && !source.startsWith("GitHub")) || labProbeRun!=null || labProbeInFlight)return
         if(labCachedCode(address)?.let{LabIdentity.canRename(it)}!=true)return
         if(!routedToSpeaker() && !freshVolumeEvidence()){
-            Toast.makeText(this,"Hãy kết nối loa trước khi kiểm tra.",Toast.LENGTH_SHORT).show();return
+            Toast.makeText(this,ui("Hãy kết nối loa trước khi kiểm tra."),Toast.LENGTH_SHORT).show();return
         }
         if(Build.VERSION.SDK_INT>=31 && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED ||
             checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)!=PackageManager.PERMISSION_GRANTED)){
-            Toast.makeText(this,"Cần cấp quyền Bluetooth trước.",Toast.LENGTH_SHORT).show();return
+            Toast.makeText(this,ui("Cần cấp quyền Bluetooth trước."),Toast.LENGTH_SHORT).show();return
         }
         stopMagic()
         val now=SystemClock.elapsedRealtime()
@@ -1536,9 +1550,9 @@ class MainActivity : Activity() {
         val form=column()
         val token=EditText(this).apply{setSingleLine(true);hint="Mã truy cập GitHub";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD;}
         form.addBlock(token,0)
-        val dialog=AlertDialog.Builder(this).setTitle("Kết nối GitHub")
-            .setMessage("Repo công khai trisanghy/ue-boom-control. Log kỹ thuật và thời điểm đọc sẽ công khai trên nhánh trao đổi riêng. Không gửi tên, serial, MAC hay bài hát. Nhập token giới hạn repo, quyền Contents đọc/ghi. Không đưa token lên Git.")
-            .setView(form).setNegativeButton("Hủy",null).setPositiveButton("Lưu mã",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Kết nối GitHub"))
+            .setMessage(ui("Repo công khai trisanghy/ue-boom-control. Log kỹ thuật và thời điểm đọc sẽ công khai trên nhánh trao đổi riêng. Không gửi tên, serial, MAC hay bài hát. Nhập token giới hạn repo, quyền Contents đọc/ghi. Không đưa token lên Git."))
+            .setView(form).setNegativeButton(ui("Hủy"),null).setPositiveButton(ui("Lưu mã"),null).create()
         showThemedDialog(dialog)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
             val config=LabLogUpload.config(labGitChannel(address),token.text.toString().trim())
@@ -1685,7 +1699,7 @@ class MainActivity : Activity() {
             powerRequestedOff || scanCallback!=null || draggingVolume || mediaDragging || micState!=0 ||
             desiredVolume.get()>=0 || pendingRelative!=0 || queuedMute ||
             !labTestRouteReady()) {
-            if(manual)Toast.makeText(this,"Loa chưa sẵn sàng, thử lại khi đang kết nối.",Toast.LENGTH_SHORT).show()
+            if(manual)Toast.makeText(this,ui("Loa chưa sẵn sàng, thử lại khi đang kết nối."),Toast.LENGTH_SHORT).show()
             return
         }
         if(labCachedCode(address)?.let{LabIdentity.canRename(it)}!=true)return
@@ -1764,7 +1778,7 @@ class MainActivity : Activity() {
             }
             main.post{
                 if(!destroyed && foreground && classic?.address==address){
-                    if(rows.isEmpty() && probes.isEmpty()){Toast.makeText(this,"Chưa có mẫu nhật ký pin.",Toast.LENGTH_SHORT).show();return@post}
+                    if(rows.isEmpty() && probes.isEmpty()){Toast.makeText(this,ui("Chưa có mẫu nhật ký pin."),Toast.LENGTH_SHORT).show();return@post}
                     val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("BOOM battery log",output))
                     Toast.makeText(this,"Đã sao chép "+minOf(rows.size,LabBatteryLog.COPY_ROWS)+" mẫu và "+probes.size+" phép thử. Dán vào chat.",Toast.LENGTH_LONG).show()
@@ -1795,13 +1809,13 @@ class MainActivity : Activity() {
             ))
         },6)
         tile.addBlock(button("Xóa nhật ký"){
-            showThemedDialog(AlertDialog.Builder(this).setTitle("Xóa nhật ký nghiên cứu?")
-                .setMessage("Không xóa lịch sử pin thông thường.").setNegativeButton("Hủy",null)
-                .setPositiveButton("Xóa"){_,_->
+            showThemedDialog(AlertDialog.Builder(this).setTitle(ui("Xóa nhật ký nghiên cứu?"))
+                .setMessage(ui("Không xóa lịch sử pin thông thường.")).setNegativeButton(ui("Hủy"),null)
+                .setPositiveButton(ui("Xóa")){_,_->
                     if(classic?.address==address){
                         labSetTestMode(address,false)
                         if(labProbeRun!=null)labProbeStop()
-                        if(labLogRunning || labProbeInFlight || labUploadBusy){Toast.makeText(this,"Đang ghi hoặc gửi mẫu; hãy xóa lại sau khi hoàn tất.",Toast.LENGTH_SHORT).show();refreshBatteryDashboard()}
+                        if(labLogRunning || labProbeInFlight || labUploadBusy){Toast.makeText(this,ui("Đang ghi hoặc gửi mẫu; hãy xóa lại sau khi hoàn tất."),Toast.LENGTH_SHORT).show();refreshBatteryDashboard()}
                         else batteryWorker.execute{
                             val ok=runCatching{listOf(labLogFile(address),labProbeFile(address),labUploadPending(address)).map{!it.exists() || it.delete()}.all{it}}.getOrDefault(false)
                             main.post{if(!destroyed && classic?.address==address){if(ok){labLogCount=0;labLogStatus="Đã xóa nhật ký"}else labLogStatus="Không xóa được nhật ký";refreshBatteryDashboard()}}
@@ -1830,10 +1844,10 @@ class MainActivity : Activity() {
             tile.addBlock(button("Nhập dung lượng đã đo"){
                 if(classic?.address==address){
                     val field=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER;hint="mAh";if(measured>0)setText(measured.toString())}
-                    val dialog=AlertDialog.Builder(this).setTitle("Dung lượng pin thực đo")
-                        .setMessage("Nhập số mAh sạc đầy do thiết bị đo hoặc kỹ thuật viên xác định. Không nhập phần trăm pin hoặc điện lượng USB.")
-                        .setView(field).setNegativeButton("Hủy",null).setNeutralButton("Xóa số đo"){_,_->if(classic?.address==address){prefs.edit().remove(key).remove(key+".at").remove(key+".design").apply();refreshBatteryDashboard()}}
-                        .setPositiveButton("Lưu",null).create()
+                    val dialog=AlertDialog.Builder(this).setTitle(ui("Dung lượng pin thực đo"))
+                        .setMessage(ui("Nhập số mAh sạc đầy do thiết bị đo hoặc kỹ thuật viên xác định. Không nhập phần trăm pin hoặc điện lượng USB."))
+                        .setView(field).setNegativeButton(ui("Hủy"),null).setNeutralButton(ui("Xóa số đo")){_,_->if(classic?.address==address){prefs.edit().remove(key).remove(key+".at").remove(key+".design").apply();refreshBatteryDashboard()}}
+                        .setPositiveButton(ui("Lưu"),null).create()
                     showThemedDialog(dialog)
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
                         val v=field.text.toString().toIntOrNull()
@@ -1857,7 +1871,7 @@ class MainActivity : Activity() {
         tile.addBlock(button(if(at==0L)"Lưu mốc thời lượng" else "Đặt lại mốc thời lượng"){
             if(classic?.address==address && candidate!=null){
                 prefs.edit().putLong(base+".at",now).putInt(base+".vol",level).putLong(base+".rate",java.lang.Double.doubleToRawLongBits(candidate)).apply();refreshBatteryDashboard()
-            }else Toast.makeText(this,"Cần ít nhất 2 giờ phát nhạc và giảm 15% pin ở âm lượng tương đương.",Toast.LENGTH_LONG).show()
+            }else Toast.makeText(this,ui("Cần ít nhất 2 giờ phát nhạc và giảm 15% pin ở âm lượng tương đương."),Toast.LENGTH_LONG).show()
         },8)
         tile.addBlock(label("Suy giảm thời lượng là chỉ số tham khảo, không phải độ chai đo trực tiếp.",10f,0xffb6c7ca.toInt()),4)
         body.addBlock(tile,10)
@@ -1868,8 +1882,8 @@ class MainActivity : Activity() {
         val read=button("Cập nhật thông tin pin"){
             val device=classic
             if(device!=null && device.address==address){
-                if(connectionBusy() || labQueuedAction!=null)Toast.makeText(this,"Bluetooth đang bận, thử lại sau.",Toast.LENGTH_SHORT).show()
-                else{Toast.makeText(this,"Đang đọc thông tin pin…",Toast.LENGTH_SHORT).show();labReadLegacyExtras(device,listOf("chargingRaw"))}
+                if(connectionBusy() || labQueuedAction!=null)Toast.makeText(this,ui("Bluetooth đang bận, thử lại sau."),Toast.LENGTH_SHORT).show()
+                else{Toast.makeText(this,ui("Đang đọc thông tin pin…"),Toast.LENGTH_SHORT).show();labReadLegacyExtras(device,listOf("chargingRaw"))}
             }
         }
         read.isEnabled=supported
@@ -1881,7 +1895,7 @@ class MainActivity : Activity() {
         val soc=button("Đọc thêm dữ liệu quản lý pin"){
             val device=classic
             if(device!=null && device.address==address){
-                if(connectionBusy() || labQueuedAction!=null)Toast.makeText(this,"Bluetooth đang bận, thử lại sau.",Toast.LENGTH_SHORT).show()
+                if(connectionBusy() || labQueuedAction!=null)Toast.makeText(this,ui("Bluetooth đang bận, thử lại sau."),Toast.LENGTH_SHORT).show()
                 else labReadLegacyExtras(device,listOf("socRaw"))
             }
         }
@@ -2096,7 +2110,7 @@ class MainActivity : Activity() {
         runCatching{
             val uri=android.net.Uri.parse("content://"+packageName+".updates/update.apk")
             startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-        }.onFailure{showThemedDialog(AlertDialog.Builder(this).setTitle("Không mở được bộ cài").setMessage(it.message).setPositiveButton("Xong",null).create())}
+        }.onFailure{showThemedDialog(AlertDialog.Builder(this).setTitle(ui("Không mở được bộ cài")).setMessage(it.message).setPositiveButton(ui("Xong"),null).create())}
     }
 
     private fun deviceKey(prefix:String)=classic?.address?.let{prefix+it}
@@ -2108,9 +2122,9 @@ class MainActivity : Activity() {
     private fun renameSpeaker(){
         val key=deviceKey("alias.") ?: run{feedback("Chọn loa trước.");return}
         val field=EditText(this).apply{setSingleLine(true);setText(displayName());selectAll();filters=arrayOf(android.text.InputFilter.LengthFilter(40))}
-        val dialog=AlertDialog.Builder(this).setTitle("Tên hiển thị của loa").setView(field)
-            .setPositiveButton("Lưu"){_,_->prefs.edit().putString(key,field.text.toString().trim()).apply();sync()}
-            .setNeutralButton("Tên gốc"){_,_->prefs.edit().remove(key).apply();sync()}.setNegativeButton("Hủy",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Tên hiển thị của loa")).setView(field)
+            .setPositiveButton(ui("Lưu")){_,_->prefs.edit().putString(key,field.text.toString().trim()).apply();sync()}
+            .setNeutralButton(ui("Tên gốc")){_,_->prefs.edit().remove(key).apply();sync()}.setNegativeButton(ui("Hủy"),null).create()
         showThemedDialog(dialog)
     }
     // Use the existing serialized RFCOMM worker, deadline and permission guard.
@@ -2176,9 +2190,9 @@ class MainActivity : Activity() {
         // Record the decision before presenting: back/cancel means keep the existing image.
         prefs.edit().putString(key,"keep").putString("lab.finish."+address,finishId).apply()
         val dialog=AlertDialog.Builder(this)
-            .setTitle("Đổi ảnh loa?")
+            .setTitle(ui("Đổi ảnh loa?"))
             .setMessage("Đã nhận diện "+item.model+" · "+item.color+". Bạn có muốn đổi ảnh loa không? Có thể thay đổi lại trong Cài đặt.")
-            .setNegativeButton("Giữ nguyên",null)
+            .setNegativeButton(ui("Giữ nguyên"),null)
             .setPositiveButton(if(available)"Đổi theo màu loa" else "Chọn ảnh"){_,_->
                 if(classic?.address==address){
                     if(available){prefs.edit().putString(key,"auto").apply();labApplyDetectedAppearance();feedback("Đã đổi ảnh loa: "+item.color)}
@@ -2230,8 +2244,8 @@ class MainActivity : Activity() {
     private fun labProbeBattery(device:BluetoothDevice){
         if(classic!=device || !foreground || destroyed)return
         val ble=batteryLinkedBle()
-        if(ble==null){Toast.makeText(this,"Chưa liên kết BLE của loa.",Toast.LENGTH_SHORT).show();return}
-        if(connectionBusy() || labQueuedAction!=null){Toast.makeText(this,"Bluetooth đang bận, thử lại sau.",Toast.LENGTH_SHORT).show();return}
+        if(ble==null){Toast.makeText(this,ui("Chưa liên kết BLE của loa."),Toast.LENGTH_SHORT).show();return}
+        if(connectionBusy() || labQueuedAction!=null){Toast.makeText(this,ui("Bluetooth đang bận, thử lại sau."),Toast.LENGTH_SHORT).show();return}
         labWhenReady(device){
             labBatteryProbe=true;labExtrasOnly=true;labManualExtras=false;labForceIdentity=false
             labIdentityTarget=device.address;labBleCode=null;labBleName=null;labBleInfo.clear()
@@ -2335,8 +2349,8 @@ class MainActivity : Activity() {
     private fun labRename(){
         val device=classic ?: run{feedback("Chọn loa trước.");return}
         val field=EditText(this).apply{setSingleLine(true);setText(labCachedName(device.address) ?: displayName());selectAll()}
-        showThemedDialog(AlertDialog.Builder(this).setTitle("Đổi tên loa").setMessage("Chỉ BOOM 3 / MEGABOOM 3 đã xác minh. Tên sẽ thay đổi trên các thiết bị khác.").setView(field)
-            .setNegativeButton("Hủy",null).setPositiveButton("Đổi tên"){_,_->
+        showThemedDialog(AlertDialog.Builder(this).setTitle(ui("Đổi tên loa")).setMessage(ui("Chỉ BOOM 3 / MEGABOOM 3 đã xác minh. Tên sẽ thay đổi trên các thiết bị khác.")).setView(field)
+            .setNegativeButton(ui("Hủy"),null).setPositiveButton(ui("Đổi tên")){_,_->
                 val name=field.text.toString().trim()
                 if(runCatching{LabIdentity.renamePacket(name)}.isFailure){feedback("Tên không hợp lệ hoặc quá 40 byte UTF-8.");return@setPositiveButton}
                 if(classic!=device){feedback("Loa đã thay đổi.");return@setPositiveButton}
@@ -2488,13 +2502,13 @@ class MainActivity : Activity() {
         panel.addBlock(button("Sao chép dữ liệu Magic",false){
             val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Magic Button LAB",magicLastMessage+"\n"+magicTraceText()+"\n"+magicTapReport))
-            Toast.makeText(this,"Đã sao chép dữ liệu Magic",Toast.LENGTH_SHORT).show()
+            Toast.makeText(this,ui("Đã sao chép dữ liệu Magic"),Toast.LENGTH_SHORT).show()
         },4)
         panel.addBlock(button("Khôi phục kết nối RFCOMM",false){stopMagic();magicDialog?.dismiss();rfcommRecoveryMenu()},4)
         panel.addBlock(button("Spotify · 4 preset",false){stopMagic();magicDialog?.dismiss();labSpotifyMenu(device)},4)
         panel.addBlock(button("Đèn Magic · LAB",false){stopMagic();magicDialog?.dismiss();labLedMenu(device)},4)
         val options=column();panel.addBlock(options,4)
-        val dialog=AlertDialog.Builder(this).setTitle("Magic Button · LAB").setView(ScrollView(this).apply{addView(panel)}).setNegativeButton("Đóng",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Magic Button · LAB")).setView(ScrollView(this).apply{addView(panel)}).setNegativeButton(ui("Đóng"),null).create()
         fun refresh(){
             options.removeAllViews()
             for(choice in LabMagicButton.Action.entries){
@@ -2661,9 +2675,9 @@ class MainActivity : Activity() {
         val revision=labCachedInfo(address,"hardwareRevision")?.takeIf{it.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+"))}
         if(revision==null){feedback("Cần đọc phiên bản phần cứng SPP trước.");return}
         if(labFirmwareChecking){feedback("Đang kiểm tra firmware.");return}
-        showThemedDialog(AlertDialog.Builder(this).setTitle("Kiểm tra firmware hãng")
-            .setMessage("Gửi model, mã màu, revision, firmware và phiên bản Android tới mobileupdate.ultimateears.com. Không gửi tên, serial hoặc MAC. Không tự cài firmware.")
-            .setNegativeButton("Hủy",null).setPositiveButton("Kiểm tra"){_,_->
+        showThemedDialog(AlertDialog.Builder(this).setTitle(ui("Kiểm tra firmware hãng"))
+            .setMessage(ui("Gửi model, mã màu, revision, firmware và phiên bản Android tới mobileupdate.ultimateears.com. Không gửi tên, serial hoặc MAC. Không tự cài firmware."))
+            .setNegativeButton(ui("Hủy"),null).setPositiveButton(ui("Kiểm tra")){_,_->
                 if(classic!=device || destroyed || labFirmwareChecking)return@setPositiveButton
                 labFirmwareChecking=true;feedback("Đang kiểm tra firmware từ hãng…",6000L)
                 maintenanceWorker.execute{
@@ -2728,11 +2742,11 @@ class MainActivity : Activity() {
                 labCachedInfo(address,key)?.let{append("\n"+key+": "+it)}
             }
         }
-        showThemedDialog(AlertDialog.Builder(this).setTitle("Dữ liệu kỹ thuật").setMessage(details)
-            .setNegativeButton("Đóng",null).setPositiveButton("Sao chép"){_,_->
+        showThemedDialog(AlertDialog.Builder(this).setTitle(ui("Dữ liệu kỹ thuật")).setMessage(details)
+            .setNegativeButton(ui("Đóng"),null).setPositiveButton(ui("Sao chép")){_,_->
                 val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("BOOM Battery",details))
-                Toast.makeText(this,"Đã sao chép dữ liệu kỹ thuật",Toast.LENGTH_SHORT).show()
+                Toast.makeText(this,ui("Đã sao chép dữ liệu kỹ thuật"),Toast.LENGTH_SHORT).show()
             }.create())
     }
     // LAB.50: use the existing exclusive RFCOMM worker and socket deadline.
@@ -2841,7 +2855,7 @@ class MainActivity : Activity() {
             if(target<4)LabEqScale.previews[LabEqScale.pagePresets[target]]
             else LabEqScale.decode(prefs.getString(labEqSlot(device,target-3),null)) ?: fallback
         var shown=bandsFor(page,List(5){0})
-        val dialog=AlertDialog.Builder(this).setTitle("EQ của loa").setView(box).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("EQ của loa")).setView(box).create()
         dialog.setCanceledOnTouchOutside(true)
         lateinit var graph:LabEqGraph
         fun renderPage(animateCurve:Boolean=false,animateConfirmed:Boolean=false){
@@ -3023,7 +3037,7 @@ class MainActivity : Activity() {
         val name=android.widget.EditText(this).apply{hint="Tên preset (tùy chọn)";setText(prefs.getString(key+".name",""));setSingleLine(true)}
         val link=android.widget.EditText(this).apply{hint="Dán liên kết Spotify";setText(prefs.getString(key,""));setSingleLine(true);inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI}
         panel.addBlock(name,0);panel.addBlock(link,8)
-        val dialog=AlertDialog.Builder(this).setTitle("Lưu preset "+slot).setView(panel).setPositiveButton("Lưu",null).setNegativeButton("Hủy",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle("Lưu preset "+slot).setView(panel).setPositiveButton(ui("Lưu"),null).setNegativeButton(ui("Hủy"),null).create()
         showThemedDialog(dialog)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
             val uri=LabQuickAccess.normalize(link.text.toString())
@@ -3040,7 +3054,7 @@ class MainActivity : Activity() {
         val indicator=label("LED · xem trước trên màn hình",18f,Color.WHITE,true).apply{gravity=Gravity.CENTER;minHeight=dp(70)}
         panel.addBlock(indicator,0)
         panel.addBlock(label("Chỉ 0441 00 đã có ACK trên BOOM 3. Không gửi mã bật/nháy chưa xác minh.",12f,0xffb6c7ca.toInt()),6)
-        val dialog=AlertDialog.Builder(this).setTitle("Đèn Magic · LAB").setView(panel).setNegativeButton("Đóng",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Đèn Magic · LAB")).setView(panel).setNegativeButton(ui("Đóng"),null).create()
         panel.addBlock(button("Tắt LED trên loa",false){
             dialog.dismiss()
             labUniversalRun(device,{s,p->s.clearMagicLed(p);true}){showUpdateResult("LED","Loa đã ACK 0441 00. Kiểm tra đèn thật trên loa.")}
@@ -3061,7 +3075,7 @@ class MainActivity : Activity() {
     private fun labSpeakerCatalog(){
         val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
         box.addBlock(label("Ảnh gốc đọc từ APK UE BOOM đã cài; nếu không tìm thấy thì hiện biểu tượng minh họa. Danh sách không đồng nghĩa mọi loa đã điều khiển được.",12f,0xffb6c7ca.toInt()),0)
-        val dialog=AlertDialog.Builder(this).setTitle("Kết nối loa · chọn mẫu").setView(ScrollView(this).apply{addView(box)}).setNegativeButton("Đóng",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Kết nối loa · chọn mẫu")).setView(ScrollView(this).apply{addView(box)}).setNegativeButton(ui("Đóng"),null).create()
         for(model in LabSpeakerCatalog.models){
             val row=LinearLayout(this).apply{
                 orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL
@@ -3306,8 +3320,8 @@ class MainActivity : Activity() {
             val actions=row()
             actions.addWeight(button("Sửa"){editSchedule(item)})
             actions.addWeight(button("Xóa"){
-                val dialog=AlertDialog.Builder(this).setTitle("Xóa hẹn giờ?").setMessage(actionTitle(item.action,item.level)+" · "+formatSchedule(item.at))
-                    .setPositiveButton("Xóa"){_,_->schedules.removeAll{it.id==item.id};saveSchedules()}.setNegativeButton("Hủy",null).create()
+                val dialog=AlertDialog.Builder(this).setTitle(ui("Xóa hẹn giờ?")).setMessage(actionTitle(item.action,item.level)+" · "+formatSchedule(item.at))
+                    .setPositiveButton(ui("Xóa")){_,_->schedules.removeAll{it.id==item.id};saveSchedules()}.setNegativeButton(ui("Hủy"),null).create()
                 showThemedDialog(dialog)
             },8)
             tile.addBlock(actions,6);body.addBlock(tile,8)
@@ -3336,7 +3350,7 @@ class MainActivity : Activity() {
         if(scheduleListDialog?.isShowing==true)return
         val body=column().apply{setPadding(dp(14),dp(6),dp(14),dp(12))}
         val scroll=ScrollView(this).apply{addView(body);isVerticalScrollBarEnabled=false}
-        val dialog=AlertDialog.Builder(this).setTitle("Hẹn giờ").setView(scroll).setNegativeButton("Đóng",null).setPositiveButton("＋ Thêm",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Hẹn giờ")).setView(scroll).setNegativeButton(ui("Đóng"),null).setPositiveButton(ui("＋ Thêm"),null).create()
         scheduleListBody=body;scheduleListDialog=dialog
         showThemedDialog(dialog){scheduleListDialog=null;scheduleListBody=null}
         refreshScheduleList()
@@ -3389,7 +3403,7 @@ class MainActivity : Activity() {
         next.setOnClickListener{month.add(java.util.Calendar.MONTH,1);redraw()}
         redraw()
         val scroll=ScrollView(this).apply{addView(panel);isVerticalScrollBarEnabled=false}
-        showThemedDialog(AlertDialog.Builder(this).setTitle("Chọn ngày").setView(scroll).setNegativeButton("Hủy",null).setPositiveButton("Xong"){_,_->selected(chosen.get(java.util.Calendar.YEAR),chosen.get(java.util.Calendar.MONTH),chosen.get(java.util.Calendar.DAY_OF_MONTH))}.create())
+        showThemedDialog(AlertDialog.Builder(this).setTitle(ui("Chọn ngày")).setView(scroll).setNegativeButton(ui("Hủy"),null).setPositiveButton(ui("Xong")){_,_->selected(chosen.get(java.util.Calendar.YEAR),chosen.get(java.util.Calendar.MONTH),chosen.get(java.util.Calendar.DAY_OF_MONTH))}.create())
     }
     private fun showScheduleTime(initial:java.util.Calendar,selected:(Int,Int)->Unit){
         val panel=column().apply{setPadding(dp(18),dp(4),dp(18),dp(16))}
@@ -3397,7 +3411,7 @@ class MainActivity : Activity() {
         panel.addBlock(preview,0)
         panel.addBlock(label("Giờ 24h · cuộn để chọn giờ và phút",12f,accent).apply{gravity=Gravity.CENTER},6)
         fun wheel(maximum:Int,start:Int,description:String)=NumberPicker(this).apply{
-            minValue=0;maxValue=maximum;value=start;wrapSelectorWheel=true;contentDescription=description
+            minValue=0;maxValue=maximum;value=start;wrapSelectorWheel=true;contentDescription=ui(description)
             setFormatter{String.format(java.util.Locale.ROOT,"%02d",it)}
             if(Build.VERSION.SDK_INT>=29){setTextColor(Color.WHITE);setSelectionDividerHeight(dp(1))}
             descendantFocusability=ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -3411,7 +3425,7 @@ class MainActivity : Activity() {
         clocks.addView(hour,LinearLayout.LayoutParams(0,dp(150),1f))
         clocks.addView(label(":",24f,accent,true).apply{gravity=Gravity.CENTER},LinearLayout.LayoutParams(dp(20),-2))
         clocks.addView(minute,LinearLayout.LayoutParams(0,dp(150),1f));panel.addBlock(clocks,12);refresh()
-        showThemedDialog(AlertDialog.Builder(this).setTitle("Chọn giờ").setView(panel).setNegativeButton("Hủy",null).setPositiveButton("Xong"){_,_->selected(hour.value,minute.value)}.create())
+        showThemedDialog(AlertDialog.Builder(this).setTitle(ui("Chọn giờ")).setView(panel).setNegativeButton(ui("Hủy"),null).setPositiveButton(ui("Xong")){_,_->selected(hour.value,minute.value)}.create())
     }
     private fun editSchedule(existing:BoomSchedule?){
         val selected=classic
@@ -3470,7 +3484,7 @@ class MainActivity : Activity() {
                     val check=CheckBox(this).apply{text=if(day==7)"Chủ nhật" else "Thứ "+(day+1);setTextColor(Color.WHITE);buttonTintList=ColorStateList.valueOf(accent);isChecked=day in chosen;setOnCheckedChangeListener{_,on->if(on)chosen.add(day) else chosen.remove(day)}}
                     panel.addBlock(check,0)
                 }
-                val dialog=AlertDialog.Builder(this).setTitle("Ngày lặp lại").setView(panel).setNegativeButton("Hủy",null).setPositiveButton("Lưu",null).create()
+                val dialog=AlertDialog.Builder(this).setTitle(ui("Ngày lặp lại")).setView(panel).setNegativeButton(ui("Hủy"),null).setPositiveButton(ui("Lưu"),null).create()
                 showThemedDialog(dialog)
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
                     if(chosen.isEmpty())return@setOnClickListener
@@ -3481,7 +3495,7 @@ class MainActivity : Activity() {
         body.addBlock(label("Lặp lại",12f,accent,true),12);body.addBlock(repeatButton,4)
         body.addBlock(label("Thực hiện trên loa đã chọn khi tạo lịch, nếu loa vẫn là loa đang được điều khiển. Tác vụ nhạc cần phiên phát đang có.",11f,0xffb6c7ca.toInt()),12)
         val errorLabel=label("",12f,0xfff7b7a8.toInt());body.addBlock(errorLabel,6)
-        val dialog=AlertDialog.Builder(this).setTitle(if(existing==null)"Thêm hẹn giờ" else "Sửa hẹn giờ").setView(scroll).setNegativeButton("Hủy",null).setPositiveButton("Lưu",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(if(existing==null)"Thêm hẹn giờ" else "Sửa hẹn giờ").setView(scroll).setNegativeButton(ui("Hủy"),null).setPositiveButton(ui("Lưu"),null).create()
         showThemedDialog(dialog)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
             val requested=cal.timeInMillis
@@ -3890,7 +3904,7 @@ class MainActivity : Activity() {
     private fun dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
     private fun bg(color: Int, radius: Int=24) = GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat() }
     private fun label(text: String, size: Float, color: Int=Color.WHITE, bold: Boolean=false) = TextView(this).apply {
-        this.text=text; textSize=size; setTextColor(color); if(bold) typeface=Typeface.create("sans-serif-medium",Typeface.BOLD)
+        this.text=ui(text); textSize=size; setTextColor(color); if(bold) typeface=Typeface.create("sans-serif-medium",Typeface.BOLD)
     }
     private class SmoothCircle(color:Int):android.graphics.drawable.Drawable(){
         private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{this.color=color}
@@ -4014,7 +4028,7 @@ class MainActivity : Activity() {
         setOnClickListener{tapHaptic(this);batteryDashboard()};installPressFeedback(this)
     }
     private fun button(text: String, primary: Boolean=false, click: () -> Unit):Button = VectorButton().apply {
-        this.text=text; isAllCaps=false; textSize=13f; minHeight=dp(44); minimumHeight=dp(44); setPadding(dp(8),0,dp(8),0);stateListAnimator=null
+        this.text=ui(text); isAllCaps=false; textSize=13f; minHeight=dp(44); minimumHeight=dp(44); setPadding(dp(8),0,dp(8),0);stateListAnimator=null
         setTextColor(if(primary) 0xff092321.toInt() else Color.WHITE)
         background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg(if(primary) accent else controlColor,12),null); setOnClickListener { tapHaptic(this);click() };installPressFeedback(this)
     }
@@ -4244,7 +4258,7 @@ class MainActivity : Activity() {
         }
         return super.dispatchTouchEvent(ev)
     }
-    private fun setTextIfChanged(view:TextView,value:String){if(view.text.toString()!=value)view.text=value}
+    private fun setTextIfChanged(view:TextView,value:String){val localized=ui(value);if(view.text.toString()!=localized)view.text=localized}
     private fun sync() {
         if(destroyed) return
         ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume
@@ -4269,7 +4283,7 @@ class MainActivity : Activity() {
         }
         volumeSlider.isEnabled=classic!=null && !powerRequestedOff && activePower==null && queuedPower==null
         soundButtons.forEach { it.isEnabled=classic!=null && !busy && !gattBusy }
-        soundStatus.text=when(soundRequest){true->"Âm báo: Bật";false->"Âm báo: Tắt";null->"Âm báo: chưa xác nhận"}
+        soundStatus.text=ui(when(soundRequest){true->"Âm báo: Bật";false->"Âm báo: Tắt";null->"Âm báo: chưa xác nhận"})
         paintSoundControls()
         for(b in listOf(minusButton,plusButton,muteButton)) b.isEnabled=classic!=null && !powerRequestedOff && activePower==null && queuedPower==null
         refreshButton.isEnabled=classic!=null && !busy && !gattBusy
@@ -4285,7 +4299,7 @@ class MainActivity : Activity() {
             val backgroundKey="power/$loading/${wantsOff()}/$accent"
             if(powerButton.tag!=backgroundKey){powerButton.tag=backgroundKey;powerButton.background=bg(if(loading || wantsOff())translucent(accent,0.16f) else 0x20ffffff,24)}
         }else{
-            powerButton.text=when(transition){true->"Đang bật…";false->"Đang tắt…";null->if(loading)"Đang chờ kết nối…" else if(wantsOff())"Tắt loa" else "Bật loa"}
+            powerButton.text=ui(when(transition){true->"Đang bật…";false->"Đang tắt…";null->if(loading)"Đang chờ kết nối…" else if(wantsOff())"Tắt loa" else "Bật loa"})
         }
         powerButton.contentDescription=if(turningOff)"Đang tắt loa, chờ ngắt kết nối" else if(loading)"Đang bật loa, chờ xác nhận kết nối" else if(wantsOff())"Tắt loa" else "Bật loa"
         powerButton.isEnabled=powerReady()
@@ -4293,10 +4307,10 @@ class MainActivity : Activity() {
         speakerArt.isEnabled=true
     }
     private var feedbackGeneration=0
-    private fun feedback(message:String,duration:Long=3800L){if(destroyed)return;lastDetail=message;if(::detail.isInitialized)detail.text=message;val token=++feedbackGeneration;if(immersive && micState==0){micStateLabel?.text=message;main.postDelayed({if(!destroyed && feedbackGeneration==token && micState==0)micStateLabel?.text=""},duration)}}
+    private fun feedback(message:String,duration:Long=3800L){if(destroyed)return;lastDetail=message;if(::detail.isInitialized)detail.text=ui(message);val token=++feedbackGeneration;if(immersive && micState==0){micStateLabel?.text=ui(message);main.postDelayed({if(!destroyed && feedbackGeneration==token && micState==0)micStateLabel?.text=""},duration)}}
     private fun note(s: String) {
         lastDetail=s
-        if(!destroyed && ::detail.isInitialized)detail.text=s
+        if(!destroyed && ::detail.isInitialized)detail.text=ui(s)
         if(immersive && (s.startsWith("Chưa xác nhận:") || s.startsWith("Lỗi") || s.startsWith("Không thể") || s.startsWith("Hãy bật Bluetooth") || s.contains("thất bại",true)))feedback(s)
     }
     private fun withPermission(onDenied:()->Unit={},action: () -> Unit) {
@@ -4343,7 +4357,7 @@ class MainActivity : Activity() {
     private fun showChoices(heading:String,description:String="",choices:List<Choice>){
         val box=column().apply{setPadding(dp(16),dp(8),dp(16),dp(12))}
         val scroll=ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(box)}
-        val dialog=AlertDialog.Builder(this).setTitle(heading).setView(scroll).setNegativeButton("Đóng",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui(heading)).setView(scroll).setNegativeButton(ui("Đóng"),null).create()
         if(description.isNotEmpty())box.addBlock(label(description,12f,0xffb6c7ca.toInt()),0)
         for(choice in choices)box.addBlock(choiceRow(choice.copy(action={dialog.dismiss();choice.action()})),8)
         showThemedDialog(dialog)
@@ -4679,7 +4693,7 @@ class MainActivity : Activity() {
         val rows=column()
         body.addBlock(rows,0)
         val scroll=ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(body)}
-        val dialog=AlertDialog.Builder(this).setTitle("Âm báo loa").setView(scroll).setNegativeButton("Đóng",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Âm báo loa")).setView(scroll).setNegativeButton(ui("Đóng"),null).create()
         var painted:Triple<Boolean?,Boolean,String>?=null
         soundMenuRefresh={
             val enabled=classic==device && !soundReading && !connectionBusy() && powerReady() && !powerRequestedOff
@@ -5023,7 +5037,7 @@ class MainActivity : Activity() {
         val devices=mutableMapOf<String,BluetoothDevice>()
         val status=label("Đang tự tìm đúng loa đã ghép đôi…",14f,Color.WHITE)
         val box=column().apply{setPadding(dp(16),dp(10),dp(16),dp(12));addBlock(status,4)}
-        val dialog=AlertDialog.Builder(this).setTitle("Tự xác minh loa").setView(box).setNegativeButton("Hủy",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Tự xác minh loa")).setView(box).setNegativeButton(ui("Hủy"),null).create()
         scanDialog=dialog;showThemedDialog(dialog,compact=true){if(scanDialog===dialog){stopScan();scanDialog=null;drainActions()}}
         val sc=adapter.bluetoothLeScanner
         if(sc==null){dialog.dismiss();feedback("Bluetooth LE chưa sẵn sàng.");return}
@@ -5292,7 +5306,7 @@ class MainActivity : Activity() {
         }
     }
     private fun settingAction(section:LinearLayout,title:String,subtitle:String="",description:String=title,action:()->Unit):View{
-        val v=choiceRow(Choice(title,subtitle){action()}).apply{contentDescription=description}
+        val v=choiceRow(Choice(title,subtitle){action()}).apply{contentDescription=ui(description)}
         section.addBlock(v,5);return v
     }
     private fun settingToggle(section:LinearLayout,title:String,key:String,default:Boolean,subtitle:String="",changed:(Boolean)->Unit={}){
@@ -5318,13 +5332,13 @@ class MainActivity : Activity() {
             Choice("Thêm widget","Bật/tắt loa từ màn hình chính"){
                 val manager=android.appwidget.AppWidgetManager.getInstance(this)
                 if(manager.isRequestPinAppWidgetSupported)manager.requestPinAppWidget(ComponentName(this,BoomWidget::class.java),null,null)
-                else showThemedDialog(AlertDialog.Builder(this).setTitle("Widget").setMessage("Nhấn giữ màn hình chính, chọn Tiện ích và thêm BOOM Control.").setPositiveButton("Xong",null).create())
+                else showThemedDialog(AlertDialog.Builder(this).setTitle(ui("Widget")).setMessage(ui("Nhấn giữ màn hình chính, chọn Tiện ích và thêm BOOM Control.")).setPositiveButton(ui("Xong"),null).create())
             },
             Choice("Thêm nút Quick Settings","Bật/tắt loa từ bảng cài đặt nhanh"){
                 if(Build.VERSION.SDK_INT>=33){
                     runCatching{getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(ComponentName(this,BoomTile::class.java),"BOOM Control",android.graphics.drawable.Icon.createWithResource(this,R.drawable.boom_power),mainExecutor){result->feedback(if(result==2 || result==1)"Nút BOOM đã được thêm." else "Chưa thêm nút BOOM.")}}
                         .onFailure{feedback("Mở bảng cài đặt nhanh, chọn chỉnh sửa và thêm BOOM Control.")}
-                }else showThemedDialog(AlertDialog.Builder(this).setTitle("Quick Settings").setMessage("Mở bảng cài đặt nhanh, chọn chỉnh sửa và kéo BOOM Control vào.").setPositiveButton("Xong",null).create())
+                }else showThemedDialog(AlertDialog.Builder(this).setTitle(ui("Quick Settings")).setMessage(ui("Mở bảng cài đặt nhanh, chọn chỉnh sửa và kéo BOOM Control vào.")).setPositiveButton(ui("Xong"),null).create())
             }
         ))
     }
@@ -5375,7 +5389,7 @@ class MainActivity : Activity() {
             box.addBlock(line,8)
         }
         refreshSelection()
-        val dialog=AlertDialog.Builder(this).setTitle("${SpectrumView.styles.size} hiệu ứng spectrum").setView(scroll).setPositiveButton("Xong",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("${SpectrumView.styles.size} hiệu ứng spectrum")).setView(scroll).setPositiveButton(ui("Xong"),null).create()
         showThemedDialog(dialog)
         scroll.post{if(dialog.isShowing)scroll.scrollTo(0,(cards.getOrNull(current)?.parent as? View)?.top ?: 0)}
     }
@@ -5383,6 +5397,8 @@ class MainActivity : Activity() {
         stopMagic()
         val box=column().apply{setPadding(dp(14),0,dp(14),dp(14))}
         val scroll=ScrollView(this).apply{addView(box);isVerticalScrollBarEnabled=false}
+        val language=settingsSection(box,"Ngôn ngữ ứng dụng")
+        settingAction(language,"Ngôn ngữ",UiLanguage.choices.first{it.first==languageCode()}.second){languageMenu()}
         val connection=settingsSection(box,"Kết nối")
         settingAction(connection,"Chọn loa",if(classic!=null)displayName() else "Chưa chọn loa"){choose()}
         settingAction(connection,"Các mẫu loa","Danh sách 12 nhóm có hình minh họa"){labSpeakerCatalog()}
@@ -5468,7 +5484,7 @@ class MainActivity : Activity() {
                 }
             ))
         }
-        val dialog=AlertDialog.Builder(this).setTitle("Cài đặt").setView(scroll).setPositiveButton("Xong",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Cài đặt")).setView(scroll).setPositiveButton(ui("Xong"),null).create()
         settingsDialog=dialog;settingsScroll=scroll
         showThemedDialog(dialog){if(settingsDialog===dialog){settingsDialog=null;settingsScroll=null;settingsScheduleRow=null;settingsSoundLabel=null}}
         soundPollAt=0L
@@ -5505,7 +5521,7 @@ class MainActivity : Activity() {
         w.setBackgroundDrawable(clipped)
         w.decorView.outlineProvider=object:ViewOutlineProvider(){override fun getOutline(view:View,outline:Outline){outline.setRoundRect(0,0,view.width,view.height,dp(24).toFloat())}}
         w.decorView.clipToOutline=true
-        if(dialog is android.app.DatePickerDialog || dialog is android.app.TimePickerDialog){dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.text="Xong";dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.text="Hủy"}
+        if(dialog is android.app.DatePickerDialog || dialog is android.app.TimePickerDialog){dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.text=ui("Xong");dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.text=ui("Hủy")}
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(accent)
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
@@ -5522,7 +5538,7 @@ class MainActivity : Activity() {
         val scroll=ScrollView(this)
         val grid=column().apply{setPadding(dp(12),dp(8),dp(12),dp(12))}
         scroll.addView(grid)
-        val dialog=AlertDialog.Builder(this).setTitle("20 giao diện loa").setView(scroll).setNegativeButton("Xong",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(ui("20 giao diện loa")).setView(scroll).setNegativeButton(ui("Xong"),null).create()
         val thumbnails=mutableListOf<Pair<String,ImageView>>()
         for(group in (finishes.drop(10)+finishes.take(10)).chunked(3)){
             val line=row()
