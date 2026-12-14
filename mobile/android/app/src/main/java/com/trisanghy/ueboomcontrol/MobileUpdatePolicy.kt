@@ -1,7 +1,8 @@
 package com.trisanghy.ueboomcontrol
 
 internal object MobileUpdatePolicy {
-    const val tagPrefix="android-v"
+    const val tagPrefix="mobile-preview-android-v"
+    private const val stablePrefix="android-v"
     private val pattern=Regex("""(\d+)\.(\d+)\.(\d+)""")
     private fun parts(version:String):List<Int>? {
         val match=pattern.matchEntire(version) ?: return null
@@ -9,8 +10,8 @@ internal object MobileUpdatePolicy {
         return values
     }
     fun versionFromTag(tag:String):String? {
-        if(!tag.startsWith(tagPrefix))return null
-        return tag.removePrefix(tagPrefix).takeIf{parts(it)!=null}
+        val prefix=when{tag.startsWith(tagPrefix)->tagPrefix;tag.startsWith(stablePrefix)->stablePrefix;else->return null}
+        return tag.removePrefix(prefix).takeIf{parts(it)!=null}
     }
     fun newer(candidate:String,current:String):Boolean{
         val a=parts(candidate) ?: return false
