@@ -243,7 +243,7 @@ class MainActivity : Activity() {
             micPermissionPending=true;requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),43);return
         }
         val address=runCatching{selected.address}.getOrNull() ?: return
-        stopSpectrumProjection();stopMusicMotion();updateMicState(1,"")
+        stopMusicMotion();updateMicState(1,"")
         micMonitor.start(address){state,message->if(!destroyed)updateMicState(state,message)}
     }
     private fun applyFullscreen(){
@@ -2291,13 +2291,10 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
             else feedback("Đã có quyền micro / âm thanh")
         },10)
-        panel.addBlock(button("Thử âm thanh nội bộ"){
-            if(!spectrumProjectionSelected)chooseSpectrumProjection()
-            else feedback("Đang thử âm thanh nội bộ")
-        },8)
+        panel.addBlock(button("Thử micro môi trường"){chooseSpectrumMic()},8)
         panel.addBlock(button("Thử Visualizer mặc định"){
-            stopSpectrumProjection();stopMusicMotion()
-            prefs.edit().putBoolean("audioSpectrum",true).apply()
+            stopMusicMotion()
+            prefs.edit().putBoolean("audioSpectrum",true).putString("spectrumSource","visualizer").apply()
             if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
             else updateMusicMotion(mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING)
@@ -2313,11 +2310,11 @@ class MainActivity : Activity() {
                 "Quyền micro: "+(if(permission)"Đã cấp" else "Chưa cấp")+"\n"+
                 "Quyền đọc bài hát: "+(if(mediaAccessGranted())"Đã cấp" else "Chưa cấp")+"\n"+
                 "Nhạc: "+(if(playing)"Đang phát" else "Chưa phát")+"\n"+
-                "Nguồn: "+(if(spectrumProjectionSelected)"PCM nội bộ" else "Visualizer")+"\n"+
+                "Nguồn: "+(if(spectrumMic.active)"Micro môi trường" else "Visualizer")+"\n"+
                 "Trạng thái: "+(if(!permission)"Thiếu quyền micro" else if(live)spectrumDiagnosticSource else "Chưa có mẫu mới")+"\n"+
                 "Mẫu nhận / có tín hiệu: $spectrumDiagnosticFrames / $spectrumDiagnosticNonzero\n"+
-                (if(spectrumProjectionSelected)SpectrumPlaybackCapture.status else spectrumDiagnosticError)+
-                "\n\nNếu đang phát nhạc mà mẫu có tín hiệu vẫn bằng 0, hãy thử nhạc lưu trên máy. Một số trình phát hoặc ROM không cho đọc âm thanh hệ thống."
+                (if(spectrumMic.active)spectrumMic.status else spectrumDiagnosticError)+
+                "\n\nMicro chỉ hoạt động khi Spectrum bật, ứng dụng đang mở và nhạc đang phát. Có thể nhận tiếng môi trường; không lưu hoặc truyền âm thanh."
         }
         val tick=object:Runnable{override fun run(){
             if(dialog.isShowing && !destroyed){report.text=reportText();main.postDelayed(this,500L)}
@@ -2405,91 +2402,74 @@ class MainActivity : Activity() {
             if(it.visibility==View.VISIBLE)it.update(levels,accent)
         }
     }
-    private var spectrumProjectionSelected=false
-    private var spectrumProjectionStartedAt=0L
-    private var pendingSpectrumGrant:Intent?=null
-    private fun chooseSpectrumProjection(){
-        if(spectrumProjectionSelected){
-            stopSpectrumProjection()
-            feedback("Đã chuyển về phổ tần mặc định")
-            return
-        }
-        if(Build.VERSION.SDK_INT<29){feedback("Cần Android 10 trở lên");return}
+    private val spectrumMic=SpectrumMicCapture()
+    private var spectrumMicNextAttemptAt=0L
+    private var spectrumMicLastFrameAt=0L
+    private fun chooseSpectrumMic(){
+        stopMusicMotion()
+        prefs.edit().putBoolean("audioSpectrum",true).putString("spectrumSource","mic").apply()
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
-            feedback("Cấp quyền âm thanh rồi chọn lại chế độ tương thích");return
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45);return
         }
-        prefs.edit().putBoolean("audioSpectrum",true).apply()
-        val manager=getSystemService(android.media.projection.MediaProjectionManager::class.java)
-        runCatching{startActivityForResult(manager.createScreenCaptureIntent(),9702)}
-            .onFailure{feedback("Android không hỗ trợ cấp quyền âm thanh nội bộ")}
+        updateMusicMotion(mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING)
     }
-    private fun spectrumProjectionResult(resultCode:Int,data:Intent?){
-        if(resultCode!=RESULT_OK || data==null){feedback("Chưa cấp quyền âm thanh nội bộ");return}
-        pendingSpectrumGrant=data
-        if(foreground)startPendingSpectrumProjection()
+    private fun stopSpectrumMic(){
+        main.removeCallbacks(spectrumMicPoll)
+        if(spectrumMic.active)spectrumMic.stop()
+        spectrumMicLastFrameAt=0L
     }
-    private fun startPendingSpectrumProjection(){
-        val data=pendingSpectrumGrant ?: return
-        pendingSpectrumGrant=null
-        if(!foreground || destroyed || Build.VERSION.SDK_INT<29)return
+    private fun startSpectrumMic(at:Long){
+        if(!spectrumAllowed() || !prefs.getBoolean("audioSpectrum",false))return
+        if(spectrumMic.active || at<spectrumMicNextAttemptAt)return
         releaseSpectrumCapture()
-        SpectrumPlaybackCapture.visible=true
-        SpectrumPlaybackCapture.sample=null
-        spectrumProjectionSelected=true
-        spectrumProjectionStartedAt=SystemClock.elapsedRealtime()
-        try{
-            startForegroundService(Intent(this,SpectrumPlaybackCapture::class.java)
-                .putExtra(SpectrumPlaybackCapture.RESULT_CODE,RESULT_OK)
-                .putExtra(SpectrumPlaybackCapture.RESULT_DATA,data))
-            main.removeCallbacks(spectrumProjectionPoll);main.post(spectrumProjectionPoll)
-        }catch(e:Exception){
-            stopSpectrumProjection()
-            feedback("Không thể mở chế độ âm thanh nội bộ")
-        }
+        spectrumMicNextAttemptAt=at+3000L
+        spectrumMic.start()
+        main.removeCallbacks(spectrumMicPoll);main.post(spectrumMicPoll)
     }
-    private fun stopSpectrumProjection(){
-        spectrumProjectionSelected=false
-        main.removeCallbacks(spectrumProjectionPoll)
-        SpectrumPlaybackCapture.stop(this)
-        activeSpectrum()?.let{if(it.visibility!=View.GONE){it.visibility=View.GONE;it.clear()}}
-    }
-    private val spectrumProjectionPoll=object:Runnable{
+    private val spectrumMicPoll=object:Runnable{
         override fun run(){
-            if(!spectrumProjectionSelected)return
-            if(!spectrumAllowed() || !prefs.getBoolean("audioSpectrum",false)){
-                stopSpectrumProjection();return
+            if(!spectrumAllowed() || !prefs.getBoolean("audioSpectrum",false) ||
+                !(mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING || runCatching{audio.isMusicActive}.getOrDefault(false))){
+                stopSpectrumMic();return
+            }
+            if(!spectrumMic.active){
+                spectrumDiagnosticError=spectrumMic.status;return
             }
             val at=SystemClock.elapsedRealtime()
-            val sample=SpectrumPlaybackCapture.sample
-            if(sample!=null && at-sample.at<1000L){
+            val sample=spectrumMic.sample
+            if(sample!=null && at-sample.at<1000L && sample.at!=spectrumMicLastFrameAt){
+                spectrumMicLastFrameAt=sample.at
                 val levels=sample.bands
-                if(sample.at!=spectrumLastDiagnosticSample)noteSpectrumSample("PCM nội bộ",levels,sample.at)
+                noteSpectrumSample("Micro môi trường",levels,sample.at)
                 activeSpectrum()?.let{
-                    if(it.visibility!=View.VISIBLE && levels.any{level->level>0f})it.visibility=View.VISIBLE
-                    if(it.visibility==View.VISIBLE)it.update(levels,accent)
+                    if(it.visibility!=View.VISIBLE)it.visibility=View.VISIBLE
+                    it.update(levels,accent)
                 }
-            }else if(!SpectrumPlaybackCapture.active && at-spectrumProjectionStartedAt>5000L){
-                stopSpectrumProjection();feedback("Không lấy được âm thanh nội bộ; chuyển về chế độ mặc định");return
-            }else if(sample!=null && at-sample.at>=1000L){
+            }else if(sample==null || at-sample.at>=1000L){
                 activeSpectrum()?.let{if(it.visibility!=View.GONE){it.visibility=View.GONE;it.clear()}}
             }
             main.postDelayed(this,40L)
         }
     }
     private fun updateMusicMotion(playing:Boolean){
-        if(spectrumProjectionSelected){if(!spectrumAllowed() || !prefs.getBoolean("audioSpectrum",false))stopSpectrumProjection() else return}
         if(!spectrumAllowed() || !(playing || runCatching{audio.isMusicActive}.getOrDefault(false))){
             stopMusicMotion();return
         }
         val now=SystemClock.elapsedRealtime()
+        val canUseMic=prefs.getBoolean("audioSpectrum",false)
+        val source=prefs.getString("spectrumSource","auto")
+        if(canUseMic && (source=="mic" || (source=="auto" && spectrumFailures>=1))){
+            startSpectrumMic(now);return
+        }
+        if(spectrumMic.active)stopSpectrumMic()
         if(musicVisualizer!=null && (now-lastSpectrumAt>4000L || now-lastSpectrumSignalAt>7000L)){
             spectrumDiagnosticError=if(now-lastSpectrumAt>4000L)"Không nhận được FFT / waveform" else "Có mẫu nhưng không có tín hiệu"
             if(!spectrumDiagnosticHintShown && prefs.getBoolean("audioSpectrum",false)){
                 spectrumDiagnosticHintShown=true
-                feedback("Spectrum chưa nhận tín hiệu. Mở Cài đặt > Chẩn đoán Spectrum.")
+                feedback("Visualizer chưa nhận tín hiệu. Spectrum có thể chuyển sang micro.")
             }
             retrySpectrum(now)
+            if(canUseMic && source=="auto"){startSpectrumMic(now);return}
         }
         if(musicVisualizer!=null || now<nextSpectrumAttemptAt)return
         var effect:android.media.audiofx.Visualizer?=null
@@ -2534,6 +2514,7 @@ class MainActivity : Activity() {
             if(musicVisualizer!==effect)runCatching{effect?.release()}
             spectrumDiagnosticError=e.javaClass.simpleName+": "+(e.message ?: "Không khởi tạo được Visualizer")
             retrySpectrum(now)
+            if(canUseMic && source=="auto")startSpectrumMic(now)
             android.util.Log.i("BOOM","Audio spectrum capture unavailable; retrying",e)
         }
     }
@@ -2588,6 +2569,7 @@ class MainActivity : Activity() {
         paint();section.addBlock(line,5)
     }
     private fun stopMusicMotion(){
+        stopSpectrumMic();spectrumMicNextAttemptAt=0L
         releaseSpectrumCapture();nextSpectrumAttemptAt=0L;spectrumFailures=0
         lastSpectrumAt=0L;lastSpectrumSignalAt=0L;lastFftSignalAt=0L;lastWaveAt=0L
     }
@@ -3077,14 +3059,14 @@ class MainActivity : Activity() {
             try { val saved=prefs.getString("classicAddress",null); classic=adapter?.bondedDevices?.firstOrNull{it.address==saved}; labRestoreAppearance();render();sync() } catch(_:Exception){}
         }
     }
-    override fun onResume(){super.onResume();foreground=true;startPendingSpectrumProjection();ensureA2dpProfile();autoSelectClassic();handleBluetoothResume();classic?.address?.let{if(LabLedService.desired(this,it) && !LabLedService.enabled(it) && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)LabLedService.start(this,it)};checkVoiceUpdate();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};if(wakeRequestedAt>0)scheduleWakeRead(powerEpoch);requestOriginalArtwork();main.removeCallbacks(batteryPoll)
+    override fun onResume(){super.onResume();foreground=true;ensureA2dpProfile();autoSelectClassic();handleBluetoothResume();classic?.address?.let{if(LabLedService.desired(this,it) && !LabLedService.enabled(it) && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)LabLedService.start(this,it)};checkVoiceUpdate();ScheduleService.uiForeground=true;runCatching{schedules.clear();schedules.addAll(loadSchedules());refreshScheduleService()}.onFailure{android.util.Log.e("BOOM","Schedule startup",it)};mediaLastRead=0;routeCheckedAt=0;resetVolumeRecovery();if(classic!=null)volumeVerified=false;applyFullscreen();if(micStartOnResume){micStartOnResume=false;if(immersive)toggleMic()};if(::powerButton.isInitialized){sync();powerButton.invalidate()};if(wakeRequestedAt>0)scheduleWakeRead(powerEpoch);requestOriginalArtwork();main.removeCallbacks(batteryPoll)
         // On an active audio route, establish control before the slower identity reads.
         if(classic!=null && routedToSpeaker() && !powerRequestedOff && wakeRequestedAt==0L){
             recoveryDueAt=0L
             autoVolumeRecovery()
         }
         main.postDelayed(batteryPoll,200);main.removeCallbacks(mediaPoll);main.post(mediaPoll);checkMediaAccessReturn();main.removeCallbacks(comfortPoll);main.post(comfortPoll);if(pendingInstaller && packageManager.canRequestPackageInstalls())installDownloaded()}
-    override fun onPause(){stopSpectrumProjection();manualWakeGeneration++;cancelMediaHold();labVoiceWaitToken++;labVoiceWaiting=false;labVoiceReading=false;labVoiceStop?.invoke();foreground=false;stopScan();cancelWakeProbe();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
+    override fun onPause(){manualWakeGeneration++;cancelMediaHold();labVoiceWaitToken++;labVoiceWaiting=false;labVoiceReading=false;labVoiceStop?.invoke();foreground=false;stopScan();cancelWakeProbe();labQueuedAction=null;labQueuedAddress=null;recoveryEpoch++;ScheduleService.uiBusy=busy || gattBusy || activePower!=null || queuedPower!=null || liveVolume;ScheduleService.uiForeground=false;main.removeCallbacks(comfortPoll);idleSince=0;stopMusicMotion();mediaEpoch++;mediaExpectedPlaying=null;cancelSeek();desiredVolume.set(-1);pendingRelative=0;queuedMute=false;main.removeCallbacks(liveStart);liveScheduled=false;if(micState!=0)stopMic();main.removeCallbacks(wakeUiPoll);stopHolds();main.removeCallbacks(batteryPoll);main.removeCallbacks(mediaPoll);super.onPause()}
     private fun render(){stopMusicMotion();timerLabel=null;mediaControls=null;mediaTimes=null;draggingVolume=false;mediaDragging=false;seekToken=null;micButton=null;micStateLabel=null;renderExpanded();applyFullscreen();updateDialogBlur();loadDashboardArtwork();requestOriginalArtwork()}
     private fun renderExpanded() {
         window.statusBarColor=base
@@ -3405,10 +3387,6 @@ class MainActivity : Activity() {
         }
         if(adapter==null || !adapter.isEnabled){onDenied();note("Hãy bật Bluetooth.");runCatching{startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))};return}
         action()
-    }
-    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
-        super.onActivityResult(requestCode,resultCode,data)
-        if(requestCode==9702)spectrumProjectionResult(resultCode,data)
     }
     override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
@@ -4510,7 +4488,13 @@ class MainActivity : Activity() {
             if(enabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
             else{render()}
         }
-        if(Build.VERSION.SDK_INT>=29)settingAction(display,"Spectrum tương thích Android","Âm thanh nội bộ · cần cấp quyền mỗi lần mở"){chooseSpectrumProjection()}
+        settingAction(display,"Nguồn Spectrum",when(prefs.getString("spectrumSource","auto")){"mic"->"Micro môi trường";"visualizer"->"Visualizer";else->"Tự động"}){
+            showChoices("Nguồn Spectrum","Không cần quyền ghi màn hình. Micro có thể nhận tiếng môi trường.",listOf(
+                Choice("Tự động","Ưu tiên Visualizer, dự phòng micro"){stopMusicMotion();prefs.edit().putString("spectrumSource","auto").apply()},
+                Choice("Micro môi trường","Chỉ quyền micro"){chooseSpectrumMic()},
+                Choice("Visualizer","Âm thanh hệ thống nếu thiết bị hỗ trợ"){stopMusicMotion();prefs.edit().putString("spectrumSource","visualizer").apply()}
+            ))
+        }
         settingAction(display,"Chẩn đoán Spectrum","Kiểm tra quyền và tín hiệu thật"){spectrumDiagnostic()}
         val spectrumStyleRow=choiceRow(Choice("Kiểu hiệu ứng spectrum",SpectrumView.styles[spectrumEffect()]){})
         display.addBlock(spectrumStyleRow,5)
@@ -4614,7 +4598,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(accent)
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accent)
     }
-    override fun onDestroy(){stopSpectrumProjection();pendingSpectrumGrant=null;
+    override fun onDestroy(){
         updateCancellation?.cancel()
         destroyed=true;labVoiceStop?.invoke();labVoiceWorker.shutdownNow();ScheduleService.uiForeground=false;ScheduleService.uiBusy=busy || gattBusy || liveVolume;Handler(Looper.getMainLooper()).postDelayed({if(!ScheduleService.uiForeground)ScheduleService.uiBusy=false},1500);stopMusicMotion();themedDialogs.toList().forEach{it.dismiss()};themedDialogs.clear();micMonitor.stop();originalArtwork.close();main.removeCallbacks(batteryPoll);main.removeCallbacks(liveStart);runCatching{audio.unregisterAudioDeviceCallback(routeCallback)};if(a2dpReceiverRegistered)runCatching{unregisterReceiver(a2dpReceiver)};a2dpProfile?.let{runCatching{adapter?.closeProfileProxy(BluetoothProfile.A2DP,it)}};a2dpProfile=null;artworkWorker.shutdownNow();mediaWorker.shutdownNow();mediaCommands.shutdownNow();maintenanceWorker.shutdownNow();batteryWorker.execute{batteryHistory.close()};batteryWorker.shutdown();artworkCache.evictAll();stopScan();closeGatt();try{socket?.close()}catch(_:Exception){};worker.shutdownNow();timer.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy()
     }
