@@ -808,7 +808,7 @@ class MainActivity : Activity() {
                 body.addBlock(ranges,6)
                 val from=now-range*3600000L
                 val graph=BatteryGraph(this,data,from,now,accent,forecast,batteryViewport)
-                graph.contentDescription="Biểu đồ phần trăm pin và điện áp theo thời gian. Chụm để zoom, kéo ngang, chạm đúp đặt lại."
+                graph.contentDescription=ui("Biểu đồ phần trăm pin và điện áp theo thời gian. Chụm để zoom, kéo ngang, chạm đúp đặt lại.")
                 body.addView(graph,LinearLayout.LayoutParams(-1,dp(210)).apply{topMargin=dp(8)})
                 body.addBlock(label("Vuốt trái/phải xem lịch sử · Chụm để zoom · Chạm đúp về hiện tại",10f,0xffb6c7ca.toInt()),3)
                 val voltage=data.lastOrNull{it.voltageMv!=null}
@@ -1021,7 +1021,7 @@ class MainActivity : Activity() {
             setSingleLine(true);imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_DONE
             textSize=16f;setTextColor(Color.WHITE);setHintTextColor(accent)
             background=bg(0x18ffffff,12);setPadding(dp(12),dp(10),dp(12),dp(10))
-            minHeight=dp(48);setText(initial);this.hint="Nhập tên loa"
+            minHeight=dp(48);setText(initial);this.hint=ui("Nhập tên loa")
             setSelectAllOnFocus(true)
         }
         panel.addBlock(field,12)
@@ -1398,7 +1398,7 @@ class MainActivity : Activity() {
         val header=label("",20f,Color.WHITE,true).apply{gravity=Gravity.CENTER}
         val confirmed=label("✓",20f,accent,true).apply{
             gravity=Gravity.CENTER;visibility=View.INVISIBLE
-            contentDescription="Loa đã xác nhận EQ"
+            contentDescription=ui("Loa đã xác nhận EQ")
         }
         val headerRow=LinearLayout(this).apply{
             orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER
@@ -1454,7 +1454,7 @@ class MainActivity : Activity() {
             revision++;confirmedRevision=-1
             pending=page to shown.toList()
             deadline=SystemClock.elapsedRealtime()+20000L
-            status.text="Đang áp dụng…"
+            status.text=ui("Đang áp dụng…")
             renderPage(animateCurve=animateCurve);schedule()
         }
         graph=LabEqGraph(this,shown,accent,true,changed={values->
@@ -1492,10 +1492,10 @@ class MainActivity : Activity() {
             override fun run(){
                 if(!valid() || inFlight)return
                 if(pending==null && !initialRead)return
-                if(powerRequestedOff){pending=null;initialRead=false;status.text="Loa chưa bật · Custom đã lưu trong app";return}
+                if(powerRequestedOff){pending=null;initialRead=false;status.text=ui("Loa chưa bật · Custom đã lưu trong app");return}
                 if(connectionBusy() || labQueuedAction!=null || waitingForOff() || scanCallback!=null){
                     if(SystemClock.elapsedRealtime()>=deadline){
-                        pending=null;initialRead=false;status.text="Bluetooth bận · vuốt hoặc kéo lại để áp dụng"
+                        pending=null;initialRead=false;status.text=ui("Bluetooth bận · vuốt hoặc kéo lại để áp dụng")
                     }else main.postDelayed(this,250L)
                     return
                 }
@@ -1507,7 +1507,7 @@ class MainActivity : Activity() {
                     if(!valid())return
                     if(rev==revision){
                         if(error!=null){confirmedRevision=-1;status.text=error}
-                        else{confirmedRevision=revision;status.text="Loa đã xác nhận"}
+                        else{confirmedRevision=revision;status.text=ui("Loa đã xác nhận")}
                         renderPage(animateConfirmed=error==null && request!=null)
                     }
                     if(pending!=null)schedule()
@@ -2084,11 +2084,11 @@ class MainActivity : Activity() {
         val levelLabel=label("Âm lượng $level%",13f,accent,true)
         levelBox.addBlock(levelLabel,0)
         val levelSeek=SeekBar(this).apply{
-            max=100;progress=level;contentDescription="Mức âm lượng hẹn giờ"
+            max=100;progress=level;contentDescription=ui("Mức âm lượng hẹn giờ")
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                 override fun onStartTrackingTouch(s:SeekBar){}
                 override fun onStopTrackingTouch(s:SeekBar){}
-                override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){level=p;levelLabel.text="Âm lượng $p%";actionButton.text=actionTitle(action,p)}
+                override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){level=p;levelLabel.text=ui("Âm lượng")+" $p%";actionButton.text=ui(actionTitle(action,p))}
             })
         }
         thickenSeek(levelSeek);levelBox.addBlock(levelSeek,0)
@@ -2139,7 +2139,7 @@ class MainActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
             val requested=cal.timeInMillis
             val at=if(repeat.startsWith("days:"))SchedulePolicy.firstMatching(requested,repeat) else requested
-            if(at<=System.currentTimeMillis()){errorLabel.text="Chọn thời điểm trong tương lai.";return@setOnClickListener}
+            if(at<=System.currentTimeMillis()){errorLabel.text=ui("Chọn thời điểm trong tương lai.");return@setOnClickListener}
             val item=BoomSchedule(existing?.id ?: UUID.randomUUID().toString(),address,name,action,level,at,repeat,true)
             val index=schedules.indexOfFirst{it.id==item.id}
             if(index>=0)schedules[index]=item else schedules.add(item)
@@ -2236,7 +2236,7 @@ class MainActivity : Activity() {
         }
     }
     private fun buttonSize(base:Int)=dp((base*prefs.getInt("controlScale",100).coerceIn(90,120)/100f).roundToInt())
-    private fun scheduleIcon():Button=button(""){sleepChoices()}.apply{icon(this,"clock",Color.WHITE,20);minWidth=0;minimumWidth=0;minHeight=0;minimumHeight=0;setPadding(0,0,0,0);contentDescription="Hẹn giờ";background=bg(0x18ffffff,20)}
+    private fun scheduleIcon():Button=button(""){sleepChoices()}.apply{icon(this,"clock",Color.WHITE,20);minWidth=0;minimumWidth=0;minHeight=0;minimumHeight=0;setPadding(0,0,0,0);contentDescription=ui("Hẹn giờ");background=bg(0x18ffffff,20)}
     private fun addTimerLabel(container:LinearLayout){
         timerLabel=label("",11f,accent,true).apply{gravity=Gravity.CENTER;visibility=View.GONE;setOnClickListener{sleepChoices()}}
         container.addBlock(timerLabel!!,0);paintSleep()
@@ -2277,7 +2277,7 @@ class MainActivity : Activity() {
     private var lastFftSignalAt=0L
     private var lastWaveAt=0L
     private fun attachSpectrum(panel:LinearLayout){
-        spectrumView=SpectrumView(this).apply{visibility=View.GONE;effect=spectrumEffect();contentDescription="Phổ tần âm thanh"}
+        spectrumView=SpectrumView(this).apply{visibility=View.GONE;effect=spectrumEffect();contentDescription=ui("Phổ tần âm thanh")}
         panel.addView(spectrumView,LinearLayout.LayoutParams(-1,dp(48)).apply{topMargin=dp(5)})
     }
     private fun spectrumVisible()=foreground && !destroyed &&
@@ -2619,7 +2619,7 @@ class MainActivity : Activity() {
     private fun bindMediaOpenArea(view:View){
         view.setOnClickListener{tapHaptic(view);openCurrentPlayer()}
         view.isFocusable=true
-        view.contentDescription="Mở ứng dụng nguồn đang phát nhạc"
+        view.contentDescription=ui("Mở ứng dụng nguồn đang phát nhạc")
         view.foreground=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x15ffffff),null,bg(Color.WHITE,12))
     }
     private fun openCurrentPlayer(){
@@ -2747,10 +2747,17 @@ class MainActivity : Activity() {
     private fun showMediaPermissionGuide(){
         if(destroyed || isFinishing || mediaAccessGranted() || mediaPermissionDialog?.isShowing==true)return
         val appName=applicationInfo.loadLabel(packageManager).toString()
-        val instructions=if(Build.VERSION.SDK_INT>=33)
-            "Để hiện tên bài hát, ảnh bìa và điều khiển nhạc, cần cho phép $appName truy cập thông báo.\n\n1. Nếu Android báo cài đặt bị hạn chế: chọn Thông tin ứng dụng, bấm ⋮ góc trên, chọn Cho phép cài đặt bị hạn chế (nếu có), xác nhận rồi quay lại. Nếu không bị chặn, bỏ qua bước này.\n\n2. Chọn Mở quyền thông báo, bật quyền truy cập thông báo cho $appName và xác nhận Cho phép.\n\n3. Quay lại ứng dụng. Khi quyền được cấp, khung nhạc tự cập nhật và thao tác bình thường."
-        else
-            "Để hiện tên bài hát, ảnh bìa và điều khiển nhạc, cần cho phép $appName truy cập thông báo.\n\n1. Chọn Mở quyền thông báo.\n\n2. Chọn $appName, bật quyền truy cập thông báo và xác nhận Cho phép.\n\n3. Quay lại ứng dụng. Nếu cần kiểm tra cài đặt, chọn Thông tin ứng dụng."
+        val intro=ui("Để hiện tên bài hát, ảnh bìa và điều khiển nhạc, cần cho phép {app} truy cập thông báo.").replace("{app}",appName)
+        val steps=if(Build.VERSION.SDK_INT>=33)listOf(
+            "Nếu Android báo cài đặt bị hạn chế: chọn Thông tin ứng dụng, bấm ⋮ góc trên, chọn Cho phép cài đặt bị hạn chế (nếu có), xác nhận rồi quay lại. Nếu không bị chặn, bỏ qua bước này.",
+            "Chọn Mở quyền thông báo, bật quyền truy cập thông báo cho {app} và xác nhận Cho phép.",
+            "Quay lại ứng dụng. Khi quyền được cấp, khung nhạc tự cập nhật và thao tác bình thường."
+        )else listOf(
+            "Chọn Mở quyền thông báo.",
+            "Chọn {app}, bật quyền truy cập thông báo và xác nhận Cho phép.",
+            "Quay lại ứng dụng. Nếu cần kiểm tra cài đặt, chọn Thông tin ứng dụng."
+        )
+        val instructions=intro+"\n\n"+steps.mapIndexed{index,step->"${index+1}. "+ui(step).replace("{app}",appName)}.joinToString("\n\n")
         val content=column().apply{setPadding(dp(20),dp(6),dp(20),dp(16))}
         content.addBlock(label(instructions,14f,Color.WHITE),0)
         content.addBlock(button("Thông tin ứng dụng"){mediaSetupVisited=true;openOwnAppInfo()},14)
@@ -2943,7 +2950,7 @@ class MainActivity : Activity() {
         view.setCompoundDrawables(d,null,null,null);view.compoundDrawablePadding=if(inside)0 else dp(4)
     }
     private fun settingsIcon():Button=button(""){settings()}.apply{
-        contentDescription="Cài đặt";icon(this,"settings",Color.WHITE,20)
+        contentDescription=ui("Cài đặt");icon(this,"settings",Color.WHITE,20)
         minWidth=0;minimumWidth=0;minHeight=0;minimumHeight=0;setPadding(0,0,0,0)
         background=bg(0x18ffffff,20)
     }
@@ -3020,12 +3027,12 @@ class MainActivity : Activity() {
         };artFrame=art
         speakerArt=ImageView(this).apply {
             setImageBitmap(speakerBitmap(finish.id));scaleType=ImageView.ScaleType.FIT_CENTER
-            contentDescription="Loa: chạm để bật, giữ 1 giây để tắt";isClickable=true
+            contentDescription=ui("Loa: chạm để bật, giữ 1 giây để tắt");isClickable=true
             installSpeakerPowerGesture(this)
         }
         art.addView(speakerArt,FrameLayout.LayoutParams(-1,-1))
-        artPlus=View(this).apply{contentDescription="Tăng âm lượng trên loa";isClickable=true;setOnClickListener{tapHaptic(this);adjust(1)}}
-        artMinus=View(this).apply{contentDescription="Giảm âm lượng trên loa";isClickable=true;setOnClickListener{tapHaptic(this);adjust(-1)}}
+        artPlus=View(this).apply{contentDescription=ui("Tăng âm lượng trên loa");isClickable=true;setOnClickListener{tapHaptic(this);adjust(1)}}
+        artMinus=View(this).apply{contentDescription=ui("Giảm âm lượng trên loa");isClickable=true;setOnClickListener{tapHaptic(this);adjust(-1)}}
         art.addView(artPlus,FrameLayout.LayoutParams(1,1));art.addView(artMinus,FrameLayout.LayoutParams(1,1))
         // onLayout always recalculates hit targets, even with unchanged parent bounds.
         val canvasWidth=minOf(dp((220*speakerPercent/125f).roundToInt()),(resources.displayMetrics.widthPixels-dp(32)).coerceAtLeast(dp(120)))
@@ -3036,7 +3043,7 @@ class MainActivity : Activity() {
         if(!prefs.getBoolean("swapMainButtons",false))nameRow.addView(micButton,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)))
         updateMicState(micState,micMessage)
         nameRow.addWeight(title)
-        powerButton=button(""){toggleSpeakerPower()}.apply{contentDescription="Nguồn loa";setOnLongClickListener{powerDialog();true};textSize=27f;minWidth=0;minimumWidth=0;setPadding(0,0,0,0)}
+        powerButton=button(""){toggleSpeakerPower()}.apply{contentDescription=ui("Nguồn loa");setOnLongClickListener{powerDialog();true};textSize=27f;minWidth=0;minimumWidth=0;setPadding(0,0,0,0)}
         if(prefs.getBoolean("swapMainButtons",false)){nameRow.addView(powerButton,0,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)));nameRow.addView(micButton,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)))}else nameRow.addView(powerButton,LinearLayout.LayoutParams(buttonSize(48),buttonSize(48)))
         hero.addBlock(nameRow,2);status.gravity=Gravity.CENTER;status.maxLines=2;status.visibility=View.GONE;hero.addBlock(status,2);bindName();addTimerLabel(hero)
         installHold(artPlus,1);installHold(artMinus,-1)
@@ -3096,17 +3103,17 @@ class MainActivity : Activity() {
         trackTotal=label("—",10f,0xffb6c7ca.toInt()).apply{gravity=Gravity.END};times.addWeight(trackTotal)
         media.addBlock(times,0);mediaTimes=times
         val keys=row().apply{gravity=Gravity.CENTER}
-        keys.addView(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,24);contentDescription="Bài trước";background=bg(Color.TRANSPARENT)},LinearLayout.LayoutParams(0,dp(52),1f))
-        playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{contentDescription="Phát hoặc dừng";minWidth=0;minimumWidth=0;setPadding(0,0,0,0);background=roundOutline();icon(this,"play",Color.WHITE,26)}
+        keys.addView(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)}.apply{icon(this,"previous",Color.WHITE,24);contentDescription=ui("Bài trước");background=bg(Color.TRANSPARENT)},LinearLayout.LayoutParams(0,dp(52),1f))
+        playButton=button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)}.apply{contentDescription=ui("Phát hoặc dừng");minWidth=0;minimumWidth=0;setPadding(0,0,0,0);background=roundOutline();icon(this,"play",Color.WHITE,26)}
         keys.addView(playButton,LinearLayout.LayoutParams(dp(52),dp(52)))
-        keys.addView(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,24);contentDescription="Bài tiếp";background=bg(Color.TRANSPARENT)},LinearLayout.LayoutParams(0,dp(52),1f));media.addBlock(keys,4);mediaControls=keys
+        keys.addView(button(""){mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)}.apply{icon(this,"next",Color.WHITE,24);contentDescription=ui("Bài tiếp");background=bg(Color.TRANSPARENT)},LinearLayout.LayoutParams(0,dp(52),1f));media.addBlock(keys,4);mediaControls=keys
         body.addBlock(media,8)
         val controls=row();volumePanel=controls
-        muteButton=button(""){mute()}.apply{contentDescription="Tắt hoặc bật tiếng";textSize=18f;minWidth=0;minimumWidth=0;background=bg(Color.TRANSPARENT)}
+        muteButton=button(""){mute()}.apply{contentDescription=ui("Tắt hoặc bật tiếng");textSize=18f;minWidth=0;minimumWidth=0;background=bg(Color.TRANSPARENT)}
         controls.addView(muteButton,LinearLayout.LayoutParams(dp(44),dp(44)))
         volumeLabel=label("—",15f,Color.WHITE,true).apply{gravity=Gravity.END}
         volumeSlider=SeekBar(this).apply {
-            max=31;progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent);contentDescription="Âm lượng loa, 0 đến 31"
+            max=31;progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent);contentDescription=ui("Âm lượng loa, 0 đến 31")
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                 override fun onStartTrackingTouch(s:SeekBar){draggingVolume=true;tapHaptic(s)}
                 override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){if(user){volumeRevision++;volumeLabel.text="${(p*100f/31).roundToInt()}%";desiredVolume.set(p);if(prefs.getBoolean("liveSlider",true) && !liveScheduled && !liveVolume){liveScheduled=true;main.postDelayed(liveStart,40)}}}
@@ -3338,10 +3345,10 @@ class MainActivity : Activity() {
             if(results.isNotEmpty() && results.all { it==PackageManager.PERMISSION_GRANTED } && action!=null)action()
             else{denied?.invoke();if(!destroyed && !isFinishing){
                 val permission=if(Build.VERSION.SDK_INT>=31)"Thiết bị lân cận" else "Vị trí"
-                showThemedDialog(AlertDialog.Builder(this).setTitle("Cần quyền Bluetooth")
+                showThemedDialog(AlertDialog.Builder(this).setTitle(ui("Cần quyền Bluetooth"))
                     .setMessage("Mở Quyền ứng dụng và cho phép $permission để kết nối và tìm loa.")
-                    .setPositiveButton("Mở cài đặt"){_,_->startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$packageName")))}
-                    .setNegativeButton("Đóng",null).create())
+                    .setPositiveButton(ui("Mở cài đặt")){_,_->startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$packageName")))}
+                    .setNegativeButton(ui("Đóng"),null).create())
             }}
         }
     }
@@ -4348,7 +4355,7 @@ class MainActivity : Activity() {
         val cards=mutableListOf<LinearLayout>()
         val titles=mutableListOf<TextView>()
         fun refreshSelection(){
-            summary.text="Đang chọn: "+SpectrumView.styles[current]
+            summary.text=ui("Đang chọn: ")+ui(SpectrumView.styles[current])
             for(i in cards.indices){
                 val selected=i==current
                 cards[i].background=GradientDrawable().apply{
@@ -4357,7 +4364,7 @@ class MainActivity : Activity() {
                     setStroke(dp(if(selected)2 else 1),if(selected)translucent(accent,0.85f) else 0x15ffffff)
                 }
                 cards[i].isSelected=selected
-                titles[i].text=(if(selected)"✓  " else "")+SpectrumView.styles[i]
+                titles[i].text=(if(selected)"✓  " else "")+ui(SpectrumView.styles[i])
                 titles[i].setTextColor(if(selected)accent else Color.WHITE)
             }
         }
@@ -4373,7 +4380,7 @@ class MainActivity : Activity() {
                 val title=label(SpectrumView.styles[index],12f,Color.WHITE,true).apply{gravity=Gravity.CENTER;minLines=2;maxLines=2}
                 tile.addBlock(title,6)
                 cards.add(tile);titles.add(title)
-                tile.contentDescription=SpectrumView.styles[index]+", xem trước hiệu ứng"
+                tile.contentDescription=ui(SpectrumView.styles[index])
                 tile.setOnClickListener{
                     tapHaptic(tile)
                     if(current!=index){current=index;onSelected(index);refreshSelection()}
@@ -4422,7 +4429,7 @@ class MainActivity : Activity() {
             tapHaptic(spectrumStyleRow)
             spectrumGallery{index->
                 prefs.edit().putInt("spectrumEffect",index).apply()
-                (spectrumStyleRow.getChildAt(1) as? TextView)?.text=SpectrumView.styles[index]
+                (spectrumStyleRow.getChildAt(1) as? TextView)?.text=ui(SpectrumView.styles[index])
                 render()
             }
         }
