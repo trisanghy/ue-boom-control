@@ -23,7 +23,7 @@
     "camo"
   ],
   "referenceGrade": {
-    "revision": "85f80c137a76e0c8905d42b4c67be167e795249c",
+    "revision": "c3173a6f04da0942bb0df6a436a6138696536ea0",
     "solidIds": [
       "night",
       "lagoon",
@@ -47,16 +47,16 @@
       "berry-pink": "249a6514612f77a810136c3f888ed4e0dff335e945482181726e1677cccc912d",
       "cotton-white": "981fe4ef3a6c530945061dfbf90f546a1e8440eb165cbdd254b8dea98c6b2508",
       "graphite": "a0c7ee38561438286ea900233b05f7296aebae7c097966ccc3c83e376170de04",
-      "unicorn": "b8d1459e14a1a85d086f0b10d2b0fb0460f274fd0bad8f4e9a6a5ea8b082116f",
-      "tropical": "1f8792fdb7b827b612930e4a2ed1b95eb00d8807d21187e3ff77dcd000d89800",
-      "avocado": "5a93d09896c03e14032a0a2e6adf09ac69eb43ff66036f4e8969d5a6ebf01656",
-      "peach": "60d8f490642f58526887e76a810ed0a4559a88aa0e58f9677c35b34b170b73c5",
-      "lagoon-waves": "225f21f09963aa673774588539359a46f7ada9b2ae9cc376a771688e31e8e769",
-      "love": "6dbe6e2364aeb28fbfb45102916a4cef77e1df8e01cd9260776472fa7ec28e4b",
-      "graffiti": "26f0447565327d7300e63be179579428fe39738414be538172edc8b71b788cb9",
-      "monochrome-art": "681c137d12560059e6aaa9b8d8edf5dd75f5fe16579947c5e5d4f72d3e981ff6",
-      "geo-pacific": "1cdba0c9b3433b41982794740c6f67907b364a774146cef2fb25844d87652f4d",
-      "camo": "b9f1deed8ff7644ded282329c3e82ce92ea8412c038605156d3148be9186a5f0"
+      "unicorn": "0f450f82b9fa4d02baa88bc29da6e2fcbdebb4c9ff5339fc29982bacb7d52941",
+      "tropical": "e336f88ff2b0992972c67b9e2df9166285dc403f95def5ada085b1b55881a649",
+      "avocado": "d4708a6bfd0707afb9dc8277b0bd4a54953f0d0e9a7be64f05cda3e2a502c13f",
+      "peach": "32a3b45d3b0b51e29b2bdfddb3ed6a28c85ef3e8ea0e5fa68b6603c8bb16988a",
+      "lagoon-waves": "3e462d0e7252ae3d632dcfc71e9541b6ec4c7a141d929af3d3a4a0099bd4ceb4",
+      "love": "42aa0a71f6b22423a1b5e280184ced7544707a618e84189e6be40df12f6c2bff",
+      "graffiti": "00e948cb149db0568a508eb168f89cf200e9137d7fcb3e023d392d79c572ae2b",
+      "monochrome-art": "518fcbdf367a489435e08fef5ee6178c7760bfa7c6d4396ca786e420337dd7f8",
+      "geo-pacific": "ed84ad48d63431ece430770b5522657168b023f80e6c983ebe3037a580d10a7e",
+      "camo": "2485c851eebdeb9e072f290954005012551a797fea06e509c6356a725063696e"
     },
     "approvedSourceSha256": {
       "azure-blue": "9948bb28847bb6f2f7de761469c9fc6ca6bff462b44d5b2796db221bd0ab90e5",
@@ -70,10 +70,10 @@
       "sunset": "533cf36e454316dd5ec44d685736a046653258dd38d437820dc9a434d852a4c0",
       "ultraviolet": "e9bb019cf21dabbae3b244fbcfe2f6749342fa699bacfef49da3eaa678c93ea2"
     },
-    "method": "exact approved files; background removal on five opaque images and aspect-preserving resize only",
-    "previousRevision": "bdb0d43bb5a13a55db7a6c001ce9b9c00b023b2d",
+    "method": "Ten approved solid colors preserved byte for byte. Ten patterned PNGs imported unchanged from UE-BOOM-10-Rubber.zip.",
+    "previousRevision": "85f80c137a76e0c8905d42b4c67be167e795249c",
     "buttonCalibration": {
-      "reference": "azure-blue",
+      "reference": "ultraviolet",
       "solidUnchanged": [
         "night",
         "lagoon",
@@ -110,7 +110,7 @@
           "height": 0.22
         }
       },
-      "method": "Actual approved rubber donor, original button color sample, narrow local repair; alpha, dimensions and all pixels outside edit mask preserved"
+      "method": "Approved fabric and rubber artwork, aligned to the Ultraviolet controls."
     }
   }
 }
