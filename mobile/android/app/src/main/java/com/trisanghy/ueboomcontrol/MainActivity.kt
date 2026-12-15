@@ -2276,59 +2276,6 @@ class MainActivity : Activity() {
     private var lastSpectrumSignalAt=0L
     private var lastFftSignalAt=0L
     private var lastWaveAt=0L
-    private var spectrumDiagnosticFrames=0L
-    private var spectrumDiagnosticNonzero=0L
-    private var spectrumDiagnosticSource="Chưa nhận dữ liệu"
-    private var spectrumDiagnosticError=""
-    private var spectrumDiagnosticHintShown=false
-    private var spectrumLastDiagnosticSample=0L
-    private fun spectrumDiagnostic(){
-        val panel=column().apply{setPadding(dp(20),dp(8),dp(20),dp(14))}
-        val report=label("",13f,Color.WHITE)
-        panel.addBlock(report,0)
-        panel.addBlock(button("Cấp quyền micro"){
-            if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
-                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
-            else feedback("Đã có quyền micro / âm thanh")
-        },10)
-        panel.addBlock(button("Thử micro môi trường"){chooseSpectrumMic()},8)
-        panel.addBlock(button("Thử Visualizer mặc định"){
-            stopMusicMotion()
-            prefs.edit().putBoolean("audioSpectrum",true).putString("spectrumSource","visualizer").apply()
-            if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
-                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
-            else updateMusicMotion(mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING)
-        },8)
-        val dialog=AlertDialog.Builder(this).setTitle(ui("Chẩn đoán Spectrum")).setView(ScrollView(this).apply{addView(panel)}).setPositiveButton(ui("Xong"),null).create()
-        fun reportText():String{
-            val permission=checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
-            val playing=mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING || runCatching{audio.isMusicActive}.getOrDefault(false)
-            val now=SystemClock.elapsedRealtime()
-            val live=spectrumLastDiagnosticSample>0 && now-spectrumLastDiagnosticSample<2000
-            return "Thiết bị: ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}\n"+
-                "Spectrum: "+(if(prefs.getBoolean("audioSpectrum",false))"Bật" else "Tắt")+"\n"+
-                "Quyền micro: "+(if(permission)"Đã cấp" else "Chưa cấp")+"\n"+
-                "Quyền đọc bài hát: "+(if(mediaAccessGranted())"Đã cấp" else "Chưa cấp")+"\n"+
-                "Nhạc: "+(if(playing)"Đang phát" else "Chưa phát")+"\n"+
-                "Nguồn: "+(if(spectrumMic.active)"Micro môi trường" else "Visualizer")+"\n"+
-                "Trạng thái: "+(if(!permission)"Thiếu quyền micro" else if(live)spectrumDiagnosticSource else "Chưa có mẫu mới")+"\n"+
-                "Mẫu nhận / có tín hiệu: $spectrumDiagnosticFrames / $spectrumDiagnosticNonzero\n"+
-                (if(spectrumMic.active)spectrumMic.status else spectrumDiagnosticError)+
-                "\n\nMicro chỉ hoạt động khi Spectrum bật, ứng dụng đang mở và nhạc đang phát. Có thể nhận tiếng môi trường; không lưu hoặc truyền âm thanh."
-        }
-        val tick=object:Runnable{override fun run(){
-            if(dialog.isShowing && !destroyed){report.text=reportText();main.postDelayed(this,500L)}
-        }}
-        showThemedDialog(dialog){main.removeCallbacks(tick)}
-        main.post(tick)
-    }
-    private fun noteSpectrumSample(source:String,levels:FloatArray,at:Long){
-        spectrumDiagnosticFrames++
-        val signal=levels.any{it>0f}
-        if(signal)spectrumDiagnosticNonzero++
-        spectrumDiagnosticSource=source+if(signal)" · Có tín hiệu" else " · Mẫu bằng 0"
-        spectrumLastDiagnosticSample=at
-    }
     private fun attachSpectrum(panel:LinearLayout){
         spectrumView=SpectrumView(this).apply{visibility=View.GONE;effect=spectrumEffect();contentDescription="Phổ tần âm thanh"}
         panel.addView(spectrumView,LinearLayout.LayoutParams(-1,dp(48)).apply{topMargin=dp(5)})
@@ -2391,10 +2338,8 @@ class MainActivity : Activity() {
     private fun acceptSpectrum(v:android.media.audiofx.Visualizer,levels:FloatArray,at:Long){
         if(musicVisualizer!==v || !spectrumAllowed())return
         lastSpectrumAt=at
-        noteSpectrumSample("Visualizer FFT / waveform",levels,at)
         if(levels.any{it>0f}){
             lastSpectrumSignalAt=at
-            spectrumDiagnosticError=""
             spectrumFailures=0
         }
         if(levels.isNotEmpty())activeSpectrum()?.let{
@@ -2405,14 +2350,6 @@ class MainActivity : Activity() {
     private val spectrumMic=SpectrumMicCapture()
     private var spectrumMicNextAttemptAt=0L
     private var spectrumMicLastFrameAt=0L
-    private fun chooseSpectrumMic(){
-        stopMusicMotion()
-        prefs.edit().putBoolean("audioSpectrum",true).putString("spectrumSource","mic").apply()
-        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45);return
-        }
-        updateMusicMotion(mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING)
-    }
     private fun stopSpectrumMic(){
         main.removeCallbacks(spectrumMicPoll)
         if(spectrumMic.active)spectrumMic.stop()
@@ -2433,14 +2370,14 @@ class MainActivity : Activity() {
                 stopSpectrumMic();return
             }
             if(!spectrumMic.active){
-                spectrumDiagnosticError=spectrumMic.status;return
+                android.util.Log.i("BOOM","Spectrum mic: "+spectrumMic.status);return
             }
             val at=SystemClock.elapsedRealtime()
             val sample=spectrumMic.sample
             if(sample!=null && at-sample.at<1000L && sample.at!=spectrumMicLastFrameAt){
                 spectrumMicLastFrameAt=sample.at
                 val levels=sample.bands
-                noteSpectrumSample("Micro môi trường",levels,sample.at)
+                if(levels.any{it>0f} && prefs.getString("spectrumMicDevice","")!=Build.FINGERPRINT) prefs.edit().putString("spectrumMicDevice",Build.FINGERPRINT).apply()
                 activeSpectrum()?.let{
                     if(it.visibility!=View.VISIBLE)it.visibility=View.VISIBLE
                     it.update(levels,accent)
@@ -2456,20 +2393,12 @@ class MainActivity : Activity() {
             stopMusicMotion();return
         }
         val now=SystemClock.elapsedRealtime()
-        val canUseMic=prefs.getBoolean("audioSpectrum",false)
-        val source=prefs.getString("spectrumSource","auto")
-        if(canUseMic && (source=="mic" || (source=="auto" && spectrumFailures>=1))){
+        if(spectrumMic.active || spectrumFailures>=1 || prefs.getString("spectrumMicDevice","")==Build.FINGERPRINT){
             startSpectrumMic(now);return
         }
-        if(spectrumMic.active)stopSpectrumMic()
         if(musicVisualizer!=null && (now-lastSpectrumAt>4000L || now-lastSpectrumSignalAt>7000L)){
-            spectrumDiagnosticError=if(now-lastSpectrumAt>4000L)"Không nhận được FFT / waveform" else "Có mẫu nhưng không có tín hiệu"
-            if(!spectrumDiagnosticHintShown && prefs.getBoolean("audioSpectrum",false)){
-                spectrumDiagnosticHintShown=true
-                feedback("Visualizer chưa nhận tín hiệu. Spectrum có thể chuyển sang micro.")
-            }
             retrySpectrum(now)
-            if(canUseMic && source=="auto"){startSpectrumMic(now);return}
+            startSpectrumMic(now);return
         }
         if(musicVisualizer!=null || now<nextSpectrumAttemptAt)return
         var effect:android.media.audiofx.Visualizer?=null
@@ -2512,9 +2441,8 @@ class MainActivity : Activity() {
             require(v.setEnabled(true)==android.media.audiofx.Visualizer.SUCCESS)
         }catch(e:Exception){
             if(musicVisualizer!==effect)runCatching{effect?.release()}
-            spectrumDiagnosticError=e.javaClass.simpleName+": "+(e.message ?: "Không khởi tạo được Visualizer")
             retrySpectrum(now)
-            if(canUseMic && source=="auto")startSpectrumMic(now)
+            startSpectrumMic(now)
             android.util.Log.i("BOOM","Audio spectrum capture unavailable; retrying",e)
         }
     }
@@ -4484,18 +4412,10 @@ class MainActivity : Activity() {
         }
         settingToggle(display,"Full màn hoàn toàn","hideSystemBars",false,"Ẩn thanh trạng thái và điều hướng"){applyFullscreen()}
         settingToggle(display,"Rung khi ấn","tapHaptic",true)
-        settingToggle(display,"Spectrum (thử nghiệm)","audioSpectrum",false,"48 dải tần · ${SpectrumView.styles.size} hiệu ứng · chỉ khi mở app"){enabled->
+        settingToggle(display,"Spectrum","audioSpectrum",false,"Tự động · có thể dùng micro khi nghe nhạc"){enabled->
             if(enabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45)
             else{render()}
         }
-        settingAction(display,"Nguồn Spectrum",when(prefs.getString("spectrumSource","auto")){"mic"->"Micro môi trường";"visualizer"->"Visualizer";else->"Tự động"}){
-            showChoices("Nguồn Spectrum","Không cần quyền ghi màn hình. Micro có thể nhận tiếng môi trường.",listOf(
-                Choice("Tự động","Ưu tiên Visualizer, dự phòng micro"){stopMusicMotion();prefs.edit().putString("spectrumSource","auto").apply()},
-                Choice("Micro môi trường","Chỉ quyền micro"){chooseSpectrumMic()},
-                Choice("Visualizer","Âm thanh hệ thống nếu thiết bị hỗ trợ"){stopMusicMotion();prefs.edit().putString("spectrumSource","visualizer").apply()}
-            ))
-        }
-        settingAction(display,"Chẩn đoán Spectrum","Kiểm tra quyền và tín hiệu thật"){spectrumDiagnostic()}
         val spectrumStyleRow=choiceRow(Choice("Kiểu hiệu ứng spectrum",SpectrumView.styles[spectrumEffect()]){})
         display.addBlock(spectrumStyleRow,5)
         spectrumStyleRow.setOnClickListener{
