@@ -4909,6 +4909,7 @@ class MainActivity : Activity() {
         view.foreground=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x15ffffff),null,bg(Color.WHITE,12))
     }
     private fun openCurrentPlayer(){
+        if(!ensureMediaAccess())return
         // Resolve the same live media session as the card, even when metadata is missing.
         // Never silently launch an unrelated player when a source session exists.
         val controller=runCatching{
@@ -5022,6 +5023,29 @@ class MainActivity : Activity() {
         if(Build.VERSION.SDK_INT>=27)getSystemService(android.app.NotificationManager::class.java).isNotificationListenerAccessGranted(mediaComponent)
         else Settings.Secure.getString(contentResolver,"enabled_notification_listeners").orEmpty().split(":").any{ComponentName.unflattenFromString(it)==mediaComponent}
     }.getOrDefault(false)
+    private var mediaPermissionDialog:AlertDialog?=null
+    private var mediaSetupVisited=false
+    private fun ensureMediaAccess():Boolean{
+        if(mediaAccessGranted())return true
+        showMediaPermissionGuide()
+        return false
+    }
+    private fun showMediaPermissionGuide(){
+        if(destroyed || isFinishing || mediaAccessGranted() || mediaPermissionDialog?.isShowing==true)return
+        val appName=applicationInfo.loadLabel(packageManager).toString()
+        val instructions=if(Build.VERSION.SDK_INT>=33)
+            "Để hiện tên bài hát, ảnh bìa và điều khiển nhạc, cần cho phép $appName truy cập thông báo.\n\n1. Nếu Android báo cài đặt bị hạn chế: chọn Thông tin ứng dụng, bấm ⋮ góc trên, chọn Cho phép cài đặt bị hạn chế (nếu có), xác nhận rồi quay lại. Nếu không bị chặn, bỏ qua bước này.\n\n2. Chọn Mở quyền thông báo, bật quyền truy cập thông báo cho $appName và xác nhận Cho phép.\n\n3. Quay lại ứng dụng. Khi quyền được cấp, khung nhạc tự cập nhật và thao tác bình thường."
+        else
+            "Để hiện tên bài hát, ảnh bìa và điều khiển nhạc, cần cho phép $appName truy cập thông báo.\n\n1. Chọn Mở quyền thông báo.\n\n2. Chọn $appName, bật quyền truy cập thông báo và xác nhận Cho phép.\n\n3. Quay lại ứng dụng. Nếu cần kiểm tra cài đặt, chọn Thông tin ứng dụng."
+        val content=column().apply{setPadding(dp(20),dp(6),dp(20),dp(16))}
+        content.addBlock(label(instructions,14f,Color.WHITE),0)
+        content.addBlock(button("Thông tin ứng dụng"){mediaSetupVisited=true;openOwnAppInfo()},14)
+        content.addBlock(button("Mở quyền thông báo"){mediaSetupVisited=true;openMediaAccess()},8)
+        val scroll=ScrollView(this).apply{addView(content)}
+        val dialog=AlertDialog.Builder(this).setTitle(ui("Cấp quyền đọc bài hát")).setView(scroll).create()
+        mediaPermissionDialog=dialog
+        showThemedDialog(dialog){if(mediaPermissionDialog===dialog)mediaPermissionDialog=null}
+    }
     private var mediaSettingsPending=false
     private fun openMediaAccess(){
         if(mediaAccessGranted()){updateMedia();return}
@@ -5039,9 +5063,15 @@ class MainActivity : Activity() {
             .onFailure{feedback("Mở Cài đặt > Ứng dụng > BOOM Control.")}
     }
     private fun checkMediaAccessReturn(){
+        if(mediaAccessGranted() && (mediaPermissionDialog!=null || mediaSetupVisited)){
+            mediaPermissionDialog?.dismiss();mediaSetupVisited=false;mediaSettingsPending=false
+            mediaLastRead=0;refreshMedia(true)
+        }else if(mediaSetupVisited && mediaPermissionDialog?.isShowing!=true){
+            mediaSetupVisited=false;showMediaPermissionGuide()
+        }
         if(!mediaSettingsPending)return
         mediaSettingsPending=false
-        if(mediaAccessGranted() || Build.VERSION.SDK_INT<33)return
+        if(mediaAccessGranted() || mediaPermissionDialog?.isShowing==true || Build.VERSION.SDK_INT<33)return
         feedback("Quyền đọc bài hát chưa được cấp; kiểm tra Thông tin ứng dụng trong Cài đặt.")
     }
     private var mediaDragging=false
@@ -5379,7 +5409,7 @@ class MainActivity : Activity() {
         val visibility=if(compact)View.GONE else View.VISIBLE
         trackSeek.visibility=visibility;mediaTimes?.visibility=visibility;mediaControls?.visibility=visibility
         setTextIfChanged(trackTitle,metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Chưa có bài hát")
-        setTextIfChanged(trackArtist,metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: if(controller==null && !mediaSnapshot.granted)"Chạm để cấp quyền nhạc" else if(controller==null)"Mở ứng dụng phát nhạc" else "")
+        setTextIfChanged(trackArtist,metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: if(controller==null && !mediaSnapshot.granted)"Chạm để cấp quyền đọc bài hát" else if(controller==null)"Mở ứng dụng phát nhạc" else "")
         val image=mediaSnapshot.square
         trackImage.visibility=if(image==null)View.GONE else View.VISIBLE
         if(trackImage.tag!==image){trackImage.tag=image;trackImage.setImageBitmap(image)}
@@ -5830,6 +5860,7 @@ class MainActivity : Activity() {
     }
     private fun mediaKey(code:Int) {
         if(destroyed || !foreground)return
+        if(!ensureMediaAccess())return
         val controller=mediaSnapshot.controller
         val actions=mediaSnapshot.state?.actions ?: 0L
         val want=when(code){KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE->!(mediaExpectedPlaying ?: (mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING));KeyEvent.KEYCODE_MEDIA_PLAY->true;KeyEvent.KEYCODE_MEDIA_PAUSE->false;else->null}
@@ -6748,7 +6779,8 @@ class MainActivity : Activity() {
         } as LinearLayout
         settingsSoundLabel=soundRow.getChildAt(1) as? TextView
         val media=settingsSection(box,"Âm thanh và nhạc")
-        settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
+        settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){if(mediaAccessGranted())updateMedia() else showMediaPermissionGuide()}
+        settingAction(media,"Thông tin ứng dụng","Kiểm tra cài đặt bị hạn chế nếu Android chặn quyền"){openOwnAppInfo()}
         val cast=settingsSection(box,"BOOM Cast (LAB)")
         settingAction(cast,"Test LAN","Nhận PCM qua mạng nội bộ"){labOpenCast("lan")}
         settingAction(cast,"Test WebRTC","Nhận nhạc Internet · ICE / TURN"){labOpenCast("rtc")}
