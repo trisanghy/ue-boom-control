@@ -6431,6 +6431,32 @@ class MainActivity : Activity() {
         line.addView(sw);line.setOnClickListener{sw.isChecked=!sw.isChecked}
         section.addBlock(line,5)
     }
+    // Browser-based audio transport proof of concept; no microphone or
+    // unsolicited playback, and never claim that A2DP is the active output.
+    private fun labOpenCast(mode:String){
+        if(mode!="lan" && mode!="rtc")return
+        if(classic==null){feedback("Chọn loa trước khi kiểm tra.");return}
+        withPermission{
+            routeCheckedAt=0L
+            if(!routedToSpeaker()){
+                showChoices("BOOM Cast (LAB)","Kết nối âm thanh với loa trước khi mở máy nhận.",listOf(
+                    Choice("Mở Bluetooth hệ thống"){openSystemBluetooth()}
+                ))
+                return@withPermission
+            }
+            val title=if(mode=="lan")"Test LAN" else "Test WebRTC"
+            val detail=if(mode=="lan")"Chạy máy chủ LAN trên Mac, nhập IP của Mac và mã 6 số trên trang nhận."
+                else "Mở trang gửi trên Mac. Trao đổi offer/answer với trang nhận; có thể cần TURN."
+            showChoices(title,detail+" Kiểm tra đầu ra âm thanh đang là loa Bluetooth. Giữ trình duyệt mở, thử âm lượng nhỏ; dừng nếu âm thanh ra sai thiết bị.",listOf(
+                Choice("Mở máy nhận"){
+                    routeCheckedAt=0L
+                    if(routedToSpeaker())openProjectLink("https://trisanghy.github.io/ue/cast.html?mode="+mode+"&role=receiver")
+                    else feedback("Loa đã ngắt kết nối âm thanh.")
+                },
+                Choice("Mở Bluetooth hệ thống"){openSystemBluetooth()}
+            ))
+        }
+    }
     private fun openProjectLink(url:String){
         runCatching{startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)))}.onFailure{feedback("Không mở được liên kết.")}
     }
@@ -6566,6 +6592,9 @@ class MainActivity : Activity() {
         settingsSoundLabel=soundRow.getChildAt(1) as? TextView
         val media=settingsSection(box,"Âm thanh và nhạc")
         settingAction(media,"Quyền đọc bài hát",if(mediaAccessGranted())"Đã cấp quyền" else "Chưa cấp quyền"){openMediaAccess()}
+        val cast=settingsSection(box,"BOOM Cast (LAB)")
+        settingAction(cast,"Test LAN","Nhận PCM qua mạng nội bộ"){labOpenCast("lan")}
+        settingAction(cast,"Test WebRTC","Nhận nhạc Internet · ICE / TURN"){labOpenCast("rtc")}
         val tests=settingsSection(box,"Kiểm thử chức năng")
         val testAddress=classic?.address
         if(testAddress!=null)labUploadControls(tests,testAddress)
