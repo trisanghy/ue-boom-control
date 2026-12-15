@@ -6,7 +6,9 @@ enum AppLanguage {
     static func normalize(_ code: String?) -> String { ExtraUILanguage.normalize(code) }
     static func text(_ value: String, _ language: String? = nil) -> String {
         let selected = normalize(language ?? UserDefaults.standard.string(forKey:key))
-        return selected == "vi" ? value : ExtraUILanguage.text(english(value,"en"),selected)
+        if selected == "vi" { return value }
+        if let translated = SharedUICatalog.text(value,selected) { return translated }
+        return ExtraUILanguage.text(english(value,"en"),selected)
     }
     private static func english(_ value: String, _ language: String? = nil) -> String {
         guard normalize(language ?? UserDefaults.standard.string(forKey: key)) != "vi" else { return value }
