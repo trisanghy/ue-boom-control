@@ -183,9 +183,10 @@ Saved on this device only; speaker writes are not available.|Enregistré sur cet
 No verified iOS transport for speaker voice.|Aucun transport iOS vérifié pour la voix de l’enceinte.|No hay transporte iOS verificado para la voz del altavoz.|Keine verifizierte iOS-Verbindung für die Lautsprecherstimme.|スピーカー音声用の iOS 通信方式は未確認です。|尚无经过验证的 iOS 音箱语音传输方式。
 Save name and EQ on iPhone|Enregistrer le nom et l’EQ sur l’iPhone|Guardar nombre y EQ en iPhone|Name und EQ auf dem iPhone speichern|名前と EQ を iPhone に保存|在 iPhone 上保存名称和均衡器
 """
-        return Dictionary(uniqueKeysWithValues: source.split(separator:"\n").map { $0.components(separatedBy:"|") }.filter { $0.count == 6 }.map { ($0[0],$0) })
+        return Dictionary(source.split(separator:"\n").map { $0.components(separatedBy:"|") }.filter { $0.count == 6 }.map { ($0[0],$0) }, uniquingKeysWith: { _, new in new })
     }()
     static func text(_ value: String, _ code: String) -> String {
+        if let translated = SharedUICatalog.text(value,code) { return translated }
         guard let index = choices.dropFirst(2).firstIndex(where: { $0.0 == code }) else { return value }
         let column = index - 1
         if value.hasPrefix("✓  ") { return "✓  " + text(String(value.dropFirst(3)),code) }
@@ -198,5 +199,170 @@ Save name and EQ on iPhone|Enregistrer le nom et l’EQ sur l’iPhone|Guardar n
         }
         if value == value.uppercased(), let row = rows.first(where: { $0.key.uppercased() == value })?.value { return row[column].uppercased() }
         return value
+    }
+}
+
+// Shared seven-language UI additions. No network or protocol translation.
+enum SharedUICatalog {
+    private static let codes = ["vi","en","fr","es","de","ja","zh-Hans"]
+    private static let source = """
+Bật micro|Enable microphone|Activer le micro|Activar micrófono|Mikrofon einschalten|マイクをオン|开启麦克风
+Tắt micro|Disable microphone|Désactiver le micro|Desactivar micrófono|Mikrofon ausschalten|マイクをオフ|关闭麦克风
+Bật loa|Turn speaker on|Allumer l’enceinte|Encender altavoz|Lautsprecher einschalten|スピーカーをオン|打开音箱
+Tắt loa|Turn speaker off|Éteindre l’enceinte|Apagar altavoz|Lautsprecher ausschalten|スピーカーをオフ|关闭音箱
+Đã kết nối âm thanh và điều khiển loa.|Audio and speaker control connected.|Audio et commande connectés.|Audio y control conectados.|Audio und Steuerung verbunden.|音声と操作が接続済み。|音频和控制已连接。
+Đã kết nối âm thanh · chưa kết nối điều khiển.|Audio connected · control disconnected.|Audio connecté · commande déconnectée.|Audio conectado · control desconectado.|Audio verbunden · Steuerung getrennt.|音声接続済み・操作未接続。|音频已连接，控制未连接。
+Đã nối điều khiển · chưa nối âm thanh Bluetooth.|Control connected · Bluetooth audio disconnected.|Commande connectée · audio Bluetooth déconnecté.|Control conectado · audio Bluetooth desconectado.|Steuerung verbunden · Bluetooth-Audio getrennt.|操作接続済み・Bluetooth音声未接続。|控制已连接，蓝牙音频未连接。
+Đã gửi bật · chạm trạng thái để kết nối lại Bluetooth.|Power-on sent · tap status to reconnect Bluetooth.|Allumage envoyé · touchez l’état pour reconnecter Bluetooth.|Encendido enviado · toca el estado para reconectar Bluetooth.|Einschalten gesendet · Status antippen, um Bluetooth neu zu verbinden.|電源オン送信済み・状態をタップして再接続。|已发送开机命令，点击状态重新连接蓝牙。
+Bluetooth đang bận. Thử lại sau.|Bluetooth busy. Try again later.|Bluetooth occupé. Réessayez plus tard.|Bluetooth ocupado. Inténtalo más tarde.|Bluetooth beschäftigt. Später erneut versuchen.|Bluetooth は使用中です。後で再試行してください。|蓝牙忙，请稍后重试。
+Không mở được cài đặt Bluetooth.|Cannot open Bluetooth settings.|Impossible d’ouvrir les réglages Bluetooth.|No se pueden abrir los ajustes Bluetooth.|Bluetooth-Einstellungen können nicht geöffnet werden.|Bluetooth設定を開けません。|无法打开蓝牙设置。
+Chưa kết nối âm thanh. Chọn loa trong Bluetooth.|Audio not connected. Select the speaker in Bluetooth.|Audio non connecté. Sélectionnez l’enceinte dans Bluetooth.|Audio no conectado. Selecciona el altavoz en Bluetooth.|Audio nicht verbunden. Lautsprecher in Bluetooth auswählen.|音声未接続。Bluetoothでスピーカーを選択してください。|音频未连接，请在蓝牙中选择音箱。
+Loa có thể đã bật nhưng chưa kết nối với điện thoại này. Không cần xóa ghép đôi.|The speaker may be on but not connected to this phone. No need to unpair.|L’enceinte est peut-être allumée mais non connectée à ce téléphone. Inutile de la dissocier.|El altavoz puede estar encendido pero no conectado a este teléfono. No hace falta desvincularlo.|Der Lautsprecher ist möglicherweise eingeschaltet, aber nicht mit diesem Telefon verbunden. Entkoppeln ist nicht nötig.|スピーカーはオンでもこの端末に未接続の可能性があります。ペアリング解除は不要です。|音箱可能已开机但未连接此手机，无需取消配对。
+Đọc lại từ loa, không gửi lệnh bật lần nữa|Read speaker again without resending power-on|Relire l’enceinte sans renvoyer l’allumage|Volver a leer sin reenviar el encendido|Erneut lesen, ohne Einschaltbefehl zu senden|電源オンを再送せず再取得|重新读取音箱，不重复发送开机命令
+Chọn đúng loa đã ghép đôi rồi quay lại app|Select the paired speaker, then return to the app|Sélectionnez l’enceinte associée puis revenez à l’application|Selecciona el altavoz vinculado y vuelve a la app|Gekoppelten Lautsprecher auswählen und zur App zurückkehren|ペアリング済みスピーカーを選択してアプリに戻る|选择已配对的音箱后返回应用
+Biểu đồ phần trăm pin và điện áp theo thời gian. Chụm để zoom, kéo ngang, chạm đúp đặt lại.|Battery percentage and voltage over time. Pinch to zoom, drag to pan, double-tap to reset.|Pourcentage et tension de la batterie. Pincez pour zoomer, glissez, touchez deux fois pour réinitialiser.|Porcentaje y voltaje de batería. Pellizca para ampliar, arrastra y toca dos veces para restablecer.|Akkustand und Spannung im Zeitverlauf. Zoomen, ziehen, doppelt tippen zum Zurücksetzen.|バッテリー残量と電圧の推移。ピンチで拡大、ドラッグで移動、ダブルタップでリセット。|电量和电压随时间变化。双指缩放，拖动平移，双击重置。
+Đọc pin khi mở quản lý pin|Read battery when opening battery management|Lire la batterie à l’ouverture de la gestion|Leer batería al abrir la gestión|Akku beim Öffnen der Akkuverwaltung auslesen|バッテリー管理を開いたときに取得|打开电池管理时读取电量
+Đã đầy · đang cắm sạc|Fully charged · plugged in|Charge complète · branché|Carga completa · conectado|Voll geladen · angeschlossen|充電完了・接続中|已充满，充电器已连接
+⚡ Đang sạc|⚡ Charging|⚡ En charge|⚡ Cargando|⚡ Wird geladen|⚡ 充電中|⚡ 充电中
+Đã đầy|Fully charged|Charge complète|Carga completa|Voll geladen|充電完了|已充满
+Chưa có dữ liệu BLE|No BLE data|Aucune donnée BLE|Sin datos BLE|Keine BLE-Daten|BLEデータなし|无 BLE 数据
+Đang chờ phản hồi SPP|Waiting for SPP response|En attente de réponse SPP|Esperando respuesta SPP|Warte auf SPP-Antwort|SPP応答待ち|等待 SPP 响应
+Còn lại khi rút sạc|Remaining after unplugging|Restant après débranchement|Restante al desconectar|Verbleibend nach Abziehen|充電器を外した後の残量|拔掉充电器后的剩余量
+Dòng sạc: —|Charging current: —|Courant de charge : —|Corriente de carga: —|Ladestrom: —|充電電流：—|充电电流：—
+Công suất: —|Power: —|Puissance : —|Potencia: —|Leistung: —|電力：—|功率：—
+Đã quan sát pin đạt 100%|Battery observed at 100%|Batterie observée à 100 %|Batería observada al 100 %|Akku bei 100 % beobachtet|バッテリー100%を確認|已观察到电量达到 100%
+Đang tăng pin|Battery level rising|Niveau de batterie en hausse|Nivel de batería aumentando|Akkustand steigt|バッテリー残量が増加中|电量正在上升
+Phiên sạc quan sát được (có thể chưa đầy)|Observed charging session (may not be full)|Session de charge observée (peut être incomplète)|Sesión de carga observada (puede estar incompleta)|Beobachteter Ladevorgang (möglicherweise nicht vollständig)|観測された充電セッション（未完了の場合あり）|观察到的充电过程（可能未充满）
+Chọn bản cập nhật|Choose update channel|Choisir le canal de mise à jour|Elegir canal de actualización|Update-Kanal wählen|更新チャネルを選択|选择更新渠道
+Ưu tiên bản ổn định. Bạn cũng có thể chọn bản Mobile mới nhất.|Prefer Stable. You can also choose the latest Mobile build.|Privilégiez Stable. Vous pouvez aussi choisir la dernière version Mobile.|Se recomienda Stable. También puedes elegir la última versión Mobile.|Stable bevorzugen. Alternativ die neueste Mobile-Version wählen.|安定版を推奨します。最新Mobile版も選べます。|优先选择稳定版，也可选择最新 Mobile 版。
+Kiểm tra Stable (ưu tiên)|Check Stable (recommended)|Vérifier Stable (recommandé)|Buscar Stable (recomendado)|Stable prüfen (empfohlen)|安定版を確認（推奨）|检查稳定版（推荐）
+Kiểm tra Mobile mới nhất|Check latest Mobile|Vérifier la dernière version Mobile|Buscar última versión Mobile|Neueste Mobile-Version prüfen|最新Mobile版を確認|检查最新 Mobile 版
+Đã hủy cập nhật|Update cancelled|Mise à jour annulée|Actualización cancelada|Update abgebrochen|更新をキャンセル|更新已取消
+Nhập tên loa|Enter speaker name|Saisir le nom de l’enceinte|Introduce el nombre del altavoz|Lautsprechername eingeben|スピーカー名を入力|输入音箱名称
+Chưa xác minh được thao tác; không tự gửi lại.|Action not verified; no automatic retry.|Action non vérifiée ; pas de nouvel envoi automatique.|Acción no verificada; sin reenvío automático.|Aktion nicht bestätigt; kein automatischer Neuversand.|操作未確認・自動再送しません。|操作未验证，不自动重发。
+Đang áp dụng…|Applying…|Application…|Aplicando…|Wird angewendet…|適用中…|正在应用…
+Loa đã xác nhận EQ|Speaker confirmed EQ|Égaliseur confirmé par l’enceinte|EQ confirmado por el altavoz|EQ vom Lautsprecher bestätigt|スピーカーがEQを確認|音箱已确认均衡器
+Đổi tên Custom|Rename Custom|Renommer le preset personnalisé|Renombrar ajuste personalizado|Custom umbenennen|カスタム名を変更|重命名自定义预设
+Vuốt đến một EQ Custom để đổi tên.|Swipe to a Custom EQ to rename it.|Balayez jusqu’à un EQ personnalisé pour le renommer.|Desliza hasta un EQ personalizado para renombrarlo.|Zu einem benutzerdefinierten EQ wischen, um ihn umzubenennen.|カスタムEQまでスワイプして名前を変更。|滑动到自定义均衡器以重命名。
+Loa đã xác nhận|Speaker confirmed|Enceinte confirmée|Altavoz confirmado|Vom Lautsprecher bestätigt|スピーカー確認済み|音箱已确认
+Đang tải gói ngôn ngữ|Downloading language pack|Téléchargement du pack linguistique|Descargando paquete de idioma|Sprachpaket wird geladen|言語パックをダウンロード中|正在下载语言包
+Chưa tải được gói ngôn ngữ|Language pack download failed|Échec du téléchargement du pack linguistique|No se pudo descargar el paquete de idioma|Sprachpaket konnte nicht geladen werden|言語パックを取得できません|语言包下载失败
+Kiểm tra mạng rồi chọn lại tiếng Việt.|Check the network and select Vietnamese again.|Vérifiez le réseau puis sélectionnez à nouveau le vietnamien.|Comprueba la red y vuelve a seleccionar vietnamita.|Netzwerk prüfen und Vietnamesisch erneut wählen.|ネットワークを確認してベトナム語を選び直してください。|检查网络后重新选择越南语。
+Tự tải gói mới nhất|Automatically download the latest pack|Télécharger automatiquement le dernier pack|Descargar automáticamente el paquete más reciente|Neuestes Paket automatisch laden|最新パックを自動取得|自动下载最新语言包
+Tắt Standby|Disable standby|Désactiver la veille|Desactivar espera|Standby deaktivieren|スタンバイを無効化|关闭待机
+Bật Standby|Enable standby|Activer la veille|Activar espera|Standby aktivieren|スタンバイを有効化|开启待机
+Ghi cài đặt lưu trên loa|Write speaker setting|Enregistrer le réglage sur l’enceinte|Guardar ajuste en el altavoz|Einstellung am Lautsprecher speichern|スピーカー設定を書き込む|写入音箱设置
+Phổ tần âm thanh|Audio spectrum|Spectre audio|Espectro de audio|Audiospektrum|音声スペクトラム|音频频谱
+Spectrum|Spectrum|Spectre|Espectro|Spektrum|スペクトラム|频谱
+Kiểu hiệu ứng spectrum|Spectrum effect|Effet du spectre|Efecto del espectro|Spektrumeffekt|スペクトラム効果|频谱效果
+Nguồn Spectrum|Spectrum source|Source du spectre|Fuente del espectro|Spektrumquelle|スペクトラム音源|频谱来源
+Chẩn đoán Spectrum|Spectrum diagnostics|Diagnostic du spectre|Diagnóstico del espectro|Spektrumdiagnose|スペクトラム診断|频谱诊断
+Micro môi trường|Ambient microphone|Micro ambiant|Micrófono ambiental|Umgebungsmikrofon|周囲音マイク|环境麦克风
+Thử micro môi trường|Test ambient microphone|Tester le micro ambiant|Probar micrófono ambiental|Umgebungsmikrofon testen|周囲音マイクをテスト|测试环境麦克风
+Thử Visualizer mặc định|Test default visualizer|Tester le visualiseur par défaut|Probar visualizador predeterminado|Standardvisualisierer testen|標準ビジュアライザーをテスト|测试默认可视化器
+Cấp quyền micro|Grant microphone permission|Autoriser le micro|Permitir micrófono|Mikrofonberechtigung erteilen|マイクの権限を許可|授予麦克风权限
+Tự động · có thể dùng micro khi nghe nhạc|Automatic · may use microphone during playback|Automatique · peut utiliser le micro pendant la lecture|Automático · puede usar el micrófono al reproducir|Automatisch · kann bei Wiedergabe das Mikrofon nutzen|自動・再生中にマイクを使用する場合あり|自动，播放时可能使用麦克风
+Đèn theo nhạc|Music-reactive LED|LED réactive à la musique|LED reactivo a la música|Musikreaktive LED|音楽連動LED|音乐律动灯
+Mở ứng dụng nguồn đang phát nhạc|Open current music app|Ouvrir l’application de lecture|Abrir aplicación de música actual|Aktuelle Musik-App öffnen|再生中の音楽アプリを開く|打开当前音乐应用
+Thông tin ứng dụng|App info|Informations sur l’application|Información de la aplicación|App-Info|アプリ情報|应用信息
+Mở quyền thông báo|Open notification access|Ouvrir l’accès aux notifications|Abrir acceso a notificaciones|Benachrichtigungszugriff öffnen|通知アクセスを開く|打开通知访问权限
+Cấp quyền đọc bài hát|Grant music access|Autoriser l’accès à la musique|Permitir acceso a la música|Musikzugriff erlauben|音楽情報へのアクセスを許可|授予歌曲读取权限
+Chạm để cấp quyền đọc bài hát|Tap to grant music access|Touchez pour autoriser l’accès à la musique|Toca para permitir acceso a la música|Tippen, um Musikzugriff zu erlauben|タップして音楽情報へのアクセスを許可|点击授予歌曲读取权限
+Đã cấp quyền|Permission granted|Autorisation accordée|Permiso concedido|Berechtigung erteilt|権限許可済み|已授予权限
+Chưa cấp quyền|Permission not granted|Autorisation non accordée|Permiso no concedido|Berechtigung nicht erteilt|権限未許可|未授予权限
+Mở cài đặt|Open settings|Ouvrir les réglages|Abrir ajustes|Einstellungen öffnen|設定を開く|打开设置
+Mở Bluetooth hệ thống|Open system Bluetooth|Ouvrir Bluetooth système|Abrir Bluetooth del sistema|System-Bluetooth öffnen|システムBluetoothを開く|打开系统蓝牙
+Tua bài hát|Seek track|Parcourir la piste|Buscar posición en la pista|Titelposition ändern|再生位置を変更|调整播放进度
+Bài trước|Previous track|Piste précédente|Pista anterior|Vorheriger Titel|前の曲|上一首
+Bài tiếp|Next track|Piste suivante|Pista siguiente|Nächster Titel|次の曲|下一首
+Phát hoặc dừng|Play or pause|Lire ou mettre en pause|Reproducir o pausar|Wiedergabe oder Pause|再生・一時停止|播放或暂停
+Tắt hoặc bật tiếng|Mute or unmute|Couper ou rétablir le son|Silenciar o activar sonido|Stumm oder Ton an|ミュート切替|静音或取消静音
+Âm lượng loa, 0 đến 31|Speaker volume, 0 to 31|Volume de l’enceinte, 0 à 31|Volumen del altavoz, 0 a 31|Lautsprecherlautstärke, 0 bis 31|スピーカー音量、0〜31|音箱音量，0 至 31
+Tăng âm lượng trên loa|Increase speaker volume|Augmenter le volume de l’enceinte|Subir volumen del altavoz|Lautsprecherlautstärke erhöhen|スピーカー音量を上げる|提高音箱音量
+Giảm âm lượng trên loa|Decrease speaker volume|Diminuer le volume de l’enceinte|Bajar volumen del altavoz|Lautsprecherlautstärke senken|スピーカー音量を下げる|降低音箱音量
+Loa: chạm để bật, giữ 1 giây để tắt|Speaker: tap to turn on, hold 1 second to turn off|Enceinte : toucher pour allumer, maintenir 1 seconde pour éteindre|Altavoz: toca para encender, mantén 1 segundo para apagar|Lautsprecher: antippen zum Einschalten, 1 Sekunde halten zum Ausschalten|タップでオン、1秒長押しでオフ|音箱：点击开机，长按 1 秒关机
+Đang tắt loa, chờ ngắt kết nối|Turning off speaker, waiting for disconnection|Extinction, attente de déconnexion|Apagando altavoz, esperando desconexión|Lautsprecher wird ausgeschaltet, warte auf Trennung|電源オフ中・切断待ち|正在关闭音箱，等待断开
+Đang bật loa, chờ xác nhận kết nối|Turning on speaker, waiting for connection|Allumage, attente de connexion|Encendiendo altavoz, esperando conexión|Lautsprecher wird eingeschaltet, warte auf Verbindung|電源オン中・接続待ち|正在开启音箱，等待确认连接
+Cần quyền Bluetooth|Bluetooth permission required|Autorisation Bluetooth requise|Se requiere permiso Bluetooth|Bluetooth-Berechtigung erforderlich|Bluetooth権限が必要|需要蓝牙权限
+Âm lượng tối đa|Maximum volume|Volume maximal|Volumen máximo|Maximale Lautstärke|最大音量|最大音量
+Âm lượng tối thiểu|Minimum volume|Volume minimal|Volumen mínimo|Minimale Lautstärke|最小音量|最小音量
+Giữ nguyên tỷ lệ ảnh, tự lưu lựa chọn.|Keep image proportions and save the selection automatically.|Conserver les proportions et enregistrer le choix automatiquement.|Mantener proporciones y guardar la selección automáticamente.|Bildproportionen beibehalten und Auswahl automatisch speichern.|画像の比率を保ち、選択を自動保存。|保持图片比例并自动保存选择。
+Mã nguồn dự án|Project source code|Code source du projet|Código fuente del proyecto|Projektquellcode|プロジェクトのソースコード|项目源代码
+Kiểm tra kết nối loa|Check speaker connection|Vérifier la connexion de l’enceinte|Comprobar conexión del altavoz|Lautsprecherverbindung prüfen|スピーカー接続を確認|检查音箱连接
+Sao chép log đầy đủ|Copy full log|Copier le journal complet|Copiar registro completo|Vollständiges Protokoll kopieren|ログ全体をコピー|复制完整日志
+Đã sao chép log đầy đủ.|Full log copied.|Journal complet copié.|Registro completo copiado.|Vollständiges Protokoll kopiert.|ログ全体をコピーしました。|已复制完整日志。
+Thử kiểm tra lại|Check again|Vérifier à nouveau|Volver a comprobar|Erneut prüfen|再確認|重新检查
+Hoàn tất|Completed|Terminé|Completado|Abgeschlossen|完了|已完成
+Đã xác nhận|Confirmed|Confirmé|Confirmado|Bestätigt|確認済み|已确认
+Mã truy cập GitHub|GitHub access token|Jeton d’accès GitHub|Token de acceso de GitHub|GitHub-Zugriffstoken|GitHubアクセストークン|GitHub 访问令牌
+Dừng chế độ test|Stop test mode|Arrêter le mode test|Detener modo de prueba|Testmodus stoppen|テストモードを停止|停止测试模式
+Bật chế độ test|Start test mode|Démarrer le mode test|Iniciar modo de prueba|Testmodus starten|テストモードを開始|启动测试模式
+Nhập mã GitHub|Enter GitHub token|Saisir le jeton GitHub|Introduce token de GitHub|GitHub-Token eingeben|GitHubトークンを入力|输入 GitHub 令牌
+Đổi mã GitHub|Change GitHub token|Modifier le jeton GitHub|Cambiar token de GitHub|GitHub-Token ändern|GitHubトークンを変更|更换 GitHub 令牌
+Dừng stress test nút|Stop button stress test|Arrêter le test intensif des boutons|Detener prueba de estrés de botones|Tasten-Stresstest stoppen|ボタン負荷テストを停止|停止按键压力测试
+Chạy stress test nút|Run button stress test|Lancer le test intensif des boutons|Ejecutar prueba de estrés de botones|Tasten-Stresstest starten|ボタン負荷テストを実行|运行按键压力测试
+Dừng kiểm tra pin nâng cao|Stop advanced battery test|Arrêter le test avancé de batterie|Detener prueba avanzada de batería|Erweiterten Akkutest stoppen|詳細バッテリーテストを停止|停止高级电池测试
+Chạy kiểm tra pin nâng cao|Run advanced battery test|Lancer le test avancé de batterie|Ejecutar prueba avanzada de batería|Erweiterten Akkutest starten|詳細バッテリーテストを実行|运行高级电池测试
+Đã cắm|Plugged in|Branché|Conectado|Angeschlossen|接続済み|已接入
+Đã rút|Unplugged|Débranché|Desconectado|Abgezogen|取り外し済み|已拔出
+Chưa đánh dấu|Not marked|Non marqué|Sin marcar|Nicht markiert|未マーク|未标记
+Chưa lưu|Not saved|Non enregistré|No guardado|Nicht gespeichert|未保存|未保存
+Đã lưu|Saved|Enregistré|Guardado|Gespeichert|保存済み|已保存
+Đọc lại|Read again|Relire|Volver a leer|Erneut lesen|再取得|重新读取
+Lưu thay đổi|Save changes|Enregistrer les modifications|Guardar cambios|Änderungen speichern|変更を保存|保存更改
+Thêm lịch|Add schedule|Ajouter une programmation|Añadir programación|Zeitplan hinzufügen|スケジュールを追加|添加计划
+Sửa lịch|Edit schedule|Modifier la programmation|Editar programación|Zeitplan bearbeiten|スケジュールを編集|编辑计划
+Xóa lịch|Delete schedule|Supprimer la programmation|Eliminar programación|Zeitplan löschen|スケジュールを削除|删除计划
+Hủy sửa|Cancel editing|Annuler la modification|Cancelar edición|Bearbeitung abbrechen|編集をキャンセル|取消编辑
+Một lần|Once|Une fois|Una vez|Einmal|1回|一次
+Hằng ngày|Daily|Quotidien|Diario|Täglich|毎日|每天
+Chủ nhật|Sunday|Dimanche|Domingo|Sonntag|日曜日|星期日
+Thời gian|Time|Heure|Hora|Zeit|時刻|时间
+Lặp|Repeat|Répéter|Repetir|Wiederholen|繰り返し|重复
+Hẹn nhanh|Quick timer|Minuteur rapide|Temporizador rápido|Schnelltimer|クイックタイマー|快捷定时
+Chọn thời lượng|Choose duration|Choisir la durée|Elegir duración|Dauer wählen|時間を選択|选择时长
+Đầu ra hiện tại của Mac|Current Mac output|Sortie actuelle du Mac|Salida actual del Mac|Aktuelle Mac-Ausgabe|Macの現在の出力|Mac 当前输出
+Khởi động cùng hệ thống|Launch at login|Lancer à l’ouverture de session|Iniciar al iniciar sesión|Bei Anmeldung starten|ログイン時に起動|登录时启动
+Ẩn khi khởi động|Hide on launch|Masquer au lancement|Ocultar al iniciar|Beim Start ausblenden|起動時に非表示|启动时隐藏
+Cho phép trong Login Items|Allow in Login Items|Autoriser dans les éléments d’ouverture|Permitir en ítems de inicio|In Anmeldeobjekten erlauben|ログイン項目で許可|在登录项中允许
+Chưa có ảnh|No image|Aucune image|Sin imagen|Kein Bild|画像なし|无图片
+Lỗi tải ảnh lớn|Large image download failed|Échec du téléchargement de l’image|Error al descargar imagen grande|Großes Bild konnte nicht geladen werden|大きな画像を取得できません|大图下载失败
+Ảnh đã duyệt|Approved image|Image approuvée|Imagen aprobada|Freigegebenes Bild|承認済み画像|已审核图片
+Lưu tên|Save name|Enregistrer le nom|Guardar nombre|Namen speichern|名前を保存|保存名称
+Lưu Custom|Save Custom|Enregistrer le preset personnalisé|Guardar ajuste personalizado|Custom speichern|カスタムを保存|保存自定义预设
+Áp dụng|Apply|Appliquer|Aplicar|Anwenden|適用|应用
+Cài đặt nâng cao|Advanced settings|Réglages avancés|Ajustes avanzados|Erweiterte Einstellungen|詳細設定|高级设置
+Cài đặt hệ thống|System Settings|Réglages système|Ajustes del sistema|Systemeinstellungen|システム設定|系统设置
+Trang chủ|Home|Accueil|Inicio|Startseite|ホーム|主页
+Chờ kết nối|Waiting for connection|En attente de connexion|Esperando conexión|Warte auf Verbindung|接続待ち|等待连接
+Đang tắt…|Turning off…|Extinction…|Apagando…|Wird ausgeschaltet…|オフにしています…|正在关闭…
+Đang bật…|Turning on…|Allumage…|Encendiendo…|Wird eingeschaltet…|オンにしています…|正在开启…
+Đang khởi tạo Bluetooth…|Initializing Bluetooth…|Initialisation Bluetooth…|Inicializando Bluetooth…|Bluetooth wird initialisiert…|Bluetooth初期化中…|正在初始化蓝牙…
+Dữ liệu minh họa CI · không kết nối Bluetooth|CI sample data · no Bluetooth connection|Données de démonstration CI · sans Bluetooth|Datos de muestra CI · sin Bluetooth|CI-Beispieldaten · keine Bluetooth-Verbindung|CIサンプルデータ・Bluetooth未接続|CI 示例数据，未连接蓝牙
+Đang nháy|Pulsing|Clignotement|Pulsando|Pulsiert|点滅中|闪烁中
+Đã bật · chờ nhạc|On · waiting for audio|Activé · attente audio|Activado · esperando audio|Aktiv · warte auf Audio|オン・音声待ち|已开启，等待音频
+Đã bật · chờ nhịp|On · waiting for beat|Activé · attente du rythme|Activado · esperando ritmo|Aktiv · warte auf Takt|オン・ビート待ち|已开启，等待节拍
+Chờ hết nhịp…|Finishing pulse…|Fin de l’impulsion…|Finalizando pulso…|Impuls wird beendet…|点滅終了待ち…|等待闪烁结束…
+Cột bo tròn|Rounded bars|Barres arrondies|Barras redondeadas|Abgerundete Balken|丸いバー|圆角柱
+Tự động|Automatic|Automatique|Automático|Automatisch|自動|自动
+Bật|On|Activé|Activado|Ein|オン|开启
+Tắt|Off|Désactivé|Desactivado|Aus|オフ|关闭
+Đang phát|Playing|En lecture|Reproduciendo|Wiedergabe läuft|再生中|正在播放
+Chưa phát|Not playing|Pas de lecture|Sin reproducción|Keine Wiedergabe|未再生|未播放
+Có tín hiệu|Signal present|Signal présent|Hay señal|Signal vorhanden|信号あり|有信号
+Chưa có mẫu mới|No recent samples|Aucun échantillon récent|Sin muestras recientes|Keine aktuellen Samples|新しいサンプルなし|无新样本
+Kiểm tra quyền và tín hiệu thật|Check permissions and real signal|Vérifier les autorisations et le signal réel|Comprobar permisos y señal real|Berechtigungen und echtes Signal prüfen|権限と実信号を確認|检查权限及真实信号
+"""
+    private static let rows: [String:[String]] = {
+        var result = [String:[String]]()
+        for line in source.split(separator: "\n") {
+            let row = line.components(separatedBy: "|")
+            if row.count == 7 { result[row[0]] = row; result[row[1]] = row }
+        }
+        return result
+    }()
+    static func text(_ value: String, _ code: String) -> String? {
+        guard let i = codes.firstIndex(of:code), let row = rows[value] else { return nil }
+        return row[i]
     }
 }
