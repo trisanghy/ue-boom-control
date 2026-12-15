@@ -9,7 +9,6 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
@@ -31,7 +30,6 @@
         </intent>
     </queries>
     <application android:label="BOOM Control" android:theme="@android:style/Theme.Material.NoActionBar" android:icon="@drawable/app_icon" android:allowBackup="false" android:supportsRtl="true">
-        <service android:name=".SpectrumPlaybackCapture" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="mediaProjection"/>
         <service android:name=".BoomMediaListener" android:label="BOOM Control – thông tin bài hát" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
         </service>
