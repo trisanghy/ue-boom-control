@@ -637,7 +637,10 @@ internal object UiLanguage {
     )
     fun text(value:String,code:String?):String {
         val selected=normalize(code)
-        return if(selected=="vi")value else ExtraUiLanguage.text(english(value,"en"),selected)
+        if(selected=="vi")return value
+        SharedUiCatalog.text(value,selected)?.let{return it}
+        val en=english(value,"en")
+        return SharedUiCatalog.text(en,selected) ?: ExtraUiLanguage.text(en,selected)
     }
     private fun english(value:String,code:String?):String{
         if(normalize(code)=="vi" || value.isEmpty())return value
