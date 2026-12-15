@@ -3979,7 +3979,7 @@ class MainActivity : Activity() {
                 }
                 updateMusicMotion(mediaSnapshot.state?.state==PlaybackState.STATE_PLAYING)
             }
-            visualizerAttempted=false;updateMusicMotion(true)
+            nextSpectrumAttemptAt=0L;updateMusicMotion(true)
             if(musicVisualizer==null){
                 finish("Android không cho đọc phổ âm thanh. Kiểm tra quyền âm thanh rồi thử lại.");return
             }
@@ -4058,7 +4058,7 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),45);feedback("Cấp quyền âm thanh rồi mở lại mục LED.");return@button
             }
             labLedPreview=indicator;labLedLastPulse=0L;indicator.text="Chờ nhạc · chỉ xem trước trên màn hình"
-            visualizerAttempted=false;updateMusicMotion(true)
+            nextSpectrumAttemptAt=0L;updateMusicMotion(true)
         },6)
         val repaint=object:Runnable{
             override fun run(){
@@ -4650,65 +4650,148 @@ class MainActivity : Activity() {
     private fun spectrumEffect()=prefs.getInt("spectrumEffect",0).coerceIn(0,SpectrumView.styles.lastIndex)
     private fun activeSpectrum()=spectrumView
     private var musicVisualizer:android.media.audiofx.Visualizer?=null
-    private var visualizerAttempted=false
+    private var nextSpectrumAttemptAt=0L
+    private var spectrumFailures=0
     private var lastSpectrumAt=0L
+    private var lastSpectrumSignalAt=0L
+    private var lastFftSignalAt=0L
+    private var lastWaveAt=0L
     private fun attachSpectrum(panel:LinearLayout){
-        spectrumView=SpectrumView(this).apply{visibility=View.GONE;effect=spectrumEffect();contentDescription="Phổ tần âm thanh thực nghiệm"}
+        spectrumView=SpectrumView(this).apply{visibility=View.GONE;effect=spectrumEffect();contentDescription="Phổ tần âm thanh"}
         panel.addView(spectrumView,LinearLayout.LayoutParams(-1,dp(48)).apply{topMargin=dp(5)})
     }
-    private fun updateMusicMotion(playing:Boolean){
-        val view=activeSpectrum()
-        val ledRequested=labLedPreview!=null || labLedRhythm?.active==true
-        val enabled=foreground && micState==0 && (ledRequested || (playing && prefs.getBoolean("audioSpectrum",false))) && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
-        if(!enabled){stopMusicMotion();return}
-        if(!visualizerAttempted){
-            visualizerAttempted=true
-            var effect:android.media.audiofx.Visualizer?=null
-            try{
-                val v=android.media.audiofx.Visualizer(0);effect=v
-                val range=android.media.audiofx.Visualizer.getCaptureSizeRange()
-                v.captureSize=1024.coerceIn(range[0],range[1])
-                lastSpectrumAt=SystemClock.elapsedRealtime()
-                val result=v.setDataCaptureListener(object:android.media.audiofx.Visualizer.OnDataCaptureListener{
-                    override fun onWaveFormDataCapture(effect:android.media.audiofx.Visualizer?,wave:ByteArray?,rate:Int){}
-                    override fun onFftDataCapture(effect:android.media.audiofx.Visualizer?,fft:ByteArray?,rate:Int){
-                        val samples=fft ?: return
-                        if(samples.size<8)return
-                        val levels=SpectrumView.bands(samples,rate)
-                        main.post{
-                            if(musicVisualizer!==v || !foreground || micState!=0 || destroyed)return@post
-                            lastSpectrumAt=SystemClock.elapsedRealtime()
-                            if(prefs.getBoolean("audioSpectrum",false))activeSpectrum()?.let{if(it.visibility!=View.VISIBLE)it.visibility=View.VISIBLE;it.update(levels,accent)}
-                            val at=SystemClock.elapsedRealtime()
-                            labLedRhythm?.let{run->
-                                if(run.active)run.sample=LabLedRhythm.Sample(levels.take(6).maxOrNull()?.coerceIn(0f,1f) ?: 0f,at)
-                            }
-                            labLedPreview?.let{led->
-                                if(at-labLedLastPulse>=250L){
-                                    labLedLastPulse=at
-                                    // Real FFT bass energy; no Bluetooth writes or fabricated LED state.
-                                    val energy=levels.take(6).maxOrNull()?.toFloat()?.coerceIn(0f,1f) ?: 0f
-                                    led.alpha=0.35f+0.65f*energy;led.setTextColor(accent);led.text=ui(if(labLedRhythm?.active==true)"LED · đang nghe nhạc thật" else "LED · nhịp nhạc (màn hình)")
-                                }
-                            }
-                        }
-                    }
-                },minOf(60000,android.media.audiofx.Visualizer.getMaxCaptureRate()),false,true)
-                require(result==android.media.audiofx.Visualizer.SUCCESS)
-                musicVisualizer=v
-                require(v.setEnabled(true)==android.media.audiofx.Visualizer.SUCCESS)
-            }catch(e:Exception){runCatching{effect?.release()};musicVisualizer=null;view?.visibility=View.GONE;android.util.Log.i("BOOM","Audio spectrum not supported",e)}
+    private fun spectrumVisible()=foreground && !destroyed &&
+        getSystemService(PowerManager::class.java).isInteractive &&
+        (activeSpectrum()?.let{it.isAttachedToWindow && it.windowVisibility==View.VISIBLE}==true || labLedPreview!=null || labLedRhythm?.active==true)
+    private fun spectrumAllowed()=spectrumVisible() && micState==0 &&
+        (prefs.getBoolean("audioSpectrum",false) || labLedPreview!=null || labLedRhythm?.active==true) &&
+        checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
+    private fun releaseSpectrumCapture(){
+        val old=musicVisualizer;musicVisualizer=null
+        runCatching{old?.setEnabled(false)};runCatching{old?.release()}
+        spectrumView?.let{if(it.visibility!=View.GONE){it.visibility=View.GONE;it.clear()}}
+    }
+    private fun retrySpectrum(at:Long){
+        releaseSpectrumCapture()
+        spectrumFailures=(spectrumFailures+1).coerceAtMost(8)
+        nextSpectrumAttemptAt=at+minOf(15000L,1000L*spectrumFailures)
+    }
+    // Some vendor audio effects deliver waveform data but no usable native FFT.
+    // Transform actual unsigned PCM samples; never synthesize music levels.
+    private fun waveformSpectrum(wave:ByteArray,rate:Int):FloatArray{
+        val n=Integer.highestOneBit(minOf(wave.size,1024))
+        if(n<32)return FloatArray(0)
+        val re=DoubleArray(n);val im=DoubleArray(n)
+        for(i in 0 until n){
+            val window=0.5-0.5*kotlin.math.cos(2.0*Math.PI*i/(n-1))
+            re[i]=((wave[i].toInt() and 255)-128)*window
         }
-        if(musicVisualizer!=null && SystemClock.elapsedRealtime()-lastSpectrumAt>4000L){
-            runCatching{musicVisualizer?.release()};musicVisualizer=null;view?.visibility=View.GONE
-            // Explicit LED mode may wait for music; allow capture recovery on the next media update.
-            if(ledRequested)visualizerAttempted=false
+        var j=0
+        for(i in 1 until n){
+            var bit=n shr 1
+            while((j and bit) != 0){j=j xor bit;bit=bit shr 1}
+            j=j xor bit
+            if(i<j){val tmp=re[i];re[i]=re[j];re[j]=tmp}
+        }
+        var len=2
+        while(len<=n){
+            val angle=-2.0*Math.PI/len
+            val wr=kotlin.math.cos(angle);val wi=kotlin.math.sin(angle)
+            for(base in 0 until n step len){
+                var ar=1.0;var ai=0.0
+                for(k in 0 until len/2){
+                    val a=base+k;val b=a+len/2
+                    val br=re[b]*ar-im[b]*ai;val bi=re[b]*ai+im[b]*ar
+                    re[b]=re[a]-br;im[b]=im[a]-bi;re[a]+=br;im[a]+=bi
+                    val next=ar*wr-ai*wi;ai=ar*wi+ai*wr;ar=next
+                }
+            }
+            len=len shl 1
+        }
+        val fft=ByteArray(n)
+        for(k in 1 until n/2){
+            fft[2*k]=(re[k]*4.0/n).roundToInt().coerceIn(-128,127).toByte()
+            fft[2*k+1]=(im[k]*4.0/n).roundToInt().coerceIn(-128,127).toByte()
+        }
+        return SpectrumView.bands(fft,rate)
+    }
+    private fun acceptSpectrum(v:android.media.audiofx.Visualizer,levels:FloatArray,at:Long){
+        if(musicVisualizer!==v || !spectrumAllowed())return
+        lastSpectrumAt=at
+        if(levels.any{it>0f}){
+            lastSpectrumSignalAt=at
+            spectrumFailures=0
+        }
+        if(prefs.getBoolean("audioSpectrum",false) && levels.isNotEmpty())activeSpectrum()?.let{
+            if(it.visibility!=View.VISIBLE && levels.any{level->level>0f})it.visibility=View.VISIBLE
+            if(it.visibility==View.VISIBLE)it.update(levels,accent)
+        }
+        labLedRhythm?.let{run->if(run.active)run.sample=LabLedRhythm.Sample(levels.take(6).maxOrNull()?.coerceIn(0f,1f) ?: 0f,at)}
+        labLedPreview?.let{led->
+            if(at-labLedLastPulse>=250L){
+                labLedLastPulse=at
+                val energy=levels.take(6).maxOrNull()?.coerceIn(0f,1f) ?: 0f
+                led.alpha=0.35f+0.65f*energy;led.setTextColor(accent);led.text=ui(if(labLedRhythm?.active==true)"LED · đang nghe nhạc thật" else "LED · nhịp nhạc (màn hình)")
+            }
+        }
+    }
+    private fun updateMusicMotion(playing:Boolean){
+        if(!spectrumAllowed() || !(playing || runCatching{audio.isMusicActive}.getOrDefault(false) || labLedPreview!=null || labLedRhythm?.active==true)){
+            stopMusicMotion();return
+        }
+        val now=SystemClock.elapsedRealtime()
+        if(musicVisualizer!=null && (now-lastSpectrumAt>4000L || now-lastSpectrumSignalAt>7000L)){
+            retrySpectrum(now)
+        }
+        if(musicVisualizer!=null || now<nextSpectrumAttemptAt)return
+        var effect:android.media.audiofx.Visualizer?=null
+        try{
+            val v=android.media.audiofx.Visualizer(0);effect=v
+            val range=android.media.audiofx.Visualizer.getCaptureSizeRange()
+            val requested=when(spectrumFailures%3){0->1024;1->512;else->256}
+            v.captureSize=requested.coerceIn(range[0],range[1])
+            lastSpectrumAt=now;lastSpectrumSignalAt=now;lastFftSignalAt=0L;lastWaveAt=0L
+            val listener=object:android.media.audiofx.Visualizer.OnDataCaptureListener{
+                override fun onWaveFormDataCapture(effect:android.media.audiofx.Visualizer?,wave:ByteArray?,rate:Int){
+                    val samples=wave?.copyOf() ?: return
+                    main.post{
+                        if(musicVisualizer!==v || !spectrumAllowed())return@post
+                        val at=SystemClock.elapsedRealtime()
+                        if(at-lastFftSignalAt<750L || at-lastWaveAt<40L)return@post
+                        lastWaveAt=at
+                        acceptSpectrum(v,waveformSpectrum(samples,rate),at)
+                    }
+                }
+                override fun onFftDataCapture(effect:android.media.audiofx.Visualizer?,fft:ByteArray?,rate:Int){
+                    val samples=fft?.copyOf() ?: return
+                    main.post{
+                        if(musicVisualizer!==v || !spectrumAllowed() || samples.size<8 || rate<=0)return@post
+                        val at=SystemClock.elapsedRealtime()
+                        val levels=SpectrumView.bands(samples,rate)
+                        if(levels.any{it>0f}){
+                            lastFftSignalAt=at
+                            acceptSpectrum(v,levels,at)
+                        }else if(at-lastWaveAt>750L)acceptSpectrum(v,levels,at)
+                    }
+                }
+            }
+            val rate=minOf(25000,android.media.audiofx.Visualizer.getMaxCaptureRate())
+            require(rate>0)
+            val mode=spectrumFailures%3
+            val result=v.setDataCaptureListener(listener,rate,mode!=1,mode!=2)
+            require(result==android.media.audiofx.Visualizer.SUCCESS)
+            musicVisualizer=v
+            require(v.setEnabled(true)==android.media.audiofx.Visualizer.SUCCESS)
+        }catch(e:Exception){
+            if(musicVisualizer!==effect)runCatching{effect?.release()}
+            retrySpectrum(now)
+            android.util.Log.i("BOOM","Audio spectrum capture unavailable; retrying",e)
         }
     }
     private fun stopMusicMotion(){
         labStopLedRhythm()
-        runCatching{musicVisualizer?.release()};musicVisualizer=null;visualizerAttempted=false
-        spectrumView?.let{if(it.visibility!=View.GONE)it.visibility=View.GONE;it.clear()}
+        releaseSpectrumCapture();nextSpectrumAttemptAt=0L;spectrumFailures=0
+        lastSpectrumAt=0L;lastSpectrumSignalAt=0L;lastFftSignalAt=0L;lastWaveAt=0L
     }
 
     private lateinit var dashboardContent:LinearLayout
