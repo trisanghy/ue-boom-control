@@ -17,6 +17,12 @@ enum AppLanguage {
         return result.replacingOccurrences(of: "  ·  ĐỔI MÀU", with: "  ·  CHANGE COLOR")
     }
     private static let exact: [String: String] = [
+        "BLE dịch vụ UE đang kết nối": "Connected UE BLE service",
+        "Đang tìm riêng BLE của UE BOOM…": "Scanning specifically for UE BOOM BLE…",
+        "Đang tìm thêm thiết bị BLE gần đây…": "Scanning other nearby BLE devices…",
+        "Chưa tìm thấy BLE của UE BOOM. Thử bật chế độ ghép đôi trên loa rồi quét lại.": "UE BOOM BLE not detected. Enable pairing mode on the speaker and scan again.",
+        "Chưa thấy BLE của UE BOOM. Giữ nút Bluetooth trên loa đến khi đèn nháy, sau đó quét lại. Tắt ứng dụng UE chính thức hoặc ngắt kết nối điều khiển trên máy khác nếu đang dùng.": "UE BOOM BLE not detected. Hold the Bluetooth button on the speaker until the light flashes, then scan again. Close the official UE app or disconnect control on another device if in use.",
+        "Tất cả BLE gần đây": "All nearby BLE devices",
         "Không nhận được phản hồi kết nối BLE.": "No BLE connection response.",
         "Hết thời gian đọc GATT.": "GATT read timed out.",
         "BLE đã lưu • chưa tìm thấy": "Saved BLE • not detected",

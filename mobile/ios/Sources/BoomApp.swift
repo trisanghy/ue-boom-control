@@ -17,7 +17,8 @@ private let labInfoFields: [CBUUID: String] = [
     CBUUID(string: "2A28"): "Phần mềm", CBUUID(string: "2A27"): "Phần cứng",
     CBUUID(string: "2A29"): "Nhà sản xuất"
 ]
-private let hints = [CBUUID(string: "61FE"), CBUUID(string: "FE61"), CBUUID(string: "FE9F"), CBUUID(string: "180F")]
+private let ueScanServices = [CBUUID(string: "61FE"), CBUUID(string: "FE61"), CBUUID(string: "FE9F")]
+private let hints = ueScanServices + [CBUUID(string: "180F")]
 
 final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private struct ScanSnapshot {
@@ -98,6 +99,13 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     @Published private(set) var audioSpeaker: String?
     @Published private(set) var selectedVerified = false
     private var scanCompleted = false
+    private var targetedScan = false
+    @Published private(set) var ueAdvertisementIDs = Set<UUID>()
+    @Published private(set) var ueConnectedIDs = Set<UUID>()
+    var hasDetectedUE: Bool { !ueAdvertisementIDs.isEmpty || !ueConnectedIDs.isEmpty }
+    var scanSummary: String {
+        "UE BLE: \(ueAdvertisementIDs.count) • GATT: \(ueConnectedIDs.count) • BLE: \(scanCount)"
+    }
     private var verifiedNames: [UUID: String] = [:]
     private var rejected = Set<UUID>()
     private var signals: [UUID: Int] = [:]
@@ -326,6 +334,13 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             ?? devices.first(where: { $0.identifier == id })
     }
     private func recoverKnownDevices() {
+        let knownUE = central.retrieveConnectedPeripherals(withServices: ueScanServices)
+        let ids = Set(knownUE.map(\.identifier))
+        if ueConnectedIDs != ids { ueConnectedIDs = ids }
+        for p in knownUE {
+            addCandidate(p)
+            scanBuffer.details[p.identifier] = "BLE dịch vụ UE đang kết nối"
+        }
         for p in central.retrieveConnectedPeripherals(withServices: hints) {
             let n = p.name ?? ""
             if p.identifier == savedID || PowerIntent.ueAudioRoute([n]) != nil || PowerIntent.matchesRoute(name: n, outputs: audioRouteNames) { addCandidate(p) }
@@ -366,6 +381,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     func stopScan() {
         scanRequested = false
         if scanning { central.stopScan(); scanning = false }
+        targetedScan = false
         scanToken = UUID(); publishScan()
     }
     func openSelection() {
@@ -406,17 +422,28 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         scanRequested = false
         stopScan(); scanCompleted = false; scanBuffer = ScanSnapshot(); scanCount = 0; advertisedNames.removeAll(); signals.removeAll(); rejected.removeAll(); verifiedNames.removeAll(); fe61Candidates.removeAll(); autoProbeScheduled = false; autoProbeUsed = false
         recoverKnownDevices()
-        scanning = true; note = "Đang quét BLE trong 30 giây. Bật loa bằng nút vật lý nếu cần."
+        ueAdvertisementIDs.removeAll()
+        scanning = true; targetedScan = true
+        note = "Đang tìm riêng BLE của UE BOOM…"
         recoveryAutoScheduled = false
         trace("Start scan; recovered=\(scanBuffer.devices.count), route=\(audioRouteNames.joined(separator: ","))")
         let token = UUID(); scanToken = token
-        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        central.scanForPeripherals(withServices: ueScanServices, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        trace("Targeted scan: FE61/61FE/FE9F")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+            guard let self = self, self.scanToken == token, self.scanning else { return }
+            self.central.stopScan()
+            self.targetedScan = false
+            self.note = "Đang tìm thêm thiết bị BLE gần đây…"
+            self.trace("Targeted scan ended; UE=\(self.ueAdvertisementIDs.count); starting unfiltered scan")
+            self.central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
             guard let self = self, self.scanToken == token else { return }
             self.stopScan(); self.scanCompleted = true; self.recoverKnownDevices()
             self.recoveringSelection = false
-            self.trace("Scan ended; connectable=\(self.scanCount), candidates=\(self.devices.count)")
-            self.note = self.devices.allSatisfy { self.isUnavailable($0) } ? "Không nhận được BLE của loa đã lưu. Kiểm tra ứng viên hoặc bật chế độ ghép đôi trên loa." : "Chọn loa để xác minh GATT nguồn UE."
+            self.trace("Scan ended; UE advertisements=\(self.ueAdvertisementIDs.count), connected UE=\(self.ueConnectedIDs.count), connectable=\(self.scanCount), candidates=\(self.devices.count)")
+            self.note = !self.hasDetectedUE && !self.selectedVerified ? "Chưa tìm thấy BLE của UE BOOM. Thử bật chế độ ghép đôi trên loa rồi quét lại." : "Chọn loa để xác minh GATT nguồn UE."
         }
         scheduleSavedRecovery()
     }
@@ -434,7 +461,12 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         let logitech = manufacturer.map { Array($0.prefix(2)) == [0xE0, 0x00] } ?? false
         let markers = (logitech ? ["Logitech 00E0"] : []) + uuids.map { $0.uuidString }
         let connectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? true
-        let likely = peripheral.identifier == savedID || n.lowercased().contains("boom") || n.lowercased().contains("ultimate ears") || PowerIntent.matchesRoute(name: n, outputs: audioRouteNames) || logitech || PowerIntent.hasObservedBoomAdvertisement(uuids.map { $0.uuidString }) || uuids.contains(CBUUID(string: "FE9F"))
+        let ueHint = targetedScan || PowerIntent.hasObservedBoomAdvertisement(uuids.map { $0.uuidString }) || uuids.contains(CBUUID(string: "FE9F"))
+        if ueHint && !ueAdvertisementIDs.contains(peripheral.identifier) {
+            ueAdvertisementIDs.insert(peripheral.identifier)
+            trace("UE service candidate \(peripheral.identifier.uuidString.suffix(6)); connectable=\(connectable); targeted=\(targetedScan)")
+        }
+        let likely = ueHint || peripheral.identifier == savedID || n.lowercased().contains("boom") || n.lowercased().contains("ultimate ears") || PowerIntent.matchesRoute(name: n, outputs: audioRouteNames) || logitech || PowerIntent.hasObservedBoomAdvertisement(uuids.map { $0.uuidString }) || uuids.contains(CBUUID(string: "FE9F"))
         if !connectable {
             if likely && scanBuffer.details[peripheral.identifier] == nil {
                 scanBuffer.details[peripheral.identifier] = "BLE không nhận kết nối"
@@ -1258,6 +1290,10 @@ struct Home: View {
                 if !ble.hasSelection { Text(tr("Chọn loa UE đã nhận diện để kết nối điều khiển.")).font(.caption).foregroundStyle(.secondary) }
             } else if !route.isEmpty { Text(tr("Đầu ra âm thanh: " + route)).font(.caption).foregroundStyle(tint) }
             if ble.scanning { ProgressView("Đang tìm loa… \(ble.scanCount) BLE") }
+            Text(ble.scanSummary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            if !ble.scanning && !ble.writing && !ble.selectedVerified && !ble.hasDetectedUE {
+                Text(tr("Chưa thấy BLE của UE BOOM. Giữ nút Bluetooth trên loa đến khi đèn nháy, sau đó quét lại. Tắt ứng dụng UE chính thức hoặc ngắt kết nối điều khiển trên máy khác nếu đang dùng.")).font(.caption).foregroundStyle(.secondary)
+            }
             if ble.writing || ble.retryPending {
                 ProgressView(tr(ble.retryPending ? "Đang kết nối lại BLE…" : "Đang xác minh GATT…"))
                 action("Hủy xác minh BLE") { ble.cancelReadOnlyOperation() }
@@ -1266,7 +1302,7 @@ struct Home: View {
             ForEach(ble.devices, id: \.identifier) { p in
                 action(ble.isSaved(p) ? "Kết nối lại: " + ble.name : ble.candidateLabel(p), detail: ble.isUnavailable(p) ? "BLE đã lưu • chưa tìm thấy" : ble.details[p.identifier] ?? "BLE đã lưu / kết nối") { ble.connect(p) }.disabled(ble.writing || ble.draining != nil)
             }
-            if !ble.unidentifiedCandidates.isEmpty && (!ble.hasSelection || !ble.selectedVerified) {
+            if !ble.showAllDevices && !ble.unidentifiedCandidates.isEmpty && (!ble.hasSelection || !ble.selectedVerified) {
                 section("Kiểm tra BLE gần nhất")
                 ForEach(Array(ble.unidentifiedCandidates.prefix(4)), id: \.identifier) { p in
                     action(ble.candidateLabel(p), detail: ble.details[p.identifier] ?? "Kiểm tra GATT chỉ đọc") { ble.probe(p) }.disabled(ble.writing)
@@ -1274,6 +1310,7 @@ struct Home: View {
             }
             Toggle(tr("Hiện tất cả BLE"), isOn: $ble.showAllDevices).padding(12)
             if ble.showAllDevices {
+                section("Tất cả BLE gần đây")
                 ForEach(ble.unidentifiedCandidates, id: \.identifier) { p in
                     action(ble.candidateLabel(p), detail: ble.details[p.identifier] ?? "") { ble.probe(p) }.disabled(ble.writing)
                 }
@@ -1285,7 +1322,7 @@ struct Home: View {
             }
             if ble.canBindAudioRoute { action("Dùng đầu ra âm thanh này", detail: ble.currentBluetoothRoute ?? "") { ble.bindCurrentAudioRoute() } }
             action("Kết nối Bluetooth") { bluetoothHelp = true }
-            action("Quét lại") { if ble.hasSelection { ble.reconnectSelected() } else { ble.scan(force: true) } }.disabled(ble.powerBusy || ble.writing || ble.draining != nil)
+            action("Quét lại") { ble.scan(force: true) }.disabled(ble.powerBusy || ble.writing || ble.draining != nil)
             action("Sao chép nhật ký BLE") { UIPasteboard.general.string = ble.diagnosticText }
             if ble.hasSelection { Text(tr("Loa đã lưu: " + ble.name)).font(.caption).foregroundStyle(tint) }
             if ble.hasSelection { action("Xóa loa đã lưu") { ble.disconnect(); sheet = nil } }
