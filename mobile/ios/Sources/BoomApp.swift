@@ -206,15 +206,22 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         if nextIntent != intent { intent = nextIntent }
     }
     func setForeground(_ active: Bool) {
+        guard foreground != active else { return }
         foreground = active
+        trace("Lifecycle foreground=\(active); retained=\(retainedPeripheral?.state.rawValue ?? -1)")
         if !active {
-            selectedVerified = false
             let resume = recoveringSelection && (scanning || scanRequested)
             cancelRetry()
             stopScan(); clearQueuedPower()
             scanRequested = resume
-            if writing && !submitted { finish("Đã dừng thao tác khi rời ứng dụng.") }
-            if !writing { releaseRetained() }
+            // Do not tear down the verified idle BLE link on every app switch.
+            // No new commands or polling are started in the background.
+            if writing && !submitted {
+                finish("Đã dừng thao tác khi rời ứng dụng.", retain: true)
+            }
+            if retainedPeripheral?.state != .connected { selectedVerified = false }
+        } else if retainedPeripheral?.state != .connected {
+            selectedVerified = false
         }
     }
     private func clearQueuedPower() { if queuedPower != nil { queuedPower = nil }; queuedTarget = nil }
@@ -398,6 +405,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     func reconnectSelected() {
         guard foreground, central.state == .poweredOn, !writing, draining == nil, queuedPower == nil, !powerBusy, !retryPending else { return }
         recoverKnownDevices()
+        if selectedVerified, retainedPeripheral?.state == .connected {
+            note = "BLE đã xác minh"
+            return
+        }
         if let id = savedID, let p = liveDevice(id), p.state != .disconnecting {
             triedDuringRecovery.remove(id)
             begin(p, task: .verify)
@@ -532,6 +543,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     func connect(_ p: CBPeripheral) {
         guard !writing, draining == nil, queuedPower == nil else { note = "Đang xử lý BLE."; return }
+        if isSaved(p), selectedVerified, retainedPeripheral?.state == .connected {
+            note = "BLE đã xác minh"
+            return
+        }
         triedDuringRecovery.removeAll()
         if isUnavailable(p) { recoverSelection(); return }
         begin(liveDevice(p.identifier) ?? p, task: .verify)
@@ -574,12 +589,14 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private func finish(_ message: String, retain: Bool = false) {
         speakTarget = nil
         operationToken = UUID(); let p = target
-        let keep = retain && foreground && central.state == .poweredOn && discoveryComplete &&
+        let keep = retain && central.state == .poweredOn && discoveryComplete &&
             power != nil && p?.identifier == savedID && p?.state == .connected
         let close = ownsConnection && !keep
         if !keep, p?.identifier == savedID { selectedVerified = false }
         if keep, let p = p {
             retainedPeripheral = p; retainedOwned = ownsConnection
+            selectedVerified = true
+            trace("Retain verified BLE \(p.identifier.uuidString.suffix(6))")
         } else if let p = p, retainedPeripheral === p {
             retainedPeripheral = nil; retainedOwned = false
         }
@@ -588,7 +605,8 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         power = nil; batteryChar = nil; deviceNameChar = nil; readingDeviceName = false; pendingServices = []; serviceQueue.removeAll(); discoveryComplete = false
         ready = central.state == .poweredOn && savedID != nil
         status = ready ? (selectedVerified ? "BLE đã xác minh" : "Loa đã lưu") : (audioSpeaker != nil ? "Đã kết nối âm thanh • chưa xác minh BLE" : "Chưa chọn loa")
-        note = message; trace(message)
+        note = message.isEmpty && keep ? "BLE đã xác minh" : message
+        if !message.isEmpty { trace(message) }
         if let p = p, close, p.state != .disconnected {
             draining = p.identifier; drainingPeripheral = p; let token = UUID(); drainToken = token
             central.cancelPeripheralConnection(p)
@@ -637,10 +655,17 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         else if case .verify = oldTask { recoverSelection() }
     }
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        trace("Disconnected \(peripheral.identifier.uuidString.suffix(6)); error=\(error?.localizedDescription ?? "none")")
         if retainedPeripheral === peripheral { retainedPeripheral = nil; retainedOwned = false }
         if savedID == peripheral.identifier { selectedVerified = false }
         if draining == peripheral.identifier { drainToken = UUID(); draining = nil; drainingPeripheral = nil; runQueuedPower(); return }
-        guard target === peripheral else { return }
+        guard target === peripheral else {
+            if savedID == peripheral.identifier && foreground && audioSpeaker != nil && !powerOffRequested && !scanning && !writing {
+                markConnectionFailure(peripheral)
+                recoverSelection()
+            }
+            return
+        }
         if submitted, case .power(let on) = task { recordPower(on) }
         finish(submitted ? "BLE ngắt sau khi gửi lệnh; kiểm tra nguồn thực tế." : "BLE đã ngắt: \(error?.localizedDescription ?? "không rõ")")
     }
@@ -725,6 +750,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             if !same || name == "BOOM 3" { name = cleanName.isEmpty ? (same ? name : "BOOM 3") : cleanName }
             UserDefaults.standard.set(name, forKey: "verifiedBoomName")
             selectedVerified = true
+            trace("Verified UE power characteristic; id=\(peripheral.identifier.uuidString.suffix(6))")
             recoveringSelection = false
             triedDuringRecovery.removeAll()
             ready = true
@@ -779,7 +805,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         refreshBattery()
     }
     private func readVerifiedBattery(_ peripheral: CBPeripheral) {
-        guard let c = batteryChar else { finish("BLE đã xác minh nhưng không có đặc tính pin."); return }
+        guard let c = batteryChar else { finish("BLE đã xác minh nhưng không có đặc tính pin.", retain: true); return }
         peripheral.readValue(for: c)
     }
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
@@ -815,6 +841,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         if error == nil, let value = characteristic.value, value.count == 1, let v = value.first, v <= 100 {
             let readAt = Date()
             battery = Int(v); batteryUpdatedAt = readAt; batteryPoll.markSuccess(target: peripheral.identifier, now: readAt)
+            trace("Battery read OK: \(v)%")
             recordBattery(Int(v), id: peripheral.identifier, at: readAt)
             if case .wakeRead = task {
                 guard savedID == peripheral.identifier else { finish(""); return }
@@ -827,7 +854,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
                 finish("", retain: true)
                 voicePack.speak(Int(v), route: { [weak self] in self?.matchedAudioRoute == true && self?.savedID == peripheral.identifier })
             } else { finish("", retain: true) }
-        } else { let silent = speakTarget != nil; speakTarget = nil; finish(silent ? "" : "Đọc pin thất bại: \(error?.localizedDescription ?? "dữ liệu không hợp lệ")") }
+        } else {
+            let silent = speakTarget != nil; speakTarget = nil
+            finish(silent ? "" : "Đọc pin thất bại: \(error?.localizedDescription ?? "dữ liệu không hợp lệ")", retain: true)
+        }
     }
     func setPower(_ on: Bool) {
         guard powerReady else { note = "Đang xử lý lệnh nguồn."; return }
