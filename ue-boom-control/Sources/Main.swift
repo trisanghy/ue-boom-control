@@ -3277,7 +3277,7 @@ private struct SpeakerFinish: Identifiable {
 private enum ApprovedSpeakerArt {
     static let ids = ["night","lagoon","ultraviolet","heather-gray","forest","sunset","azure-blue","berry-pink","cotton-white","graphite","unicorn","tropical","avocado","peach","lagoon-waves","love","graffiti","monochrome-art","geo-pacific","camo"]
     // Immutable asset revision. The app fetches only the chosen full PNG, never an archive.
-    static let revision = "85f80c137a76e0c8905d42b4c67be167e795249c"
+    static let revision = "c3173a6f04da0942bb0df6a436a6138696536ea0"
     private static let previews = NSCache<NSString, NSImage>()
     static func thumbnail(_ id: String) -> NSImage? {
         guard ids.contains(id) else { return nil }

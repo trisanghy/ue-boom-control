@@ -148,7 +148,12 @@ assert 'ProductPhotoCatalog.sources' not in src
 import struct
 import json
 art = Path(__file__).resolve().parents[1]/'assets/approved/v1/full'
-ids = json.loads((art/'manifest.json').read_text())['ids']
+import hashlib
+manifest = json.loads((art/'manifest.json').read_text())
+ids = manifest['ids']
+grade = manifest['referenceGrade']
+assert set(p.stem for p in art.glob('*.png')) == set(grade['fullSha256']) == set(ids)
+assert hashlib.sha1(''.join(i + ' ' + grade['fullSha256'][i] + '\n' for i in ids).encode()).hexdigest() == grade['revision']
 assert len(ids) == len(set(ids)) == 20
 # The UI and packaged Retina previews must use the exact same 20 originals.
 assert 'static var ordered: [SpeakerFinish] { ApprovedSpeakerArt.ids.map { resolve($0) } }' in src
@@ -163,7 +168,7 @@ assert 'prepare-thumbnails.sh' in build
 assert 'assets/approved/v1/thumbnails' in build
 assert 'cp "$art/$id.png" "$thumbs/$id.png"' in build
 thumbs = art.parent/'thumbnails'
-assert (thumbs/'REVISION').read_text().strip() == re.search(r'static let revision = "([0-9a-f]{40})"', approved).group(1)
+assert grade['revision'] == (thumbs/'REVISION').read_text().strip() == re.search(r'static let revision = "([0-9a-f]{40})"', approved).group(1)
 assert set(p.stem for p in thumbs.glob('*.png')) == set(ids)
 for id in ids:
     data = (thumbs/(id+'.png')).read_bytes()
@@ -175,6 +180,7 @@ assert build.split('for id in ', 1)[1].split('; do', 1)[0].split() == ids
 
 for id in ids:
     data = (art/(id+'.png')).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == grade['fullSha256'][id], id
     assert data[:8] == b'\x89PNG\r\n\x1a\n'
     w,h = struct.unpack('>II',data[16:24])
     assert w >= 100 and h >= 250 and data[25] == 6, (id,w,h)
