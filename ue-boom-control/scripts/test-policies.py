@@ -428,7 +428,14 @@ assert 'classicDiscoveryQueue.async' in src and 'self.classicDiscoveryGeneration
 assert 'self.classicSelected == selection' in src and 'self.applyClassic(snapshot, quiet: true)' in src
 assert 'scroll.scrollerStyle = .overlay' in src and 'scroll.scrollerKnobStyle = .light' in src
 assert '.background(RoundedOverlayScroller().frame(width: 0, height: 0).allowsHitTesting(false))' in src
-assert 'guard !Task.isCancelled, model.advanced else { return }' in src
+# Voice is now read only when the user opens its picker; no settings-opening task.
+voice_settings = src.split('private var speakerVoiceSettings: some View {',1)[1].split('private var speakerVoicePickerContent:',1)[0]
+assert '.task(' not in voice_settings and 'model.readMobileVoice()' in voice_settings
+assert '@StateObject private var draft = MacGraphEQState()' in src
+assert '@Published var eqExpanded = false' in src
+menu = src.split('private struct UEBoomMenu: View {',1)[1].split('private final class MacPreviewUpdater',1)[0]
+assert 'model.togglePower()' in menu and '.disabled(!model.powerActionReady)' in menu
+assert 'if !model.advanced { model.pollMobileInfo() }' in src
 
 # Mobile LAB EQ and shared quick power controls must remain wired to the verified controller.
 assert "static let pagePresets=[0,3,2,1]" in src

@@ -3531,6 +3531,7 @@ private final class SpeakerAppearanceState: ObservableObject {
     @Published var photoMessage = ""
     @Published var expanded = false
     @Published var advancedExpanded = false
+    @Published var eqExpanded = false
     @Published var chargePanelOpen = false
     @Published var productPhotos: [String: NSImage] = [:]
     @Published var failedPhotos = Set<String>()
@@ -4317,7 +4318,7 @@ struct ContentView: View {
             }
             .tint(violet).environment(\.speakerAccent, violet)
             .transaction { $0.animation = nil }
-            .onDisappear { appearanceState.expanded = false; appearanceState.advancedExpanded = false }
+            .onDisappear { appearanceState.expanded = false; appearanceState.advancedExpanded = false; appearanceState.eqExpanded = false }
     }
     private var appUpdateSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -4532,23 +4533,22 @@ struct ContentView: View {
             Button(L("Đọc thông tin loa", "Read speaker information")) { model.readMobileInfo() }
         }.font(.system(size: 12)).disabled(model.working || !model.confirmedConnected).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
     }
-    @State private var eqExpanded=false
     private var speakerEQSettings: some View {
         VStack(alignment:.leading,spacing:8){
             Button{
-                eqExpanded.toggle()
+                appearanceState.eqExpanded.toggle()
             }label:{
                 HStack{
                     heading(L("EQ của loa","Speaker EQ"),"slider.horizontal.3")
                     Spacer()
-                    Image(systemName:eqExpanded ? "chevron.up":"chevron.down")
+                    Image(systemName:appearanceState.eqExpanded ? "chevron.up":"chevron.down")
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-            if eqExpanded || (captureMode && ["speaker-eq","settings-full"].contains(captureArg("--page") ?? "")){
+            if appearanceState.eqExpanded || (captureMode && ["speaker-eq","settings-full"].contains(captureArg("--page") ?? "")){
                 MacCustomEQPanel(model:model).id(model.classicSelected)
             }
         }.font(.system(size:12)).padding(9).background(RoundedRectangle(cornerRadius:8).fill(panel))
-        .onDisappear{eqExpanded=false}
+        .onDisappear{appearanceState.eqExpanded=false}
     }
     private var musicLEDSettings: some View {
         VStack(alignment:.leading,spacing:8){
@@ -4933,28 +4933,50 @@ private enum MacEQScale {
         return min(127,max(-128,Int((value*Double(value<0 ? 128:127)/15).rounded())))
     }
 }
+// Reference-backed state supports standalone Swift toolchains without the State macro.
+private final class MacGraphEQState: ObservableObject {
+    @Published var page: Int = 4
+    @Published var lastSlot: Int = 1
+    @Published var bands: [Int] = [0,0,0,0,0]
+    @Published var name: String = ""
+    @Published var renaming: Bool = false
+    @Published var alive: Bool = false
+    @Published var revision: Int = 0
+    @Published var confirmedRevision: Int = -1
+    @Published var inFlight: Bool = false
+    @Published var initialRead: Bool = true
+    @Published var pendingPage: Int? = nil
+    @Published var pendingBands: [Int] = []
+    @Published var deadline: Date = Date.distantPast
+    @Published var status: String = ""
+    @Published var gestureMode: Int = 0
+    @Published var activeBand: Int? = nil
+    @Published var dragOrigin: [Int] = []
+    @Published var generation: UUID = UUID()
+}
 private struct MacCustomEQPanel: View {
     @ObservedObject var model:Controller
     @Environment(\.speakerAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var page=4
-    @State private var lastSlot=1
-    @State private var bands=[0,0,0,0,0]
-    @State private var name=""
-    @State private var renaming=false
-    @State private var alive=false
-    @State private var revision=0
-    @State private var confirmedRevision = -1
-    @State private var inFlight=false
-    @State private var initialRead=true
-    @State private var pendingPage:Int?
-    @State private var pendingBands=[Int]()
-    @State private var deadline=Date.distantPast
-    @State private var status=""
-    @State private var gestureMode=0
-    @State private var activeBand:Int?
-    @State private var dragOrigin=[Int]()
-    @State private var generation=UUID()
+    @StateObject private var draft = MacGraphEQState()
+    private var page: Int { get { draft.page } nonmutating set { draft.page = newValue } }
+    private var lastSlot: Int { get { draft.lastSlot } nonmutating set { draft.lastSlot = newValue } }
+    private var bands: [Int] { get { draft.bands } nonmutating set { draft.bands = newValue } }
+    private var name: String { get { draft.name } nonmutating set { draft.name = newValue } }
+    private var renaming: Bool { get { draft.renaming } nonmutating set { draft.renaming = newValue } }
+    private var alive: Bool { get { draft.alive } nonmutating set { draft.alive = newValue } }
+    private var revision: Int { get { draft.revision } nonmutating set { draft.revision = newValue } }
+    private var confirmedRevision: Int { get { draft.confirmedRevision } nonmutating set { draft.confirmedRevision = newValue } }
+    private var inFlight: Bool { get { draft.inFlight } nonmutating set { draft.inFlight = newValue } }
+    private var initialRead: Bool { get { draft.initialRead } nonmutating set { draft.initialRead = newValue } }
+    private var pendingPage: Int? { get { draft.pendingPage } nonmutating set { draft.pendingPage = newValue } }
+    private var pendingBands: [Int] { get { draft.pendingBands } nonmutating set { draft.pendingBands = newValue } }
+    private var deadline: Date { get { draft.deadline } nonmutating set { draft.deadline = newValue } }
+    private var status: String { get { draft.status } nonmutating set { draft.status = newValue } }
+    private var gestureMode: Int { get { draft.gestureMode } nonmutating set { draft.gestureMode = newValue } }
+    private var activeBand: Int? { get { draft.activeBand } nonmutating set { draft.activeBand = newValue } }
+    private var dragOrigin: [Int] { get { draft.dragOrigin } nonmutating set { draft.dragOrigin = newValue } }
+    private var generation: UUID { get { draft.generation } nonmutating set { draft.generation = newValue } }
     private let clock=Timer.publish(every:0.25,on:.main,in:.common).autoconnect()
     private var slot:Int{page-3}
     private func key(_ kind:String,_ slot:Int)->String{"mobile.eq."+model.classicSelected+"."+String(slot)+"."+kind}
@@ -5114,7 +5136,7 @@ private struct MacCustomEQPanel: View {
             }
             if renaming{
                 HStack{
-                    TextField(L("Tên EQ","EQ name"),text:$name)
+                    TextField(L("Tên EQ","EQ name"),text:$draft.name)
                     Button(L("Lưu tên","Save name")){
                         let cleaned=name.trimmingCharacters(in:.whitespacesAndNewlines)
                         if !cleaned.unicodeScalars.contains(where:{CharacterSet.controlCharacters.contains($0)}){
