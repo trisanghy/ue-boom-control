@@ -8,8 +8,7 @@ on:
       - 'ue-boom-control/assets/approved/**'
       - 'ue-boom-control/scripts/**'
       - 'ue-boom-control/docs/**'
-      - 'README.md'
-      - 'README.en.md'
+      # README-only release-index sync must not cancel or restart a desktop build.
       - '.github/workflows/ue-boom-control.yml'
   workflow_dispatch:
 permissions:

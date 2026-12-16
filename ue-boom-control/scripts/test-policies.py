@@ -73,7 +73,15 @@ assert '.colorMultiply(Color(white: grayscaleAppearance ? 0.45 : 1.0))' in src
 assert '.brightness(connected ? 0 : -0.025)' not in src
 # Approved Borderless Lab V6 appearance, without its separate preferences or storage.
 assert src.count('RoundedRectangle(cornerRadius: 12, style: .continuous)') == 3
-assert src.count('.strokeBorder(') == 1  # retain volume-boundary feedback
+# Keep the main speaker UI borderless, but allow the approved Credits rows.
+credits_start = src.index('private struct TrisanghyEcosystemCredits: View {')
+credits = src[credits_start:]
+main_ui = src[:credits_start]
+assert main_ui.count('.strokeBorder(') == 1
+assert '.strokeBorder(violet.opacity(speakerVolume.boundary == nil ? 0 : 1), lineWidth: 2)' in main_ui
+credits_outline = '.strokeBorder(Color.primary.opacity(0.09),lineWidth:1)'
+assert credits.count(credits_outline) == 2
+assert credits.count('.strokeBorder(') == credits.count(credits_outline)
 assert '.background(Color(nsColor: chromeColor))' not in src
 assert 'location: min(1, 44 / max(proxy.size.height, 1))' in src
 assert 'location: min(1, 140 / max(proxy.size.height, 1))' in src
