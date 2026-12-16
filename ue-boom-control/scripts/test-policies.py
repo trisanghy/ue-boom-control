@@ -429,3 +429,9 @@ assert 'self.classicSelected == selection' in src and 'self.applyClassic(snapsho
 assert 'scroll.scrollerStyle = .overlay' in src and 'scroll.scrollerKnobStyle = .light' in src
 assert '.background(RoundedOverlayScroller().frame(width: 0, height: 0).allowsHitTesting(false))' in src
 assert 'guard !Task.isCancelled, model.advanced else { return }' in src
+
+# Mobile LAB EQ and shared quick power controls must remain wired to the verified controller.
+assert "static let pagePresets=[0,3,2,1]" in src
+assert "func runGraphEQ(page:Int?" in src and ".read(0x0188,0x0189,expected:bytes)" in src
+assert "UEBoomMenu(model:model)" in src and "ContentView(model:model)" in src
+assert "LazyVStack(alignment: .leading, spacing: 14)" in src

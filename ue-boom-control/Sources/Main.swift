@@ -1237,14 +1237,14 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             if ok, let raw = replies[0x0164]?.first { self.soundRequest = raw == 1 }
             if let raw = replies[0x018f]?.first { self.mobileInfo["Volume"] = "\(raw)/31" }
             if let raw = replies[0x0192]?.first { self.mobileInfo["Volume"] = "\(raw)/15" }
-            if ok, let raw = replies[0x0178]?.first { self.mobileInfo["EQ"] = ["Out Loud","Vocal","Intimate","Bass Boost","Custom"][Int(raw)] }
+            if ok, let raw = replies[0x0178]?.first, raw <= 4 { self.mobileInfo["EQ"] = ["Out Loud","Vocal","Intimate","Bass Boost","Custom"][Int(raw)] }
             if let raw = replies[0x0189] { self.mobileInfo["Bands"] = raw.prefix(5).map { String(Int8(bitPattern: $0)) }.joined(separator: " · ") }
             if let raw = replies[0x0161]?.first { self.mobileInfo["VoiceLanguage"] = String(raw) }
             if let raw = replies[0x0197], raw.count == 2 { self.mobileInfo["VoiceMask"] = String(Int(raw[0])*256+Int(raw[1])) }
             if let raw = replies[0x01b8]?.first { self.mobileInfo["Standby"] = raw == 1 ? L("Bật", "On") : L("Tắt", "Off") }
             if let raw = replies[0x0415] { self.mobileInfo["PartyUp"] = "\(raw[0]) / 0x\(String(raw[1], radix:16))" }
             if !silent { self.mobileInfo["Status"] = message; self.say("\(label): \(message)") }
-            self.refreshClassic(quiet: true)
+            self.refreshClassicInBackground()
             complete?(ok,replies)
         })
         classicSession = session; session.start()
@@ -1312,6 +1312,38 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         runMobileLegacy(profile + [.read(0x0177,0x0178),.read(0x0188,0x0189),
             .write(0x018a,bytes),.write(0x0179,[4]),.read(0x0177,0x0178,expected:[4]),
             .read(0x0188,0x0189,expected:bytes)],label:L("Áp dụng EQ Custom", "Apply custom EQ"))
+    }
+    // Keep the existing verified firmware allowlist. Native preset IDs are
+    // not the same as the eight-page display order used by Mobile LAB.
+    @discardableResult
+    func runGraphEQ(page:Int?, bands:[Int], completion:@escaping(Bool,Int?,[Int]?) -> Void) -> Bool {
+        guard !captureMode, ready, confirmedConnected, !working, !scanning, !actionCooling,
+              powerTransition == nil, classicDevices[classicSelected] != nil else{return false}
+        let steps:[MobileLegacyPlan.Step]
+        if let page {
+            guard (0..<8).contains(page), bands.count==5, bands.allSatisfy({(-128...127).contains($0)}),
+                  let profile=exactMobileProfile("BOOM 3","1.4.38") ?? exactMobileProfile("MEGABOOM 3","1.6.45") else{return false}
+            if page<4{
+                let id=UInt8(MacEQScale.pagePresets[page])
+                steps=profile+[.read(0x0177,0x0178),.write(0x0179,[id]),.read(0x0177,0x0178,expected:[id])]
+            }else{
+                let bytes=bands.map{UInt8(bitPattern:Int8($0))}
+                steps=profile+[.read(0x0177,0x0178),.read(0x0188,0x0189),.write(0x018a,bytes),
+                    .write(0x0179,[4]),.read(0x0177,0x0178,expected:[4]),.read(0x0188,0x0189,expected:bytes)]
+            }
+        }else{
+            steps=[.read(0x01be,0x01bf),.read(0x0003,0x0004),.read(0x0177,0x0178),.read(0x0188,0x0189)]
+        }
+        runMobileLegacy(steps,label:L("EQ của loa","Speaker EQ"),silent:true){ok,replies in
+            let preset=replies[0x0178]?.first.map{Int($0)}
+            let values=replies[0x0189].flatMap{raw -> [Int]? in
+                guard raw.count==5 else{return nil}
+                return raw.map{Int(Int8(bitPattern:$0))}
+            }
+            let confirmed=ok && preset.map{(0...4).contains($0)} == true && (preset != 4 || values != nil)
+            completion(confirmed,preset,values)
+        }
+        return true
     }
     func readMobileStandby() {
         guard let profile = exactMobileProfile("BOOM 2","2.4.7") else { return }
@@ -3687,6 +3719,7 @@ private final class StartupWindowPolicy {
 }
 
 private struct UEBoomMenu: View {
+    @ObservedObject var model:Controller
     @Environment(\.openWindow) private var openWindow
     @AppStorage(languageKey) private var language = "en"
     var body: some View {
@@ -3695,6 +3728,8 @@ private struct UEBoomMenu: View {
             NSApp.unhide(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
+        Divider()
+        Button(model.powerTransition ?? (model.wantsOff ? L("Tắt loa","Power off") : L("Bật loa","Power on"))) { model.togglePower() }.disabled(!model.powerActionReady)
         Divider()
         Button(language == "vi" ? "Thoát" : "Quit") { NSApp.terminate(nil) }
     }
@@ -3773,7 +3808,8 @@ struct ContentView: View {
     @StateObject private var appUpdater = MacPreviewUpdater()
     @StateObject private var startupPreferences = StartupPreferences()
     @StateObject private var appearanceState = SpeakerAppearanceState()
-    @StateObject private var model = Controller()
+    @ObservedObject private var model:Controller
+    init(model:Controller = Controller()){_model=ObservedObject(wrappedValue:model)}
     @StateObject private var media = SystemMediaController()
     @StateObject private var localMediaKeys = LocalMediaKeys()
     @StateObject private var speakerVolume = DirectSpeakerVolumeController()
@@ -3932,6 +3968,13 @@ struct ContentView: View {
             }
             Spacer(minLength: 8)
             Label(model.ready ? L("Bluetooth sẵn sàng", "Bluetooth ready") : L("Bluetooth chưa sẵn sàng", "Bluetooth unavailable"), systemImage: model.ready ? "checkmark.circle.fill" : "exclamationmark.circle").font(.system(size: 11)).foregroundStyle(model.ready ? green : Color.orange)
+            Button{model.togglePower()}label:{
+                Image(systemName:"power").font(.system(size:16)).frame(width:30,height:30)
+                    .background(RoundedRectangle(cornerRadius:7).fill(violet.opacity(0.08)))
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(violet).disabled(!model.powerActionReady)
+                .help(model.powerTransition ?? (model.wantsOff ? L("Tắt loa","Power off") : L("Bật loa","Power on")))
+                .accessibilityLabel(model.wantsOff ? L("Tắt loa","Power off") : L("Bật loa","Power on"))
             Button {
                 // Present immediately, without the press-scale layout animation.
                 model.scheduleOpen = false
@@ -4248,7 +4291,7 @@ struct ContentView: View {
                 Picker(L("Ngôn ngữ", "Language"), selection: $language) { ForEach(ExtraUILanguage.choices.map { $0.0 }, id: \.self) { code in Text(ExtraUILanguage.name(code)).tag(code) } }.labelsHidden().frame(width: 150)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     appUpdateSettings
                     Button {
                         appearanceState.expanded.toggle()
@@ -4489,24 +4532,23 @@ struct ContentView: View {
             Button(L("Đọc thông tin loa", "Read speaker information")) { model.readMobileInfo() }
         }.font(.system(size: 12)).disabled(model.working || !model.confirmedConnected).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
     }
+    @State private var eqExpanded=false
     private var speakerEQSettings: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            heading(L("EQ của loa","Speaker EQ"), "slider.horizontal.3")
-            HStack {
-                Button(L("Đọc preset EQ", "Read EQ preset")) { model.readMobileEQ(false) }
-                Button(L("Đọc EQ 5 dải", "Read five EQ bands")) { model.readMobileEQ(true) }
+        VStack(alignment:.leading,spacing:8){
+            Button{
+                eqExpanded.toggle()
+            }label:{
+                HStack{
+                    heading(L("EQ của loa","Speaker EQ"),"slider.horizontal.3")
+                    Spacer()
+                    Image(systemName:eqExpanded ? "chevron.up":"chevron.down")
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if eqExpanded || (captureMode && ["speaker-eq","settings-full"].contains(captureArg("--page") ?? "")){
+                MacCustomEQPanel(model:model).id(model.classicSelected)
             }
-            if let value = model.mobileInfo["EQ"] { Text(value).foregroundStyle(muted) }
-            if let bands = model.mobileInfo["Bands"] { Text(bands).font(.caption).foregroundStyle(muted) }
-            if model.mobileEQWritable {
-                Menu(L("Preset EQ", "EQ preset")) {
-                    ForEach(0..<4, id: \.self) { i in
-                        Button(["Out Loud","Vocal","Intimate","Bass Boost"][i]) { model.setMobilePreset(UInt8(i)) }
-                    }
-                }
-                MacCustomEQPanel(model: model).id(model.classicSelected)
-            }
-        }.font(.system(size: 12)).disabled(model.working || !model.confirmedConnected).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
+        }.font(.system(size:12)).padding(9).background(RoundedRectangle(cornerRadius:8).fill(panel))
+        .onDisappear{eqExpanded=false}
     }
     private var musicLEDSettings: some View {
         VStack(alignment:.leading,spacing:8){
@@ -4533,21 +4575,7 @@ struct ContentView: View {
                     speakerVoicePickerContent
                 }
         }.font(.system(size: 12)).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
-        .task(id: model.classicSelected) {
-            guard !captureMode else { return }
-            // Let the settings popover render before initiating a passive
-            // language read; cancellation on dismissal prevents a late read.
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            guard !Task.isCancelled, model.advanced else { return }
-            for _ in 0..<20 {
-                guard !Task.isCancelled, model.advanced else { return }
-                if model.mobileVoiceWritable && model.confirmedConnected && !model.working && !model.scanning && !model.actionCooling {
-                    model.readMobileVoice()
-                    return
-                }
-                try? await Task.sleep(nanoseconds: 500_000_000)
-            }
-        }
+
     }
     private var speakerVoicePickerContent: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -4863,7 +4891,7 @@ struct ContentView: View {
             // The dedicated volumeClock already refreshes the Mac output.
             speakerVolume.configure(model)
             model.pollQueuedSound()
-            model.pollMobileInfo()
+            if !model.advanced { model.pollMobileInfo() }
             model.pollSchedules(media: media, speakerVolume: speakerVolume, macVolume: macVolume)
             // A background RFCOMM read toggles classicBusy and disables native
             // settings controls. Defer only passive reads while editing settings.
@@ -4881,9 +4909,10 @@ struct ContentView: View {
     }
 }
 struct UEBoomControlApp: App {
+    @StateObject private var model=Controller()
     var body: some Scene {
-        Window("UE Boom Control", id: "main") { ContentView() }.windowResizability(.contentSize)
-        MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2") { UEBoomMenu() }
+        Window("UE Boom Control", id: "main") { ContentView(model:model) }.windowResizability(.contentSize)
+        MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2") { UEBoomMenu(model:model) }
     }
 }
 
@@ -4894,49 +4923,214 @@ struct UEBoomControlApp: App {
 }
 
 
-private final class MacCustomEQDraft: ObservableObject {
-    @Published var slot = 1
-    @Published var name = captureMode ? L("Bass buổi tối", "Evening bass") : "CUSTOM 1"
-    @Published var bands = captureMode ? [42,20,0,-12,26] : [0,0,0,0,0]
+private enum MacEQScale {
+    static let pagePresets=[0,3,2,1]
+    static let labels=["Signature","Podcast/Vocal","Cramped Spaces","Bass Boost"]
+    static let previews=[[0,0,0,0,0],[-75,0,25,50,25],[0,-25,-75,0,0],[50,75,0,-75,-75]]
+    static func db(_ raw:Int)->Double{Double(raw)*15/Double(raw<0 ? 128:127)}
+    static func raw(_ db:Double)->Int{
+        let value=min(15,max(-15,db))
+        return min(127,max(-128,Int((value*Double(value<0 ? 128:127)/15).rounded())))
+    }
 }
 private struct MacCustomEQPanel: View {
-    @ObservedObject var model: Controller
-    @StateObject private var draft = MacCustomEQDraft()
-    private func key(_ kind: String) -> String { "mobile.eq." + model.classicSelected + "." + String(draft.slot) + "." + kind }
-    private func load() {
-        guard !captureMode else { return }
-        draft.name = UserDefaults.standard.string(forKey:key("name")) ?? "CUSTOM " + String(draft.slot)
-        let values = UserDefaults.standard.array(forKey:key("bands")) as? [Int] ?? []
-        draft.bands = values.count == 5 && values.allSatisfy { (-128...127).contains($0) } ? values : [0,0,0,0,0]
+    @ObservedObject var model:Controller
+    @Environment(\.speakerAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var page=4
+    @State private var lastSlot=1
+    @State private var bands=[0,0,0,0,0]
+    @State private var name=""
+    @State private var renaming=false
+    @State private var alive=false
+    @State private var revision=0
+    @State private var confirmedRevision = -1
+    @State private var inFlight=false
+    @State private var initialRead=true
+    @State private var pendingPage:Int?
+    @State private var pendingBands=[Int]()
+    @State private var deadline=Date.distantPast
+    @State private var status=""
+    @State private var gestureMode=0
+    @State private var activeBand:Int?
+    @State private var dragOrigin=[Int]()
+    @State private var generation=UUID()
+    private let clock=Timer.publish(every:0.25,on:.main,in:.common).autoconnect()
+    private var slot:Int{page-3}
+    private func key(_ kind:String,_ slot:Int)->String{"mobile.eq."+model.classicSelected+"."+String(slot)+"."+kind}
+    private var pageKey:String{"mobile.eq."+model.classicSelected+".page"}
+    private var slotKey:String{"mobile.eq."+model.classicSelected+".lastSlot"}
+    private func savedName(_ slot:Int)->String{UserDefaults.standard.string(forKey:key("name",slot)) ?? "CUSTOM "+String(slot)}
+    private var title:String{page<4 ? MacEQScale.labels[MacEQScale.pagePresets[page]]:savedName(slot)}
+    private func values(_ target:Int,fallback:[Int])->[Int]{
+        if target<4{return MacEQScale.previews[MacEQScale.pagePresets[target]]}
+        let stored=UserDefaults.standard.array(forKey:key("bands",target-3)) as? [Int] ?? []
+        return stored.count==5 && stored.allSatisfy{(-128...127).contains($0)} ? stored:fallback
     }
-    private func saveName() {
-        let clean = draft.name.trimmingCharacters(in:.whitespacesAndNewlines)
-        draft.name = clean.isEmpty || clean.unicodeScalars.contains(where:{CharacterSet.controlCharacters.contains($0)}) ? "CUSTOM " + String(draft.slot) : String(clean.prefix(40))
-        UserDefaults.standard.set(draft.name,forKey:key("name"))
+    private func saveSlot(){
+        guard page>=4,!model.classicSelected.isEmpty,!captureMode else{return}
+        lastSlot=slot
+        UserDefaults.standard.set(lastSlot,forKey:slotKey)
+        UserDefaults.standard.set(bands,forKey:key("bands",slot))
     }
-    var body: some View {
-        VStack(alignment:.leading,spacing:6) {
-            Picker("Custom EQ",selection:$draft.slot) {
-                ForEach(1...4,id:\.self) { Text("Custom " + String($0)).tag($0) }
-            }.pickerStyle(.segmented)
-            HStack {
-                TextField(L("Tên EQ","EQ name"),text:$draft.name)
-                Button(L("Lưu tên","Save name")) { saveName() }
+    private func submit(){
+        guard !captureMode else{return}
+        revision+=1;confirmedRevision = -1
+        initialRead=false;pendingPage=page;pendingBands=bands;deadline=Date().addingTimeInterval(20)
+        status=L("Đang áp dụng…","Applying…")
+    }
+    private func select(_ target:Int){
+        let next=(target+8)%8
+        let nextBands=values(next,fallback:bands)
+        withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)){page=next;bands=nextBands}
+        if page>=4{saveSlot()}
+        submit()
+    }
+    private func begin(){
+        alive=true;generation=UUID()
+        if captureMode{page=4;bands=[42,20,0,-12,26];status=L("Dữ liệu minh họa CI","CI sample data");return}
+        lastSlot=max(1,min(4,UserDefaults.standard.integer(forKey:slotKey)))
+        page=max(0,min(7,UserDefaults.standard.integer(forKey:pageKey)))
+        bands=values(page,fallback:[0,0,0,0,0]);initialRead=true;pendingPage=nil
+        revision=0;confirmedRevision = -1;inFlight=false
+        status=L("Đang đọc EQ…","Reading EQ…");deadline=Date().addingTimeInterval(20)
+    }
+    private func pump(){
+        guard alive,!captureMode,!inFlight,activeBand==nil,initialRead || pendingPage != nil else{return}
+        if Date()>deadline{
+            pendingPage=nil;initialRead=false;confirmedRevision = -1
+            status=L("Bluetooth bận hoặc chưa kết nối · thử lại","Bluetooth busy or disconnected · retry")
+            return
+        }
+        guard model.confirmedConnected,!model.working,!model.scanning,!model.actionCooling,model.powerTransition==nil else{return}
+        let request=pendingPage, requestBands=pendingBands, rev=revision, token=generation
+        if request != nil && !model.mobileEQWritable{
+            // Obtain fresh model/firmware proof before attempting any write.
+            if model.mobileInfo["Firmware"] != nil && model.mobileInfo["Model"] != nil {
+                pendingPage=nil;initialRead=false;confirmedRevision = -1
+                status=L("Firmware chưa hỗ trợ ghi EQ","Firmware does not support EQ writes")
+                return
             }
-            ForEach(0..<5,id:\.self) { i in
-                HStack {
-                    Text(["Bass","Low Mid","Mid","High Mid","Treble"][i]).frame(width:66,alignment:.leading)
-                    Slider(value:Binding(get:{Double(draft.bands[i])},set:{draft.bands[i]=Int($0.rounded())}),in:-128...127,step:1)
-                    Text(String(format:"%+.1f",Double(draft.bands[i])*15/(draft.bands[i]<0 ? 128 : 127))).monospacedDigit().frame(width:44)
+            let accepted=model.runGraphEQ(page:nil,bands:[]){ok,_,_ in
+                guard alive,generation==token else{return}
+                inFlight=false
+                if !ok{pendingPage=nil;status=L("Không đọc được EQ","Could not read EQ")}
+            }
+            inFlight=accepted;return
+        }
+        let accepted=model.runGraphEQ(page:request,bands:requestBands){ok,preset,readBands in
+            guard alive,generation==token else{return}
+            inFlight=false
+            guard rev==revision else{return}
+            if ok,let preset{
+                if request==nil{
+                    page=MacEQScale.pagePresets.firstIndex(of:preset) ?? (3+lastSlot)
+                    bands=preset==4 ? (readBands ?? bands):values(page,fallback:bands)
+                }else if preset==4,let readBands{bands=readBands}
+                UserDefaults.standard.set(page,forKey:pageKey)
+                confirmedRevision=revision;status=L("Loa đã xác nhận","Speaker confirmed")
+            }else{
+                confirmedRevision = -1
+                status=L("Chưa xác nhận EQ · thử lại","EQ not confirmed · retry")
+            }
+        }
+        if accepted{inFlight=true;initialRead=false;pendingPage=nil}
+    }
+    private func point(_ i:Int,_ size:CGSize)->CGPoint{
+        let width=max(1,size.width-48),height=max(1,size.height-36)
+        return CGPoint(x:24+width*CGFloat(i)/4,y:8+height*CGFloat((15-MacEQScale.db(bands[i]))/30))
+    }
+    private var graph:some View{
+        GeometryReader{geo in
+            let size=geo.size
+            ZStack{
+                Canvas{context,canvas in
+                    for value in [-15,0,15]{
+                        let y=8+max(1,canvas.height-36)*CGFloat(15-value)/30
+                        var line=Path();line.move(to:CGPoint(x:24,y:y));line.addLine(to:CGPoint(x:canvas.width-24,y:y))
+                        context.stroke(line,with:.color(.secondary.opacity(value==0 ? 0.55:0.23)),lineWidth:1)
+                    }
+                    var curve=Path();curve.move(to:point(0,canvas))
+                    for i in 1..<5{
+                        let a=point(i-1,canvas),b=point(i,canvas),mid=(a.x+b.x)/2
+                        curve.addCurve(to:b,control1:CGPoint(x:mid,y:a.y),control2:CGPoint(x:mid,y:b.y))
+                    }
+                    context.stroke(curve,with:.color(accent),style:StrokeStyle(lineWidth:2.5,lineCap:.round,lineJoin:.round))
+                    for i in 0..<5{
+                        let p=point(i,canvas)
+                        let node=Path(ellipseIn:CGRect(x:p.x-6,y:p.y-6,width:12,height:12))
+                        context.fill(node,with:.color(accent))
+                        context.stroke(node,with:.color(.white.opacity(0.8)),lineWidth:1)
+                        let label=Text(String(format:"%+.1f",MacEQScale.db(bands[i]))).font(.system(size:10,weight:.medium))
+                        context.draw(label,at:CGPoint(x:p.x,y:min(canvas.height-32,max(7,p.y-13))))
+                        context.draw(Text(["Bass","Low Mid","Mid","High Mid","Treble"][i]).font(.system(size:9)),at:CGPoint(x:p.x,y:canvas.height-10))
+                    }
+                }
+                Color.clear.contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance:5,coordinateSpace:.local)
+                        .onChanged{value in
+                            if gestureMode==0{
+                                let x=abs(value.translation.width),y=abs(value.translation.height)
+                                if x>y*1.2{gestureMode=1;return}
+                                let nearest=(0..<5).min{abs(point($0,size).x-value.startLocation.x)<abs(point($1,size).x-value.startLocation.x)} ?? 0
+                                let p=point(nearest,size)
+                                guard abs(p.x-value.startLocation.x)<25,abs(p.y-value.startLocation.y)<30 else{gestureMode=1;return}
+                                gestureMode=2;activeBand=nearest;dragOrigin=bands
+                                if page<4{page=3+lastSlot}
+                                revision+=1;confirmedRevision = -1;pendingPage=nil;initialRead=false
+                            }
+                            if gestureMode==2,let i=activeBand{
+                                let height=max(1,size.height-36)
+                                bands[i]=MacEQScale.raw(15-30*Double((value.location.y-8)/height))
+                            }
+                        }.onEnded{value in
+                            if gestureMode==2{saveSlot();activeBand=nil;submit()}
+                            else if abs(value.translation.width)>28 && abs(value.translation.width)>abs(value.translation.height){select(page+(value.translation.width<0 ? 1:-1))}
+                            gestureMode=0;activeBand=nil
+                        })
+            }
+        }.frame(height:190).accessibilityLabel(L("Biểu đồ EQ 5 dải","Five-band EQ graph"))
+    }
+    var body:some View{
+        VStack(spacing:9){
+            HStack{
+                Button{select(page-1)}label:{Image(systemName:"chevron.left")}.buttonStyle(.plain)
+                Spacer()
+                Text(title).font(.headline)
+                if confirmedRevision==revision{Image(systemName:"checkmark.circle.fill").foregroundStyle(accent).accessibilityLabel(L("Loa đã xác nhận EQ","Speaker confirmed EQ"))}
+                Spacer()
+                Button{select(page+1)}label:{Image(systemName:"chevron.right")}.buttonStyle(.plain)
+            }
+            graph
+            HStack(spacing:8){
+                ForEach(0..<8,id:\.self){i in
+                    Button{select(i)}label:{Circle().fill(i==page ? accent:Color.secondary.opacity(0.45)).frame(width:8,height:8).padding(3)}.buttonStyle(.plain).accessibilityLabel(String(i+1))
                 }
             }
-            HStack {
-                Button(L("Lưu Custom","Save custom")) { saveName(); UserDefaults.standard.set(draft.bands,forKey:key("bands")) }
-                Button(L("Áp dụng","Apply")) {
-                    saveName(); UserDefaults.standard.set(draft.bands,forKey:key("bands")); model.applyMobileCustomEQ(draft.bands)
+            HStack{
+                Button(L("Đổi tên Custom","Rename Custom")){name=savedName(slot);renaming=true}.disabled(page<4)
+                Spacer()
+                Button{revision+=1;confirmedRevision = -1;pendingPage=nil;initialRead=true;deadline=Date().addingTimeInterval(20);status=L("Đang đọc EQ…","Reading EQ…")}label:{Image(systemName:"arrow.clockwise")}.disabled(inFlight || !model.confirmedConnected).help(L("Đọc EQ","Read EQ"))
+            }
+            if renaming{
+                HStack{
+                    TextField(L("Tên EQ","EQ name"),text:$name)
+                    Button(L("Lưu tên","Save name")){
+                        let cleaned=name.trimmingCharacters(in:.whitespacesAndNewlines)
+                        if !cleaned.unicodeScalars.contains(where:{CharacterSet.controlCharacters.contains($0)}){
+                            if cleaned.isEmpty{UserDefaults.standard.removeObject(forKey:key("name",slot))}
+                            else{UserDefaults.standard.set(String(cleaned.prefix(40)),forKey:key("name",slot))}
+                        }
+                        renaming=false
+                    }.disabled(page<4)
+                    Button(L("Hủy","Cancel")){renaming=false}
                 }
             }
-        }.onAppear { load() }.onChange(of:draft.slot) { _ in load() }
+            Text(status).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(L("Vuốt ngang đổi EQ · kéo điểm để tự lưu Custom","Swipe to change EQ · drag points to save Custom")).font(.caption).foregroundStyle(.secondary)
+            Text("±15 dB").font(.caption2).foregroundStyle(.secondary).help(L("Thang quy đổi hiển thị, không phải dB đo thực tế","Normalized display scale, not measured acoustic dB"))
+        }.onAppear{begin()}.onDisappear{alive=false;generation=UUID();pendingPage=nil}
+            .onReceive(clock){_ in pump()}
     }
 }
 
