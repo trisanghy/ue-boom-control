@@ -185,3 +185,27 @@ Mac tự build bằng Apple Command Line Tools/Xcode: `bash ue-boom-control/scri
 
 ## Quyền riêng tư và ghi nhận
 Ứng dụng không yêu cầu tài khoản; dữ liệu lựa chọn loa, lịch và lịch sử pin lưu cục bộ. GitHub được dùng để tải ảnh và bản cập nhật. Quyền Bluetooth, media, micro và chạy nền chỉ phục vụ chức năng tương ứng. Không đăng log có MAC, serial hoặc nội dung riêng tư. Ultimate Ears và Logitech là thương hiệu của chủ sở hữu tương ứng; đây không phải ứng dụng chính thức của Logitech.
+
+## Cài đặt Stable mới nhất — macOS / Windows
+
+Chỉ cài bản phát hành Stable công khai; không chọn Lab, Preview hoặc artifact CI. Các trình cài kiểm tra SHA-256 trước khi thay thế ứng dụng. Thoát ứng dụng trước khi cài.
+
+**macOS · Apple Silicon**
+
+```bash
+/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install-mac-stable.sh -o "$p"; /bin/bash "$p"'
+```
+
+**Windows:** chưa phát hành bản Stable cho nền tảng này; không sử dụng bản macOS hoặc mobile thay thế.
+
+[GitHub Releases](https://github.com/trisanghy/ue-boom-control/releases)
+
+## Hệ sinh thái Trisanghy
+
+- [Open Media Player](https://github.com/trisanghy/open-media-player) — Trình phát nhạc và quản lý thư viện
+- [Open IPTV Pro](https://github.com/trisanghy/open-iptv-pro) — Xem truyền hình trực tuyến
+- [Keep Screen On](https://github.com/trisanghy/keep-screen-on-apps-schedule) — Quản lý màn hình và lịch trình
+- [UE BOOM Control](https://github.com/trisanghy/ue-boom-control) — Quản lý và điều khiển loa
+- [Open Clipboard Pro](https://github.com/trisanghy/open-clipboard-pro) — Lịch sử và đồng bộ clipboard
+
+[Danh mục lệnh cài Stable dùng chung](https://github.com/trisanghy/open-clipboard-pro/blob/main/docs/ecosystem-credits.json)
