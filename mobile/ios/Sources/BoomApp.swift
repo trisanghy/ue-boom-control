@@ -1306,6 +1306,7 @@ struct Home: View {
                 Text(tr("Phát triển bởi Nguyễn Trí Sang · trisanghy")).font(.caption)
                 action("Website", detail: "trisanghy.github.io") { open("https://trisanghy.github.io/") }
                 action("GitHub") { open("https://github.com/trisanghy/ue-boom-control") }
+                MobileEcosystemCredits(vietnamese: AppLanguage.normalize(appLanguage) == "vi")
                 action("Đóng góp / Pull request") { open("https://github.com/trisanghy/ue-boom-control/pulls") }
                 ShareLink(item: URL(string: "https://github.com/trisanghy/ue-boom-control")!) { Label(tr("Chia sẻ ứng dụng"), systemImage: "square.and.arrow.up") }.padding(12)
             }
@@ -1481,3 +1482,85 @@ struct Home: View {
     }
 }
 @main struct BoomApp: App { var body: some Scene { WindowGroup { Home() } } }
+
+private struct MobileEcosystemCredits: View {
+    let vietnamese: Bool
+    @State private var expanded = false
+    @State private var selected: String? = nil
+    @State private var copied = ""
+    private struct CreditsApp {
+        let name, repo, icon, vi, en, home: String
+        let mac, win: String?
+        init(_ name:String,_ repo:String,_ icon:String,_ vi:String,_ en:String,_ home:String,_ mac:String?,_ win:String?) {
+            self.name=name; self.repo=repo; self.icon=icon; self.vi=vi; self.en=en; self.home=home; self.mac=mac; self.win=win
+        }
+    }
+    private let apps: [CreditsApp] = [
+        CreditsApp("Open Media Player", "open-media-player", "music.note", "Trình phát nhạc và quản lý thư viện", "Media player and library", "https://trisanghy.github.io/#du-an", "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-media-player/main/open-media-player/install-mac-stable.sh -o \"$p\"; /bin/bash \"$p\"'", "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-media-player/main/open-media-player/install-windows-stable.ps1').Content))\""),
+        CreditsApp("Open IPTV Pro", "open-iptv-pro", "tv", "Xem truyền hình trực tuyến", "Online television", "https://trisanghy.github.io/projects/open-iptv-pro/", "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o \"$p\"; /bin/bash \"$p\" electron'", "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition electron\""),
+        CreditsApp("Keep Screen On", "keep-screen-on-apps-schedule", "display", "Quản lý màn hình và lịch trình", "Screen and schedule management", "https://trisanghy.github.io/projects/open-awake/", "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_MAC_STABLE.sh -o \"$p\"; /bin/bash \"$p\"'", "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_WINDOWS_STABLE.ps1').Content))\""),
+        CreditsApp("UE BOOM Control", "ue-boom-control", "speaker.wave.2", "Quản lý và điều khiển loa", "Speaker control", "https://trisanghy.github.io/ue/", "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install-mac-stable.sh -o \"$p\"; /bin/bash \"$p\"'", nil),
+        CreditsApp("Open Clipboard Pro", "open-clipboard-pro", "clipboard", "Lịch sử và đồng bộ clipboard", "Clipboard history and sync", "https://trisanghy.github.io/projects/open-clipboard-pro/", "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/macos.sh -o \"$p\"; /bin/bash \"$p\" --stable'", "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/windows.ps1').Content))\"")
+    ]
+    private func t(_ vi:String,_ en:String)->String { vietnamese ? vi : en }
+    private func header(_ title:String,_ icon:String,_ open:Bool,_ action:@escaping ()->Void)->some View {
+        Button(action:action) {
+            HStack(spacing:10) {
+                Image(systemName:icon).frame(width:24)
+                Text(title).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                Spacer(minLength:4)
+                Image(systemName:open ? "chevron.down" : "chevron.right").font(.caption)
+            }.padding(12).frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                .background(Color.primary.opacity(0.08),in:RoundedRectangle(cornerRadius:10))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+    private func link(_ title:String,_ address:String)->some View {
+        Link(destination:URL(string:address)!) { Label(title,systemImage:"arrow.up.right").font(.subheadline).padding(.vertical,5) }
+    }
+    private func install(_ platform:String,_ command:String?)->some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(platform+" · Stable").font(.caption.weight(.semibold))
+            if let command=command {
+                Button {
+                    UIPasteboard.general.string=command; copied=command
+                } label: {
+                    Label(copied==command ? t("Đã sao chép","Copied") : t("Sao chép lệnh","Copy command"),systemImage:"doc.on.doc").font(.subheadline)
+                }.buttonStyle(.bordered)
+                Text(platform=="macOS" ? t("Trên máy Mac: mở Terminal bằng ⌘ + Space. Gửi lệnh đã sao chép sang máy Mac, dán bằng ⌘ + V, nhấn Return và làm theo thông báo.","On your Mac: open Terminal with ⌘ + Space. Transfer the copied command to your Mac, paste with ⌘ + V, press Return and follow the prompts.") : t("Trên PC: mở Start và tìm Windows PowerShell. Gửi lệnh đã sao chép sang PC, dán bằng Ctrl + V, nhấn Enter và làm theo thông báo.","On your PC: open Start and search for Windows PowerShell. Transfer the copied command to the PC, paste with Ctrl + V, press Enter and follow the prompts.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            } else {
+                Text(t("Chưa có lệnh cài cho nền tảng này","No installation command for this platform")).font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(10).frame(maxWidth:.infinity,alignment:.leading).background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:8))
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            header(t("Credits & Khám phá ứng dụng","Credits & Discover apps"),"info.circle",expanded) {
+                expanded.toggle(); if !expanded { selected=nil }
+            }
+            if expanded {
+                Text("Developed by Trisanghy").font(.caption).foregroundStyle(.secondary)
+                HStack { link("GitHub","https://github.com/trisanghy"); link(t("Trang chủ","Homepage"),"https://trisanghy.github.io/") }
+                ForEach(apps,id:\.repo) { app in
+                    header(app.name,app.icon,selected==app.repo) { selected=selected==app.repo ? nil : app.repo }
+                    if selected==app.repo {
+                        VStack(alignment:.leading,spacing:6) {
+                            Text(t(app.vi,app.en)).font(.caption).foregroundStyle(.secondary)
+                            link("GitHub","https://github.com/trisanghy/"+app.repo)
+                            link(t("Trang chủ","Homepage"),app.home)
+                            link("GitHub Releases","https://github.com/trisanghy/"+app.repo+"/releases")
+                            if app.repo=="open-iptv-pro" {
+                                link(t("Mở bản Web trên điện thoại","Open mobile Web player"),"https://trisanghy.github.io/open-iptv-pro/")
+                            }
+                            if app.repo=="ue-boom-control" || app.repo=="open-iptv-pro" {
+                                Text(t("Android: nếu Releases có APK tương thích, tải và mở APK rồi làm theo hướng dẫn hệ thống. iOS: chỉ dùng phương thức cài đặt được hỗ trợ và gói IPA đã ký hợp lệ; không chạy lệnh máy tính trên điện thoại.","Android: if Releases provides a compatible APK, download and open it, then follow system prompts. iOS: use a supported installation method and a validly signed IPA; desktop commands do not run on phones.")).font(.caption).foregroundStyle(.secondary)
+                            }
+                            install("macOS",app.mac)
+                            install("Windows",app.win)
+                        }.padding(.horizontal,4)
+                    }
+                }
+            }
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+}
