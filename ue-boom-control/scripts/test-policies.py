@@ -421,3 +421,11 @@ with tempfile.TemporaryDirectory() as tmp:
     f=Path(tmp)/'Policies.swift'; f.write_text(code)
     subprocess.run(['swiftc',str(f),'-o',str(Path(tmp)/'tests')],check=True)
     subprocess.run([str(Path(tmp)/'tests')],check=True)
+
+# UI responsiveness: polling must not synchronously enumerate Bluetooth on the UI thread.
+assert 'model.refreshClassicInBackground()' in src
+assert 'classicDiscoveryQueue.async' in src and 'self.classicDiscoveryGeneration == generation' in src
+assert 'self.classicSelected == selection' in src and 'self.applyClassic(snapshot, quiet: true)' in src
+assert 'scroll.scrollerStyle = .overlay' in src and 'scroll.scrollerKnobStyle = .light' in src
+assert '.background(RoundedOverlayScroller().frame(width: 0, height: 0).allowsHitTesting(false))' in src
+assert 'guard !Task.isCancelled, model.advanced else { return }' in src

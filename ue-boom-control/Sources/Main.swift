@@ -1078,28 +1078,69 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let ap = a.hint || Self.isUE(a.name), bp = b.hint || Self.isUE(b.name)
         if ap != bp { return ap }; return (a.rssi ?? -999) > (b.rssi ?? -999)
     } }
-    func refreshClassic(quiet: Bool = false) {
+    // Periodic discovery may wait on the Bluetooth daemon. Keep that work
+    // off the UI run loop; explicit action refreshes retain immediate semantics.
+    private struct ClassicSnapshot {
+        let list: [ClassicSpeaker]
+        let other: [ClassicSpeaker]
+        let devices: [String: IOBluetoothDevice]
+        let all: [ClassicSpeaker]
+        let pairedCount: Int
+    }
+    private let classicDiscoveryQueue = DispatchQueue(label: "local.ueboom.control.classic-discovery", qos: .utility)
+    private var classicDiscoveryInFlight = false
+    private var classicDiscoveryGeneration = UUID()
+    private static func collectClassic(selected: String) -> ClassicSnapshot {
         let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
         var list: [ClassicSpeaker] = []; var other: [ClassicSpeaker] = []; var map: [String: IOBluetoothDevice] = [:]; var all: [ClassicSpeaker] = []
         for d in paired {
             let name = d.name ?? "Không tên"
             guard let address = d.addressString, Self.macBytes(address) != nil else { continue }
-            all.append(ClassicSpeaker(id: address, name: name, connected: d.isConnected()))
-            if Self.isUE(name) || address == classicSelected {
-                if !quiet { log(L("Classic: \(name) | \(address) | kết nối=\(d.isConnected())", "Classic: \(name) | \(address) | connected=\(d.isConnected())")) }
-                map[address] = d; list.append(ClassicSpeaker(id: address, name: name, connected: d.isConnected()))
+            let speaker = ClassicSpeaker(id: address, name: name, connected: d.isConnected())
+            all.append(speaker)
+            if Self.isUE(name) || address == selected {
+                map[address] = d; list.append(speaker)
             } else if ["jbl", "harman", "sangean", "speaker", "soundbar"].contains(where: { name.lowercased().contains($0) }) {
-                other.append(ClassicSpeaker(id: address, name: name, connected: d.isConnected()))
+                other.append(speaker)
             }
         }
-        classicDevices = map; if classic != list { classic = list }; if otherAudio != other { otherAudio = other }; pairedSnapshot = all
+        return ClassicSnapshot(list: list, other: other, devices: map, all: all, pairedCount: paired.count)
+    }
+    private func applyClassic(_ snapshot: ClassicSnapshot, quiet: Bool) {
+        let list = snapshot.list
+        if !quiet {
+            for d in list { log(L("Classic: \(d.name) | \(d.id) | kết nối=\(d.connected)", "Classic: \(d.name) | \(d.id) | connected=\(d.connected)")) }
+        }
+        classicDevices = snapshot.devices
+        if classic != list { classic = list }
+        if otherAudio != snapshot.other { otherAudio = snapshot.other }
+        pairedSnapshot = snapshot.all
         if !working && !list.contains(where: { $0.id == classicSelected }) {
             let connected = list.filter { $0.connected || audioConnectedIDs.contains($0.id) }
             classicSelected = connected.count == 1 ? connected[0].id : list.count == 1 ? list[0].id : ""
         }
         reconcileConnection()
         refreshAudioOutputs()
-        if !quiet { log(L("Classic: \(paired.count) thiết bị ghép đôi, \(list.count) loa UE theo tên.", "Classic: \(paired.count) paired devices, \(list.count) UE name matches.")) }
+        if !quiet { log(L("Classic: \(snapshot.pairedCount) thiết bị ghép đôi, \(list.count) loa UE theo tên.", "Classic: \(snapshot.pairedCount) paired devices, \(list.count) UE name matches.")) }
+    }
+    func refreshClassic(quiet: Bool = false) {
+        classicDiscoveryGeneration = UUID()
+        applyClassic(Self.collectClassic(selected: classicSelected), quiet: quiet)
+    }
+    func refreshClassicInBackground() {
+        guard ready, !working, !scanning, !classicDiscoveryInFlight else { return }
+        classicDiscoveryInFlight = true
+        let selection = classicSelected, generation = classicDiscoveryGeneration
+        classicDiscoveryQueue.async { [weak self] in
+            let snapshot = Controller.collectClassic(selected: selection)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.classicDiscoveryInFlight = false
+                guard self.classicDiscoveryGeneration == generation, self.classicSelected == selection,
+                      self.ready, !self.working, !self.scanning else { return }
+                self.applyClassic(snapshot, quiet: true)
+            }
+        }
     }
     // Run HAL discovery off the main thread, publish results on the main queue.
     func refreshAudioOutputs() {
@@ -2961,6 +3002,26 @@ private struct Panel: ViewModifier {
     }
 }
 private extension View { func card() -> some View { modifier(Panel()) } }
+// Use the same native rounded overlay scroller in the dashboard as in settings.
+private struct RoundedOverlayScroller: NSViewRepresentable {
+    final class Probe: NSView {
+        func applyStyle() {
+            guard let scroll = enclosingScrollView else { return }
+            if scroll.scrollerStyle != .overlay { scroll.scrollerStyle = .overlay }
+            if scroll.scrollerKnobStyle != .light { scroll.scrollerKnobStyle = .light }
+        }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            applyStyle()
+            DispatchQueue.main.async { [weak self] in self?.applyStyle() }
+        }
+    }
+    func makeNSView(context: Context) -> Probe { Probe(frame: .zero) }
+    func updateNSView(_ view: Probe, context: Context) {
+        view.applyStyle()
+        DispatchQueue.main.async { [weak view] in view?.applyStyle() }
+    }
+}
 private struct PressFeedback: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -3871,10 +3932,15 @@ struct ContentView: View {
             }
             Spacer(minLength: 8)
             Label(model.ready ? L("Bluetooth sẵn sàng", "Bluetooth ready") : L("Bluetooth chưa sẵn sàng", "Bluetooth unavailable"), systemImage: model.ready ? "checkmark.circle.fill" : "exclamationmark.circle").font(.system(size: 11)).foregroundStyle(model.ready ? green : Color.orange)
-            Button { model.scheduleOpen = false; model.advanced.toggle() } label: {
+            Button {
+                // Present immediately, without the press-scale layout animation.
+                model.scheduleOpen = false
+                model.advanced.toggle()
+            } label: {
                 Image(systemName: "gearshape").font(.system(size: 16)).frame(width: 30, height: 30)
                     .background(RoundedRectangle(cornerRadius: 7).fill(violet.opacity(model.advanced ? 0.23 : 0.08)))
-            }.buttonStyle(PressFeedback()).foregroundStyle(violet).help(L("Cài đặt", "Settings"))
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(violet).help(L("Cài đặt", "Settings"))
             .popover(isPresented: $model.advanced, arrowEdge: .bottom) { settingsPanel.preferredColorScheme(.dark) }
 
         }.padding(.horizontal, 22).frame(height: 58)
@@ -4053,8 +4119,10 @@ struct ContentView: View {
                         ForEach(model.otherAudio) { d in
                             HStack(spacing: 7) { Image(systemName: "hifispeaker"); Circle().fill(model.isConnected(d) ? green : Color.gray).frame(width: 6, height: 6); Text(d.name).lineLimit(1); Spacer() }.font(.system(size: 12)).foregroundStyle(muted).padding(.horizontal, 9).padding(.vertical, 7).help(L("Loa Bluetooth thường; không hỗ trợ giao thức UE", "Other Bluetooth speaker; UE protocol not supported"))
                         }
-                    }
+                    }.padding(.trailing, 9)
+                        .background(RoundedOverlayScroller().frame(width: 0, height: 0).allowsHitTesting(false))
                 }.frame(maxHeight: 100)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
             }
         }
     }
@@ -4467,8 +4535,12 @@ struct ContentView: View {
         }.font(.system(size: 12)).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
         .task(id: model.classicSelected) {
             guard !captureMode else { return }
+            // Let the settings popover render before initiating a passive
+            // language read; cancellation on dismissal prevents a late read.
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled, model.advanced else { return }
             for _ in 0..<20 {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, model.advanced else { return }
                 if model.mobileVoiceWritable && model.confirmedConnected && !model.working && !model.scanning && !model.actionCooling {
                     model.readMobileVoice()
                     return
@@ -4785,7 +4857,7 @@ struct ContentView: View {
         .onReceive(connectionClock) { _ in
             guard !captureMode else { return }
             if model.ready {
-                if !model.working && !model.scanning { model.refreshClassic(quiet: true) }
+                if !model.working && !model.scanning { model.refreshClassicInBackground() }
                 else { model.refreshAudioOutputs() }
             }
             // The dedicated volumeClock already refreshes the Mac output.
