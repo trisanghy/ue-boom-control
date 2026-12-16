@@ -77,16 +77,28 @@ jobs:
           set -euo pipefail
           umask 077
           mkdir -p "$HOME/.android"
+          expected="99a1c5761361183489f60ad953f987de3144a00187da1f3a64df967bd4e7a53f"
+          # Verify each available candidate before selection. A mismatched secret
+          # must not hide a compatible cached key, and vice versa.
           if [ -n "$BOOM_ANDROID_KEYSTORE_BASE64" ]; then
-            printf '%s' "$BOOM_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
-          elif [ -s "$HOME/.android/boom-ci-test.keystore" ]; then
-            cp "$HOME/.android/boom-ci-test.keystore" "$HOME/.android/debug.keystore"
-          else
-            echo "::error::Original signing key unavailable; restore matching BOOM_ANDROID_KEYSTORE_BASE64. Never generate a replacement."
+            printf '%s' "$BOOM_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/boom-secret.keystore" || rm -f "$RUNNER_TEMP/boom-secret.keystore"
+          fi
+          selected=""
+          for candidate in "$RUNNER_TEMP/boom-secret.keystore" "$HOME/.android/boom-ci-test.keystore"; do
+            [ -s "$candidate" ] || continue
+            if keytool -exportcert -keystore "$candidate" -storepass android -alias androiddebugkey > "$RUNNER_TEMP/boom-candidate.der" 2>/dev/null; then
+              digest="$(sha256sum "$RUNNER_TEMP/boom-candidate.der" | cut -d' ' -f1)"
+              if [ "$digest" = "$expected" ]; then selected="$candidate"; break; fi
+            fi
+          done
+          if [ -z "$selected" ]; then
+            echo "::error::No available signing candidate matches the original Android certificate. Publication remains blocked; do not generate a replacement."
             exit 1
           fi
+          cp "$selected" "$HOME/.android/debug.keystore"
+          rm -f "$RUNNER_TEMP/boom-secret.keystore" "$RUNNER_TEMP/boom-candidate.der"
           keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/boom-cert.sha256"
-          test "$(cat "$RUNNER_TEMP/boom-cert.sha256")" = "99a1c5761361183489f60ad953f987de3144a00187da1f3a64df967bd4e7a53f" || { echo "::error::Signing certificate differs from Android 0.4.82. Publication blocked."; exit 1; }
+          test "$(cat "$RUNNER_TEMP/boom-cert.sha256")" = "$expected"
       - name: Build signed Android APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify and package APK
