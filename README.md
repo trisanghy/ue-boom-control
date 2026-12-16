@@ -27,7 +27,9 @@
 <!-- UE_RELEASES_END -->
 
 <!-- UE_BUILD_BEGIN -->
-**Bản CI thành công mới nhất trên nhánh: 0.4.54** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49778581709) · Source `005693782106`
+**Bản CI thành công mới nhất trên nhánh: 0.4.54** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49791650696) · Source `a758bc8eac3f`
+
+*UI capture did not complete for this build; see CI logs. / Chưa hoàn tất chụp ảnh cho bản này.*
 <!-- UE_BUILD_END -->
 
 ### macOS
