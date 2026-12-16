@@ -74,8 +74,8 @@ assert w>=320 and h>=640
 PY
 }
 capture 01-home
-grep -F 'Hẹn giờ' "$out/foreground.xml" >/dev/null
-if grep -F 'Mở giao diện mở rộng' "$out/foreground.xml"; then exit 1; fi
+grep -Eq 'content-desc="(Hẹn giờ|Schedule)"' "$out/foreground.xml"
+if grep -E 'Mở giao diện mở rộng|Open expanded dashboard' "$out/foreground.xml"; then exit 1; fi
 # Use actual artwork bounds instead of fixed screen coordinates.
 swipe_art() {
   local direction="$1"
