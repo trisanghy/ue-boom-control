@@ -6766,6 +6766,70 @@ class MainActivity : Activity() {
         showThemedDialog(dialog)
         scroll.post{if(dialog.isShowing)scroll.scrollTo(0,(cards.getOrNull(current)?.parent as? View)?.top ?: 0)}
     }
+
+    private data class MobileCreditsApp(val name:String,val repo:String,val vi:String,val en:String,val home:String,val mac:String?,val win:String?)
+    private fun mobileEcosystemCredits():LinearLayout {
+        fun t(vi:String,en:String)=if(languageCode()=="vi")vi else en
+        val apps=listOf(
+            MobileCreditsApp("Open Media Player", "open-media-player", "Trình phát nhạc và quản lý thư viện", "Media player and library", "https://trisanghy.github.io/#du-an", "/bin/bash -c 'set -e; p=\$(mktemp); trap \"rm -f \\\"\$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-media-player/main/open-media-player/install-mac-stable.sh -o \"\$p\"; /bin/bash \"\$p\"'", "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-media-player/main/open-media-player/install-windows-stable.ps1').Content))\""),
+            MobileCreditsApp("Open IPTV Pro", "open-iptv-pro", "Xem truyền hình trực tuyến", "Online television", "https://trisanghy.github.io/projects/open-iptv-pro/", "/bin/bash -c 'set -e; p=\$(mktemp); trap \"rm -f \\\"\$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o \"\$p\"; /bin/bash \"\$p\" electron'", "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition electron\""),
+            MobileCreditsApp("Keep Screen On", "keep-screen-on-apps-schedule", "Quản lý màn hình và lịch trình", "Screen and schedule management", "https://trisanghy.github.io/projects/open-awake/", "/bin/bash -c 'set -e; p=\$(mktemp); trap \"rm -f \\\"\$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_MAC_STABLE.sh -o \"\$p\"; /bin/bash \"\$p\"'", "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/keep-screen-on-apps-schedule/main/scripts/INSTALL_WINDOWS_STABLE.ps1').Content))\""),
+            MobileCreditsApp("UE BOOM Control", "ue-boom-control", "Quản lý và điều khiển loa", "Speaker control", "https://trisanghy.github.io/ue/", "/bin/bash -c 'set -e; p=\$(mktemp); trap \"rm -f \\\"\$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install-mac-stable.sh -o \"\$p\"; /bin/bash \"\$p\"'", null),
+            MobileCreditsApp("Open Clipboard Pro", "open-clipboard-pro", "Lịch sử và đồng bộ clipboard", "Clipboard history and sync", "https://trisanghy.github.io/projects/open-clipboard-pro/", "/bin/bash -c 'set -e; p=\$(mktemp); trap \"rm -f \\\"\$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/macos.sh -o \"\$p\"; /bin/bash \"\$p\" --stable'", "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/windows.ps1').Content))\"")
+        )
+        val root=column()
+        val content=column().apply{visibility=View.GONE}
+        val title=t("Credits & Khám phá ứng dụng","Credits & Discover apps")
+        val details=mutableListOf<LinearLayout>()
+        val headers=mutableListOf<Button>()
+        var selected=-1
+        fun header(text:String,action:()->Unit)=button(text,false,action).apply{
+            gravity=Gravity.CENTER_VERTICAL or Gravity.START;setPadding(dp(12),dp(10),dp(12),dp(10))
+            background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x22ffffff),bg(0x18ffffff,10),null)
+            this.text=text
+        }
+        fun link(parent:LinearLayout,text:String,url:String){parent.addBlock(button(text){openProjectLink(url)},4)}
+        fun closeApps(){selected=-1;details.forEach{it.visibility=View.GONE};headers.forEachIndexed{i,b->b.text=apps[i].name+"  ›"}}
+        val top=header(title+"  ›"){
+            val open=content.visibility!=View.VISIBLE
+            content.visibility=if(open)View.VISIBLE else View.GONE
+            (root.getChildAt(0) as Button).text=title+if(open)"  ⌄" else "  ›"
+            if(!open)closeApps()
+        }
+        root.addBlock(top,4);root.addBlock(content,6)
+        content.addBlock(label("Developed by Trisanghy",12f,0xffb6c7ca.toInt()),4)
+        link(content,"GitHub","https://github.com/trisanghy")
+        link(content,t("Trang chủ","Homepage"),"https://trisanghy.github.io/")
+        apps.forEachIndexed{i,app->
+            val detail=column().apply{visibility=View.GONE;setPadding(dp(8),dp(4),dp(8),dp(8))}
+            val head=header(app.name+"  ›"){
+                val open=selected!=i;closeApps()
+                if(open){selected=i;detail.visibility=View.VISIBLE;headers[i].text=app.name+"  ⌄"}
+            }
+            headers.add(head);details.add(detail);content.addBlock(head,8);content.addBlock(detail,0)
+            detail.addBlock(label(t(app.vi,app.en),12f,0xffb6c7ca.toInt()),4)
+            link(detail,"GitHub","https://github.com/trisanghy/"+app.repo)
+            link(detail,t("Trang chủ","Homepage"),app.home)
+            link(detail,"GitHub Releases","https://github.com/trisanghy/"+app.repo+"/releases")
+            if(app.repo=="open-iptv-pro")link(detail,t("Mở bản Web trên điện thoại","Open mobile Web player"),"https://trisanghy.github.io/open-iptv-pro/")
+            if(app.repo=="ue-boom-control"||app.repo=="open-iptv-pro"){
+                detail.addBlock(label(t("Android: nếu Releases có APK tương thích, tải và mở APK rồi làm theo hướng dẫn hệ thống. iOS: chỉ cài IPA đã ký bằng phương thức được hỗ trợ. Không chạy lệnh máy tính trên điện thoại.","Android: if Releases provides a compatible APK, download and open it, then follow system prompts. iOS: install only a validly signed IPA using a supported method. Desktop commands do not run on phones."),12f,0xffb6c7ca.toInt()),6)
+            }
+            for((platform,command) in listOf("macOS" to app.mac,"Windows" to app.win)){
+                detail.addBlock(label(platform+" · Stable",13f,Color.WHITE,true),10)
+                if(command==null){detail.addBlock(label(t("Chưa có lệnh cài cho nền tảng này","No installation command for this platform"),12f,0xffb6c7ca.toInt()),4);continue}
+                detail.addBlock(button(t("Sao chép lệnh","Copy command")){
+                    runCatching{
+                        val clipboard=getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Install command",command))
+                    }.onSuccess{feedback(t("Đã sao chép lệnh","Command copied"))}.onFailure{feedback(t("Không sao chép được","Copy failed"))}
+                },4)
+                detail.addBlock(label(if(platform=="macOS")t("Trên máy Mac: mở Terminal bằng ⌘ + Space. Gửi lệnh đã sao chép sang Mac, dán bằng ⌘ + V, nhấn Return và làm theo thông báo.","On your Mac: open Terminal with ⌘ + Space. Transfer the copied command to your Mac, paste with ⌘ + V, press Return and follow the prompts.") else t("Trên PC: mở Start và tìm Windows PowerShell. Gửi lệnh đã sao chép sang PC, dán bằng Ctrl + V, nhấn Enter và làm theo thông báo.","On your PC: open Start and search for Windows PowerShell. Transfer the copied command to your PC, paste with Ctrl + V, press Enter and follow the prompts."),12f,0xffb6c7ca.toInt()),4)
+            }
+        }
+        return root
+    }
+
     private fun settings(scrollOffset:Int=0){
         stopMagic()
         val box=column().apply{setPadding(dp(14),0,dp(14),dp(14))}
@@ -6854,6 +6918,7 @@ class MainActivity : Activity() {
             tests.addBlock(remove,4)
         }
         val credits=settingsSection(box,"Giới thiệu")
+        credits.addBlock(mobileEcosystemCredits(),6)
         credits.addBlock(label("BOOM Control LAB  •  "+packageManager.getPackageInfo(packageName,0).versionName,16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
