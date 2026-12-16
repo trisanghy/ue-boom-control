@@ -4398,39 +4398,41 @@ private struct TrisanghyEcosystemCredits: View {
     ]
     private func t(_ vi:String,_ en:String)->String { vietnamese ? vi : en }
     var body: some View {
-        DisclosureGroup(isExpanded: $creditsState.expanded) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment:.leading,spacing:8) {
+            Button {
+                creditsState.expanded.toggle()
+            } label: {
+                HStack(spacing:8) {
+                    Image(systemName:"info.circle")
+                    Text(t("Credits & Khám phá ứng dụng","Credits & Discover apps")).fontWeight(.medium)
+                    Spacer(minLength:4)
+                    Image(systemName:creditsState.expanded ? "chevron.down" : "chevron.right").font(.caption)
+                }.padding(.vertical,8).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if creditsState.expanded {
                 Text("Developed by Trisanghy").font(.caption).foregroundStyle(.secondary)
-                ForEach(apps.indices, id: \.self) { i in
-                    let app = apps[i]
-                    if i > 0 { Divider() }
-                    Button {
-                        creditsState.selected = creditsState.selected == app.repo ? nil : app.repo
-                        creditsState.copied = ""
-                    } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: app.icon).frame(width: 24)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(app.name).fontWeight(.medium)
+                Link("github.com/trisanghy",destination:URL(string:"https://github.com/trisanghy")!)
+                ForEach(apps.indices,id:\.self) { i in
+                    let app=apps[i]
+                    Divider()
+                    VStack(alignment:.leading,spacing:7) {
+                        HStack(spacing:9) {
+                            Image(systemName:app.icon).frame(width:24)
+                            VStack(alignment:.leading,spacing:2) {
+                                Text(app.name).fontWeight(.semibold)
                                 Text(t(app.vi,app.en)).font(.caption).foregroundStyle(.secondary)
                             }
-                            Spacer(minLength: 4)
-                            Image(systemName: creditsState.selected == app.repo ? "chevron.down" : "chevron.right").font(.caption).foregroundStyle(.secondary)
-                        }.padding(.vertical, 6).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    if creditsState.selected == app.repo {
-                        VStack(alignment: .leading, spacing: 8) {
-                            commandRow("macOS", app.macArch, app.mac)
-                            commandRow("Windows", app.winArch, app.win)
-                            Link("GitHub Releases", destination: URL(string:"https://github.com/trisanghy/"+app.repo+"/releases")!)
-                        }.padding(.leading, 32).padding(.bottom, 6)
-                    }
+                            Spacer(minLength:0)
+                        }
+                        Link("github.com/trisanghy/"+app.repo,destination:URL(string:"https://github.com/trisanghy/"+app.repo)!)
+                            .font(.caption).fixedSize(horizontal:false,vertical:true)
+                        Link("GitHub Releases",destination:URL(string:"https://github.com/trisanghy/"+app.repo+"/releases")!).font(.caption)
+                        commandRow("macOS",app.macArch,app.mac)
+                        commandRow("Windows",app.winArch,app.win)
+                    }.padding(.vertical,6)
                 }
-            }.padding(.top, 7)
-        } label: {
-            Label(t("Credits & Khám phá ứng dụng","Credits & Discover apps"), systemImage:"info.circle")
-                .fontWeight(.medium)
-        }
+            }
+        }.frame(maxWidth:.infinity,alignment:.leading)
     }
     private func commandRow(_ platform:String,_ arch:String?,_ command:String?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
