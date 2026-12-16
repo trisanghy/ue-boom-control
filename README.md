@@ -15,11 +15,11 @@
 |---|---|---|
 | Android 8+ · Stable | 0.4.105 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.105/BOOM-Control-0.4.105.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.105) |
 | Android 8+ · Mobile Preview | 0.4.114 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.114/BOOM-Control-0.4.114.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.114) |
-| Android · LAB riêng | LAB.130 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/lab-android-v0.4.35-lab.130/BOOM-Control-0.4.35-lab.130.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-android-v0.4.35-lab.130) |
-| macOS 13+, Apple Silicon · Stable | 0.4.54 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.54/UE-Boom-Control-arm64.dmg) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-v0.4.54) |
-| macOS · Preview | 0.4.67 (build 1002501) | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-preview-v0.4.67-build1002501/UE-Boom-Control-arm64.dmg) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-preview-v0.4.67-build1002501) |
+| Android · LAB riêng | LAB.131 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/lab-android-v0.4.35-lab.131/BOOM-Control-0.4.35-lab.131.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-android-v0.4.35-lab.131) |
+| macOS 13+, Apple Silicon · Stable | 0.4.55 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.55/UE-Boom-Control-arm64.dmg) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-v0.4.55) |
+| macOS · Preview | 0.4.69 (build 1002802) | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-preview-v0.4.69-build1002802/UE-Boom-Control-arm64.dmg) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-preview-v0.4.69-build1002802) |
 | iOS 16+ · Preview | 0.3.34 | [IPA chưa ký](https://github.com/trisanghy/ue-boom-control/releases/download/ios-v0.3.34/BOOM-Control-0.3.34-unsigned.ipa) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.34) |
-| iOS · LAB riêng | 0.3.11 | [IPA chưa ký](https://github.com/trisanghy/ue-boom-control/releases/download/lab-ios-v0.3.11/BOOM-Control-LAB-unsigned.ipa) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-ios-v0.3.11) |
+| iOS · LAB riêng | 0.3.12 | [IPA chưa ký](https://github.com/trisanghy/ue-boom-control/releases/download/lab-ios-v0.3.12/BOOM-Control-LAB-unsigned.ipa) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-ios-v0.3.12) |
 
 **Đã cài Android?** Vào Cài đặt → Kiểm tra và tải bản cập nhật. Ưu tiên kênh đang chọn; Stable có thể chọn thêm Mobile Preview. Không gỡ bản có chữ ký tương thích. LAB có định danh riêng. Có release không đồng nghĩa đã kiểm thử Bluetooth trên loa thật; xem ghi chú từng bản. IPA chưa ký cần ký ngoài.
 
