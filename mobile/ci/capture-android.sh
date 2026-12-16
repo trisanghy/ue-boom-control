@@ -82,7 +82,7 @@ swipe_art() {
   read -r x y1 y2 < <(python3 - "$out/foreground.xml" "$direction" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
 for n in ET.parse(sys.argv[1]).iter("node"):
-    if n.get("content-desc")=="Loa: chạm để bật, giữ 1 giây để tắt":
+    if n.get("content-desc") in {"Loa: chạm để bật, giữ 1 giây để tắt", "Speaker: tap to turn on, hold 1 second to turn off"}:
         a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds")))
         h=d-b
         x=a+(c-a)//5
@@ -95,20 +95,20 @@ PY
   adb shell input swipe "$x" "$y1" "$x" "$y2" 450
 }
 # Single dashboard: both swipe directions must leave it unchanged.
-grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
+grep -Eq 'Bật micro|Enable microphone' "$out/foreground.xml" >/dev/null
 swipe_art down
 sleep 1
 capture 02-expanded
-grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
+grep -Eq 'Bật micro|Enable microphone' "$out/foreground.xml" >/dev/null
 swipe_art up
 sleep 1
 capture 03-no-legacy
-grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
+grep -Eq 'Bật micro|Enable microphone' "$out/foreground.xml" >/dev/null
 adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/.MainActivity" --ez skipBluetoothSetup true
 sleep 3
 capture 02b-restored-expanded
-grep -F 'Bật micro' "$out/foreground.xml" >/dev/null
+grep -Eq 'Bật micro|Enable microphone' "$out/foreground.xml" >/dev/null
 dump_app_ui "$out/ui.xml"
 read -r x y < <(python3 - "$out/ui.xml" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
