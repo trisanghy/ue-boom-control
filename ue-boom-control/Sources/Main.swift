@@ -4418,11 +4418,14 @@ Save name and EQ on iPhone|Enregistrer le nom et l’EQ sur l’iPhone|Guardar n
 }
 
 
+private final class TrisanghyCreditsState: ObservableObject {
+    @Published var expanded = false
+    @Published var selected: String? = nil
+    @Published var copied = ""
+}
 private struct TrisanghyEcosystemCredits: View {
     let vietnamese: Bool
-    @State private var expanded = false
-    @State private var selected: String? = nil
-    @State private var copied = ""
+    @StateObject private var creditsState = TrisanghyCreditsState()
     private let apps: [(name:String, repo:String, icon:String, vi:String, en:String, mac:String?, win:String?, macArch:String, winArch:String?)] = [
         (#"Open Media Player"#, #"open-media-player"#, #"music.note"#, #"Trình phát nhạc và quản lý thư viện"#, #"Media player and library"#, #"/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-media-player/main/open-media-player/install-mac-stable.sh -o "$p"; /bin/bash "$p"'"#, #"powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-media-player/main/open-media-player/install-windows-stable.ps1').Content))""#, #"Apple Silicon"#, #"x64"#),
         (#"Open IPTV Pro"#, #"open-iptv-pro"#, #"tv"#, #"Xem truyền hình trực tuyến"#, #"Online television"#, #"/bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-mac-stable.sh -o "$p"; /bin/bash "$p" electron'"#, #"powershell.exe -NoProfile -Command "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-iptv-pro/main/scripts/install-windows-stable.ps1').Content)) -Edition electron""#, #"Apple Silicon / Intel"#, #"x64"#),
@@ -4432,15 +4435,15 @@ private struct TrisanghyEcosystemCredits: View {
     ]
     private func t(_ vi:String,_ en:String)->String { vietnamese ? vi : en }
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
+        DisclosureGroup(isExpanded: $creditsState.expanded) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Developed by Trisanghy").font(.caption).foregroundStyle(.secondary)
                 ForEach(apps.indices, id: \.self) { i in
                     let app = apps[i]
                     if i > 0 { Divider() }
                     Button {
-                        selected = selected == app.repo ? nil : app.repo
-                        copied = ""
+                        creditsState.selected = creditsState.selected == app.repo ? nil : app.repo
+                        creditsState.copied = ""
                     } label: {
                         HStack(spacing: 9) {
                             Image(systemName: app.icon).frame(width: 24)
@@ -4449,10 +4452,10 @@ private struct TrisanghyEcosystemCredits: View {
                                 Text(t(app.vi,app.en)).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 4)
-                            Image(systemName: selected == app.repo ? "chevron.down" : "chevron.right").font(.caption).foregroundStyle(.secondary)
+                            Image(systemName: creditsState.selected == app.repo ? "chevron.down" : "chevron.right").font(.caption).foregroundStyle(.secondary)
                         }.padding(.vertical, 6).contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                    if selected == app.repo {
+                    if creditsState.selected == app.repo {
                         VStack(alignment: .leading, spacing: 8) {
                             commandRow("macOS", app.macArch, app.mac)
                             commandRow("Windows", app.winArch, app.win)
@@ -4472,10 +4475,10 @@ private struct TrisanghyEcosystemCredits: View {
                 Text(platform + (arch.map { " · " + $0 } ?? "")).font(.caption.weight(.medium))
                 Spacer(minLength: 2)
                 if let command = command {
-                    Button(copied == command ? t("Đã sao chép","Copied") : t("Sao chép lệnh","Copy command")) {
+                    Button(creditsState.copied == command ? t("Đã sao chép","Copied") : t("Sao chép lệnh","Copy command")) {
                         let board = NSPasteboard.general
                         board.clearContents()
-                        if board.setString(command, forType: .string) { copied = command }
+                        if board.setString(command, forType: .string) { creditsState.copied = command }
                     }.controlSize(.small)
                 }
             }
