@@ -60,8 +60,14 @@ assert 'Physical speaker volume is always read and verified through LWACP.' in s
 assert 'audioVolumePreferredTarget' not in src
 # Settings must not flicker due to background volume or battery transactions.
 assert 'if wakeSent { wakeSent = false }' in src
-assert 'speakerVolume.refresh(allowPassiveRead: !model.advanced)' in src
-assert 'if !model.advanced { model.pollBatteryIfDue() }' in src
+assert 'speakerVolume.refresh(allowPassiveRead: !model.advanced && !model.batteryVoicePending)' in src
+assert 'if !model.advanced && !model.batteryVoicePending { model.pollBatteryIfDue() }' in src
+assert 'if !captureMode && !opened && !model.batteryVoicePending { speakerVolume.refresh(); model.pollBatteryIfDue() }' in src
+assert 'model.processBatteryVoiceRequest()' in src
+assert 'private(set) var batteryVoicePending = false' in src
+assert 'batteryVoiceRequest = nil // Keep pending through read and audio playback.' in src
+assert 'if appearanceState.chargePanelOpen || !model.advanced { model.pollChargeInfo() }' in src
+assert '!ledInFlight, !batteryVoicePending, queuedSound == nil' in src
 assert 'Timer.publish(every: 1, on: .main, in: .common)' in src
 
 # Off or disconnected uses neutral chrome and accent; the main speaker retains its color at reduced brightness.
@@ -110,6 +116,12 @@ for required in ['static let all: [SpeakerFinish]', 'ApprovedSpeakerArt.ids.map 
 assert src.count('group: "studio")') == 6
 # Standalone macOS 27 SDK uses a State macro plugin not shipped in some CLT installs.
 assert '@State ' not in src
+assert '@StateObject private var chart = MacBatteryDashboardState()' in src
+assert 'MacBatteryDashboard(samples:model.chargeSamples,tint:finishColor)' in src
+assert 'UserDefaults.standard.bool(forKey: "autoWakeOnLaunch.v1")' in src
+assert 'isOn: $model.autoWakeOnLaunch' in src
+assert 'launchWake = MacLaunchWakePolicy(enabled:autoWakeOnLaunch,target:classicSelected,now:Date())' in src
+assert 'func forcePower(_ on: Bool) {\n        launchWake.cancel()' in src
 assert 'appUpdater.start()' in src
 assert 'NSApp.terminate(nil)' in src
 import subprocess
@@ -447,7 +459,7 @@ assert 'Button(L("Tắt loa", "Power off")) { model.forcePower(false) }' in menu
 assert menu.count('.disabled(!model.powerActionReady)') == 2
 assert 'model.togglePower()' not in menu and 'model.wantsOff' not in menu
 assert 'if let transition = model.powerTransition { Text(transition) }' in menu
-assert 'if !model.advanced { model.pollMobileInfo() }' in src
+assert 'if !model.advanced && !model.batteryVoicePending { model.pollMobileInfo() }' in src
 
 # Mobile LAB EQ and shared quick power controls must remain wired to the verified controller.
 assert "static let pagePresets=[0,3,2,1]" in src

@@ -4997,7 +4997,7 @@ struct ContentView: View {
             if !captureMode && detected { refreshSpeakerPhoto() }
         }
         .onChange(of: model.advanced) { opened in
-            if !captureMode && !opened { speakerVolume.refresh(); model.pollBatteryIfDue() }
+            if !captureMode && !opened && !model.batteryVoicePending { speakerVolume.refresh(); model.pollBatteryIfDue() }
         }
         .onReceive(connectionClock) { _ in
             guard !captureMode else { return }
@@ -5030,13 +5030,20 @@ struct ContentView: View {
 // the inactive icon subdued even when the system renders the menu bar label.
 
 // Battery popover uses measured history, not simulated device data.
+private final class MacBatteryDashboardState: ObservableObject {
+    @Published var range = 24
+    @Published var zoom: Double = 1
+    @Published var offset: Double = 1
+    @Published var showVoltage = true
+}
 private struct MacBatteryDashboard: View {
     let samples: [MacChargeSample]
     let tint: Color
-    @State private var range = 24
-    @State private var zoom: Double = 1
-    @State private var offset: Double = 1
-    @State private var showVoltage = true
+    @StateObject private var chart = MacBatteryDashboardState()
+    private var range: Int { chart.range }
+    private var zoom: Double { get { chart.zoom } nonmutating set { chart.zoom = newValue } }
+    private var offset: Double { get { chart.offset } nonmutating set { chart.offset = newValue } }
+    private var showVoltage: Bool { chart.showVoltage }
     private func duration(_ hours: Double?) -> String {
         guard let hours = hours else { return "—" }
         let minutes = Int((hours*60).rounded())
@@ -5072,7 +5079,7 @@ private struct MacBatteryDashboard: View {
                 }
                 Text(L("Dự báo theo lịch sử % pin; — khi chưa đủ dữ liệu.","SOC history forecast; — when evidence is insufficient.")).font(.caption2).foregroundStyle(.secondary)
                 HStack {
-                    Picker("",selection:$range) {
+                    Picker("",selection:$chart.range) {
                         Text(L("6 giờ","6 h")).tag(6)
                         Text(L("24 giờ","24 h")).tag(24)
                         Text(L("7 ngày","7 days")).tag(168)
@@ -5085,7 +5092,7 @@ private struct MacBatteryDashboard: View {
                 HStack {
                     Label(L("% pin","Battery %"),systemImage:"minus").foregroundStyle(tint)
                     Spacer()
-                    Toggle(L("Điện áp","Voltage"),isOn:$showVoltage).toggleStyle(.checkbox).foregroundStyle(Color.orange)
+                    Toggle(L("Điện áp","Voltage"),isOn:$chart.showVoltage).toggleStyle(.checkbox).foregroundStyle(Color.orange)
                 }.font(.caption)
                 if points.isEmpty {
                     Text(L("Chưa có lịch sử pin","No battery history")).font(.caption).foregroundStyle(.secondary)
@@ -5145,7 +5152,7 @@ private struct MacBatteryDashboard: View {
                         Spacer()
                         Text(right.formatted(date:.numeric,time:.shortened))
                     }.font(.system(size:9)).foregroundStyle(.secondary)
-                    if zoom>1 { Slider(value:$offset,in:0...1).accessibilityLabel(L("Di chuyển biểu đồ","Pan chart")) }
+                    if zoom>1 { Slider(value:$chart.offset,in:0...1).accessibilityLabel(L("Di chuyển biểu đồ","Pan chart")) }
                 }
                 Divider()
                 Text(L("Lịch sử sạc","Charging history")).font(.subheadline.weight(.semibold))
