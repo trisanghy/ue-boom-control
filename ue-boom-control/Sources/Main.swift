@@ -916,7 +916,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var wakeMatches = Set<UUID>()
     @Published var classic: [ClassicSpeaker] = []
     @Published var otherAudio: [ClassicSpeaker] = []
-    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); chargeSamples = []; loadChargeHistory(); chargePollAt = .distantPast; soundRequest = nil; mobileInfo.removeAll(); mobileVoicePickerOpen = false; mobileInfoAttempt = ""; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
+    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { clearBatteryVoiceRequest(); battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); chargeSamples = []; loadChargeHistory(); chargePollAt = .distantPast; soundRequest = nil; mobileInfo.removeAll(); mobileVoicePickerOpen = false; mobileInfoAttempt = ""; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
     @Published var classicBusy = false
     private var classicSession: ClassicCommandSession?
     private var volumeSession: DirectVolumeSession?
@@ -1418,7 +1418,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             guard self.voiceRoute() else {
                 self.clearBatteryVoiceRequest(); self.say(L("Đã cập nhật pin nhưng đầu ra âm thanh đã thay đổi.", "Battery updated but the audio output changed.")); return
             }
-            self.speakVietnamese(Int(raw[4]),media:request.media) { [weak self] in self?.clearBatteryVoiceRequest() }
+            self.speakVietnamese(Int(raw[4]),media:request.media) { [weak self] in
+                guard let self=self, self.classicSelected == request.target else { return }
+                self.clearBatteryVoiceRequest()
+            }
         }
     }
     func announceBattery(media: SystemMediaController? = nil) {
