@@ -905,6 +905,28 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var submittedPower = false
     private var wakeGeneration = UUID()
     @Published var autoConnect = UserDefaults.standard.object(forKey: "autoConnect") as? Bool ?? true { didSet { UserDefaults.standard.set(autoConnect, forKey: "autoConnect") } }
+    @Published var autoWakeOnLaunch = UserDefaults.standard.bool(forKey: "autoWakeOnLaunch.v1") {
+        didSet {
+            if !captureMode { UserDefaults.standard.set(autoWakeOnLaunch, forKey: "autoWakeOnLaunch.v1") }
+            if !autoWakeOnLaunch { launchWake.cancel() }
+        }
+    }
+    private var launchWake = MacLaunchWakePolicy(enabled:false,target:"",now:Date())
+    private func processLaunchWake() {
+        guard launchWake.pending else { return }
+        let canWake = powerActionReady && !working && !audioReadInProgress && !classicDiscoveryInFlight &&
+            Self.macBytes(mac) != nil && classicDevices[classicSelected] != nil &&
+            !batteryVoicePending && queuedSound == nil &&
+            !(schedules.contains { $0.enabled && $0.target == classicSelected && $0.action.isPower && $0.due <= Date().addingTimeInterval(25) && $0.due >= Date().addingTimeInterval(-300) })
+        switch launchWake.decide(enabled:autoWakeOnLaunch,selected:classicSelected,connected:confirmedConnected,ready:canWake,now:Date()) {
+        case .skip: break
+        case .wake:
+            log(L("Tự bật loa khi mở ứng dụng.", "Automatic speaker wake on application launch."))
+            forcePower(true)
+        case .wait:
+            DispatchQueue.main.asyncAfter(deadline:.now()+1) { [weak self] in self?.processLaunchWake() }
+        }
+    }
     @Published var schedules: [ScheduledJob] = captureMode ? [] : SchedulePolicy.load() {
         didSet { if !captureMode { SchedulePolicy.save(schedules) } }
     }
@@ -916,7 +938,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var wakeMatches = Set<UUID>()
     @Published var classic: [ClassicSpeaker] = []
     @Published var otherAudio: [ClassicSpeaker] = []
-    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { clearBatteryVoiceRequest(); battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); chargeSamples = []; loadChargeHistory(); chargePollAt = .distantPast; soundRequest = nil; mobileInfo.removeAll(); mobileVoicePickerOpen = false; mobileInfoAttempt = ""; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
+    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { launchWake.cancel(); clearBatteryVoiceRequest(); battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); chargeSamples = []; loadChargeHistory(); chargePollAt = .distantPast; soundRequest = nil; mobileInfo.removeAll(); mobileVoicePickerOpen = false; mobileInfoAttempt = ""; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
     @Published var classicBusy = false
     private var classicSession: ClassicCommandSession?
     private var volumeSession: DirectVolumeSession?
@@ -1062,7 +1084,11 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         }
         if let s = UserDefaults.standard.string(forKey: "speaker"), let id = UUID(uuidString: s) { selected = id; devices = [Speaker(id: id, name: UserDefaults.standard.string(forKey: "speakerName") ?? L("Loa đã lưu", "Saved speaker"), rssi: nil)] }
         loadChargeHistory()
+        launchWake = MacLaunchWakePolicy(enabled:autoWakeOnLaunch,target:classicSelected,now:Date())
         central = CBCentralManager(delegate: self, queue: .main)
+        if launchWake.pending {
+            DispatchQueue.main.asyncAfter(deadline:.now()+2) { [weak self] in self?.processLaunchWake() }
+        }
     }
     @discardableResult
     private func beginUserAction(_ name: String, cooldown: Double = 0.55) -> Bool {
@@ -1525,6 +1551,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func togglePower() { forcePower(!wantsOff) }
     func forcePower(_ on: Bool) {
+        launchWake.cancel()
         guard powerActionReady else { return }
         if let session = volumeSession {
             queuedPower = on
@@ -4291,6 +4318,14 @@ struct ContentView: View {
                 Label(L("Tự động kết nối", "Auto-connect"), systemImage: "link"); Spacer()
                 Toggle(L("Tự động kết nối", "Auto-connect"), isOn: $model.autoConnect).labelsHidden().toggleStyle(.switch).controlSize(.small)
             }.font(.system(size: 11))
+            Divider()
+            HStack(spacing: 8) {
+                Label(L("Tự bật loa khi mở app", "Wake speaker on launch"), systemImage: "power.circle")
+                Spacer(minLength: 4)
+                Toggle(L("Tự bật loa khi mở app", "Wake speaker on launch"), isOn: $model.autoWakeOnLaunch)
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }.font(.system(size: 11))
+                .help(L("Áp dụng từ lần mở ứng dụng tiếp theo, chỉ với loa đã chọn; không tự bật lại khi bạn tắt loa.", "Applies on the next app launch, only to the selected speaker; never wakes it again after manual power-off."))
             Divider()
             HStack(spacing: 8) {
                 Label(L("Khởi động cùng hệ thống", "Launch at login"), systemImage: "power")

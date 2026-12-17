@@ -245,3 +245,27 @@ enum MacBatteryHistory {
         return (0...240).contains(estimate) ? estimate : nil
     }
 }
+
+
+// Opt-in launch-only wake; no automatic wake on reconnection or window reopen.
+struct MacLaunchWakePolicy {
+    enum Decision: Equatable { case wait, skip, wake }
+    private(set) var pending: Bool
+    private let target: String
+    private let deadline: Date
+    init(enabled: Bool, target: String, now: Date) {
+        self.target = target
+        self.deadline = now.addingTimeInterval(60)
+        self.pending = enabled && !target.isEmpty
+    }
+    mutating func cancel() { pending = false }
+    mutating func decide(enabled: Bool, selected: String, connected: Bool, ready: Bool, now: Date) -> Decision {
+        guard pending else { return .skip }
+        guard enabled, selected == target, now < deadline, !connected else {
+            pending = false; return .skip
+        }
+        guard ready else { return .wait }
+        pending = false
+        return .wake
+    }
+}
