@@ -867,16 +867,17 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard let speaker = activeClassic, let actual = OutputControl.snapshot(), actual.bluetooth else { return false }
         return AudioMatchPolicy.matches(speaker, outputs:[BluetoothAudioOutput(name:actual.name,uid:actual.uid)], paired:pairedForVolume)
     }
-    private func speakVietnamese(_ percent:Int, media:SystemMediaController?) {
-        guard voiceRoute(), voicePack.ready, !voicePack.busy else { return }
+    private func speakVietnamese(_ percent:Int, media:SystemMediaController?, finished:@escaping () -> Void = {}) {
+        guard voiceRoute(), voicePack.ready, !voicePack.busy else { finished(); return }
         let target=classicSelected
         let original=media?.nowPlaying
         let play = { [weak self, weak media] in
-            guard let self=self else { return }
+            guard let self=self else { finished(); return }
             self.voicePack.speak(percent, route:{ [weak self] in self?.classicSelected == target && self?.voiceRoute() == true }, finished:{
                 if original?.playing == true, let media=media, media.nowPlaying?.identity == original?.identity, media.nowPlaying?.playing != true {
                     _ = media.send(20)
                 }
+                finished()
             })
         }
         if original?.playing == true, let media=media {
@@ -1404,19 +1405,20 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             }
             return
         }
-        clearBatteryVoiceRequest()
+        batteryVoiceRequest = nil // Keep pending through read and audio playback.
         runMobileLegacy(profile + [.read(0x0175,0x0176)],label:"Battery voice",silent:true) { [weak self] ok,replies in
-            guard let self=self, self.classicSelected == request.target, self.vietnameseVoice else { return }
+            guard let self=self else { return }
+            guard self.classicSelected == request.target, self.vietnameseVoice else { self.clearBatteryVoiceRequest(); return }
             guard ok, let raw=replies[0x0176], MobileLegacyPlan.valid(0x0176,raw) else {
-                self.say(L("Không đọc được mức pin mới từ loa.", "Could not read a fresh battery level from the speaker.")); return
+                self.clearBatteryVoiceRequest(); self.say(L("Không đọc được mức pin mới từ loa.", "Could not read a fresh battery level from the speaker.")); return
             }
             self.battery=Int(raw[4]); self.batteryUpdatedAt=Date()
             self.rememberChargeSample(raw)
             self.say(L("Pin: \(raw[4])%", "Battery: \(raw[4])%"))
             guard self.voiceRoute() else {
-                self.say(L("Đã cập nhật pin nhưng đầu ra âm thanh đã thay đổi.", "Battery updated but the audio output changed.")); return
+                self.clearBatteryVoiceRequest(); self.say(L("Đã cập nhật pin nhưng đầu ra âm thanh đã thay đổi.", "Battery updated but the audio output changed.")); return
             }
-            self.speakVietnamese(Int(raw[4]),media:request.media)
+            self.speakVietnamese(Int(raw[4]),media:request.media) { [weak self] in self?.clearBatteryVoiceRequest() }
         }
     }
     func announceBattery(media: SystemMediaController? = nil) {
