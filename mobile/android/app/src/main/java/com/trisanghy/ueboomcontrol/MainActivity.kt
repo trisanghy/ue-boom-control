@@ -4250,10 +4250,17 @@ class MainActivity : Activity() {
             (root.getChildAt(0) as Button).text=title+if(open)"  ⌄" else "  ›"
             if(!open)closeApps()
         }
+        top.minHeight=dp(64)
         root.addBlock(top,4);root.addBlock(content,6)
         content.addBlock(label("Developed by Trisanghy",12f,0xffb6c7ca.toInt()),4)
         link(content,"GitHub","https://github.com/trisanghy")
         link(content,t("Trang chủ","Homepage"),"https://trisanghy.github.io/")
+        link(content,"GitHub · BOOM Control","https://github.com/trisanghy/ue-boom-control")
+        link(content,t("Đóng góp / Pull request","Contribute / Pull request"),"https://github.com/trisanghy/ue-boom-control/pulls")
+        content.addBlock(button(t("Chia sẻ ứng dụng","Share app")) {
+            val intent=Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,"BOOM Control — https://github.com/trisanghy/ue-boom-control")}
+            startActivity(Intent.createChooser(intent,t("Chia sẻ BOOM Control","Share BOOM Control")))
+        },4)
         apps.forEachIndexed{i,app->
             val detail=column().apply{visibility=View.GONE;setPadding(dp(8),dp(4),dp(8),dp(8))}
             val head=header(app.name+"  ›"){
@@ -4359,22 +4366,11 @@ class MainActivity : Activity() {
             else "Mở thông tin ứng dụng BOOM Control"
         settingAction(media,"Quyền ứng dụng",hint){openOwnAppInfo()}
         val credits=settingsSection(box,"Giới thiệu")
-        credits.addBlock(mobileEcosystemCredits(),6)
         credits.addBlock(label("BOOM Control  •  "+packageManager.getPackageInfo(packageName,0).versionName,16f,Color.WHITE,true),6)
         credits.addBlock(label("Phát triển bởi Nguyễn Trí Sang · trisanghy",12f,0xffb6c7ca.toInt()),4)
         credits.addBlock(label("Ứng dụng độc lập điều khiển loa Ultimate Ears. Không phải ứng dụng chính thức của Logitech.",11f,0xffb6c7ca.toInt()),4)
         settingAction(credits,"Kiểm tra và tải bản cập nhật",updateStatus){chooseUpdateChannel()}
-        settingAction(credits,"Liên kết dự án","Website · GitHub · Đóng góp · Chia sẻ"){
-            showChoices("Liên kết dự án",choices=listOf(
-                Choice("Website","trisanghy.github.io"){openProjectLink("https://trisanghy.github.io/")},
-                Choice("GitHub","Mã nguồn dự án"){openProjectLink("https://github.com/trisanghy/ue-boom-control")},
-                Choice("Đóng góp / Pull request"){openProjectLink("https://github.com/trisanghy/ue-boom-control/pulls")},
-                Choice("Chia sẻ ứng dụng"){
-                    val intent=Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,"BOOM Control — https://github.com/trisanghy/ue-boom-control")}
-                    startActivity(Intent.createChooser(intent,"Chia sẻ BOOM Control"))
-                }
-            ))
-        }
+        credits.addBlock(mobileEcosystemCredits(),6)
         val dialog=AlertDialog.Builder(this).setTitle(ui("Cài đặt")).setView(scroll).setPositiveButton(ui("Xong"),null).create()
         settingsDialog=dialog;settingsScroll=scroll
         showThemedDialog(dialog){if(settingsDialog===dialog){settingsDialog=null;settingsScroll=null;settingsScheduleRow=null;settingsSoundLabel=null;settingsMediaLabel=null;settingsVoiceLabel=null;voiceReadToken++}}

@@ -3769,26 +3769,6 @@ struct ContentView: View {
                 Spacer()
                 Text(appVersionLabel).monospacedDigit().foregroundStyle(muted).textSelection(.enabled)
             }
-            HStack {
-                Label("GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
-                Spacer()
-                Link(destination: URL(string: "https://github.com/trisanghy")!) {
-                    HStack(spacing: 5) {
-                        Text("github.com/trisanghy")
-                        Image(systemName: "arrow.up.right").font(.caption2)
-                    }
-                }.foregroundStyle(violet)
-            }
-            HStack {
-                Label(L("Trang chủ", "Website"), systemImage: "globe")
-                Spacer()
-                Link(destination: URL(string: "https://trisanghy.github.io/")!) {
-                    HStack(spacing: 5) {
-                        Text("trisanghy.github.io")
-                        Image(systemName: "arrow.up.right").font(.caption2)
-                    }
-                }.foregroundStyle(violet)
-            }
             TrisanghyEcosystemCredits(vietnamese:L("vi","en") == "vi")
         }.font(.system(size: 12)).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
     }
@@ -4449,7 +4429,7 @@ private struct TrisanghyEcosystemCredits: View {
                     Text(t("Credits & Khám phá ứng dụng","Credits & Discover apps")).fontWeight(.medium)
                     Spacer(minLength:4)
                     Image(systemName:creditsState.expanded ? "chevron.down" : "chevron.right").font(.caption)
-                }.padding(.horizontal,12).padding(.vertical,11).frame(maxWidth:.infinity,alignment:.leading)
+                }.padding(.horizontal,12).padding(.vertical,11).frame(maxWidth:.infinity,minHeight:52,alignment:.leading)
                     .background(Color.primary.opacity(0.065), in: RoundedRectangle(cornerRadius:10))
                     .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(Color.primary.opacity(0.09),lineWidth:1))
                     .contentShape(Rectangle())
