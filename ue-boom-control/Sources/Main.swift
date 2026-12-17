@@ -843,9 +843,11 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private let voicePack = BoomVoicePack()
     @Published var voiceProgress: Int?
     @Published var voiceError = false
+    @Published private(set) var batteryVoicePending = false
+    private var batteryVoiceRequest: (target:String, deadline:Date, media:SystemMediaController?, profileAttempted:Bool)?
     var vietnameseVoice: Bool { !classicSelected.isEmpty && UserDefaults.standard.string(forKey:"boom.voice.vi.owner") == classicSelected }
     func checkVoiceUpdate() {
-        if !captureMode && vietnameseVoice { voicePack.update(force:false, progress:{ _ in }, finished:{ _ in }) }
+        if !captureMode && vietnameseVoice && !batteryVoicePending { voicePack.update(force:false, progress:{ _ in }, finished:{ _ in }) }
     }
     func selectVietnameseVoice(_ media: SystemMediaController) {
         let target = classicSelected
@@ -878,7 +880,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             })
         }
         if original?.playing == true, let media=media {
-            if !media.pauseForSpeakerPowerOff(completion:{ DispatchQueue.main.asyncAfter(deadline:.now()+0.35,execute:play) }) { return }
+            if !media.pauseForSpeakerPowerOff(completion:{ DispatchQueue.main.asyncAfter(deadline:.now()+0.35,execute:play) }) { play() }
         } else { play() }
     }
     var currentMobileVoiceName: String {
@@ -1007,7 +1009,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func pollChargeInfo(force: Bool = false) {
         guard !captureMode, ready, !working, !scanning, !wakeSent, !actionCooling, confirmedConnected,
-              !ledInFlight, queuedSound == nil, queuedPower == nil, powerTransition == nil,
+              !ledInFlight, !batteryVoicePending, queuedSound == nil, queuedPower == nil, powerTransition == nil,
               powerEvidence != .offRequested, timerEnd.map({ $0.timeIntervalSinceNow > 25 }) ?? true,
               let profile=exactMobileProfile("BOOM 3","1.4.38"),
               force || Date().timeIntervalSince(chargePollAt)>=60 else { return }
@@ -1359,20 +1361,80 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         runMobileLegacy(profile + [.read(0x0414,0x0415)], label:"PartyUp")
     }
     func testSpeakerSound() { guard beginUserAction(L("Thử âm khởi động loa", "Test startup sound")) else { return }; classicWrite(SoundCommandPlan.test, label: L("Thử âm khởi động loa", "Test startup sound")) {} }
-    func announceBattery(media: SystemMediaController? = nil) {
-        guard ready, !working, !scanning, confirmedConnected, !voicePack.busy else { return }
-        if vietnameseVoice {
-            guard voiceRoute(), let profile=exactMobileProfile("BOOM 3","1.4.38") else { return }
-            runMobileLegacy(profile + [.read(0x0175,0x0176)],label:"Battery voice",silent:true) { [weak self] ok,replies in
-                guard let self=self, ok, let raw=replies[0x0176],MobileLegacyPlan.valid(0x0176,raw) else { return }
-                self.battery=Int(raw[4]); self.batteryUpdatedAt=Date()
-                self.rememberChargeSample(raw)
-                self.speakVietnamese(Int(raw[4]),media:media)
-            }
-        } else {
-            guard beginUserAction("Battery voice") else { return }
-            classicWrite([0x02,0x01,0x6B],label:"Battery voice",silent:true) {}
+    private func clearBatteryVoiceRequest() {
+        batteryVoiceRequest = nil
+        batteryVoicePending = false
+    }
+    func processBatteryVoiceRequest() {
+        guard var request = batteryVoiceRequest else { return }
+        guard request.target == classicSelected, vietnameseVoice else { clearBatteryVoiceRequest(); return }
+        guard Date() < request.deadline else {
+            clearBatteryVoiceRequest()
+            say(L("Đọc pin quá thời gian. Thử lại khi Bluetooth và gói giọng nói sẵn sàng.", "Battery voice timed out. Retry when Bluetooth and voice pack are ready."))
+            return
         }
+        guard ready, confirmedConnected, !working, !scanning, !actionCooling, !wakeSent,
+              queuedPower == nil, queuedSound == nil, powerEvidence != .offRequested else { return }
+        guard !voicePack.busy else { return }
+        guard voiceRoute() else {
+            clearBatteryVoiceRequest()
+            say(L("Chọn loa UE làm đầu ra âm thanh Mac để đọc pin tiếng Việt.", "Select the UE speaker as the Mac audio output for Vietnamese battery voice."))
+            return
+        }
+        if !voicePack.ready {
+            // An explicit request must not silently disappear if the offline pack is missing.
+            voicePack.update(force:true,progress:{ [weak self] in self?.voiceProgress = $0 },finished:{ [weak self] ok in
+                guard let self=self, self.batteryVoiceRequest?.target == request.target else { return }
+                if !ok && !self.voicePack.ready {
+                    self.clearBatteryVoiceRequest(); self.voiceError = true
+                    self.say(L("Không tải được gói đọc pin tiếng Việt.", "Could not download Vietnamese battery voice."))
+                } else { self.processBatteryVoiceRequest() }
+            })
+            return
+        }
+        guard let profile = exactMobileProfile("BOOM 3","1.4.38") else {
+            if !request.profileAttempted {
+                request.profileAttempted = true; batteryVoiceRequest = request
+                runMobileLegacy([.read(0x01be,0x01bf),.read(0x0003,0x0004)],label:"Battery voice profile",silent:true) { [weak self] _,_ in
+                    self?.processBatteryVoiceRequest()
+                }
+            } else {
+                clearBatteryVoiceRequest()
+                say(L("Chưa xác minh được BOOM 3 firmware 1.4.38 để đọc pin tiếng Việt.", "Could not verify BOOM 3 firmware 1.4.38 for Vietnamese battery voice."))
+            }
+            return
+        }
+        clearBatteryVoiceRequest()
+        runMobileLegacy(profile + [.read(0x0175,0x0176)],label:"Battery voice",silent:true) { [weak self] ok,replies in
+            guard let self=self, self.classicSelected == request.target, self.vietnameseVoice else { return }
+            guard ok, let raw=replies[0x0176], MobileLegacyPlan.valid(0x0176,raw) else {
+                self.say(L("Không đọc được mức pin mới từ loa.", "Could not read a fresh battery level from the speaker.")); return
+            }
+            self.battery=Int(raw[4]); self.batteryUpdatedAt=Date()
+            self.rememberChargeSample(raw)
+            self.say(L("Pin: \(raw[4])%", "Battery: \(raw[4])%"))
+            guard self.voiceRoute() else {
+                self.say(L("Đã cập nhật pin nhưng đầu ra âm thanh đã thay đổi.", "Battery updated but the audio output changed.")); return
+            }
+            self.speakVietnamese(Int(raw[4]),media:request.media)
+        }
+    }
+    func announceBattery(media: SystemMediaController? = nil) {
+        if vietnameseVoice {
+            guard ready, confirmedConnected, !classicSelected.isEmpty else {
+                say(L("Kết nối loa trước khi đọc pin.", "Connect the speaker before reading battery.")); return
+            }
+            guard !batteryVoicePending else { return }
+            batteryVoiceRequest=(classicSelected,Date().addingTimeInterval(60),media,false)
+            batteryVoicePending=true
+            say(L("Đang chuẩn bị đọc pin tiếng Việt…", "Preparing Vietnamese battery voice…"))
+            if passiveVolumeRead { volumeSession?.cancelPassiveReadIfSafe() }
+            processBatteryVoiceRequest()
+            return
+        }
+        guard ready, !working, !scanning, confirmedConnected else { return }
+        guard beginUserAction("Battery voice") else { return }
+        classicWrite([0x02,0x01,0x6B],label:"Battery voice",silent:true) {}
     }
     private func classicWrite(_ packet: [UInt8], followUp: [UInt8]? = nil, label: String, silent:Bool = false, sent: @escaping () -> Void) {
         guard !working, ready, let d = classicDevices[classicSelected] else { say(L("Chọn loa UE đã ghép đôi trước.", "Select a paired UE speaker first.")); return }
@@ -4085,7 +4147,7 @@ struct ContentView: View {
                     Image(systemName: "battery.75percent").foregroundStyle(model.battery == nil ? muted : green)
                     Text(model.battery.map { "\($0)%" } ?? "—").monospacedDigit().frame(minWidth: 34, alignment: .leading)
                 }.contentShape(Rectangle())
-            }.buttonStyle(PressFeedback()).disabled(!canAct)
+            }.buttonStyle(PressFeedback()).disabled(model.vietnameseVoice ? (!model.ready || !connected || model.batteryVoicePending) : !canAct)
                 .contextMenu { Button(L("Cập nhật pin BLE", "Refresh BLE battery")) { model.readLinkedBattery() }.disabled(!canAct || model.linkedID == nil) }
                 .help(model.batteryUpdatedAt.map { L("Lần đọc gần nhất: \($0.formatted(date: .omitted, time: .shortened)). Bấm để cập nhật.", "Last read: \($0.formatted(date: .omitted, time: .shortened)). Click to refresh.") } ?? L("Bấm để cập nhật pin BLE", "Click to refresh BLE battery"))
             Button { appearanceState.chargePanelOpen.toggle() } label: {
@@ -4256,7 +4318,7 @@ struct ContentView: View {
             HStack(spacing: 6) {
                 Label(L("Loa đọc mức pin", "Speak battery level"), systemImage: "speaker.wave.2")
                 Spacer(minLength: 4)
-                Button(L("Đọc", "Read")) { model.announceBattery(media: media) }.buttonStyle(PressFeedback()).foregroundStyle(violet).disabled(!canAct)
+                Button(model.batteryVoicePending ? L("Đang đọc…","Reading…") : L("Đọc", "Read")) { model.announceBattery(media: media) }.buttonStyle(PressFeedback()).foregroundStyle(violet).disabled(model.vietnameseVoice ? (!model.ready || !connected || model.batteryVoicePending) : !canAct)
             }.font(.system(size: 12)).frame(height: 19)
             Spacer(minLength: 0)
         }.card()
@@ -4906,14 +4968,15 @@ struct ContentView: View {
             // The dedicated volumeClock already refreshes the Mac output.
             speakerVolume.configure(model)
             model.pollQueuedSound()
-            if !model.advanced { model.pollMobileInfo() }
+            model.processBatteryVoiceRequest()
+            if !model.advanced && !model.batteryVoicePending { model.pollMobileInfo() }
             model.pollSchedules(media: media, speakerVolume: speakerVolume, macVolume: macVolume)
             // A background RFCOMM read toggles classicBusy and disables native
             // settings controls. Defer only passive reads while editing settings.
             // Connection detection, schedules and queued user writes stay active.
-            speakerVolume.refresh(allowPassiveRead: !model.advanced)
+            speakerVolume.refresh(allowPassiveRead: !model.advanced && !model.batteryVoicePending)
             if appearanceState.chargePanelOpen || !model.advanced { model.pollChargeInfo() }
-            if !model.advanced { model.pollBatteryIfDue() }
+            if !model.advanced && !model.batteryVoicePending { model.pollBatteryIfDue() }
         }
         .onReceive(clock) { _ in
             model.checkVoiceUpdate()
