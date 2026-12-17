@@ -4912,11 +4912,50 @@ struct ContentView: View {
         }
     }
 }
+// Cache two native template images. Baking opacity into the alpha mask keeps
+// the inactive icon subdued even when the system renders the menu bar label.
+private enum UEBoomMenuBarArtwork {
+    static let inactive = make(active: false)
+    static let active = make(active: true)
+
+    private static func make(active: Bool) -> NSImage {
+        let name = active ? "speaker.wave.2.fill" : "speaker.wave.2"
+        let configuration = NSImage.SymbolConfiguration(pointSize: 16, weight: active ? .semibold : .regular)
+        guard let original = NSImage(systemSymbolName: name, accessibilityDescription: "UE Boom Control") else {
+            return NSImage(size: NSSize(width: 22, height: 18))
+        }
+        let symbol = original.withSymbolConfiguration(configuration) ?? original
+        let image = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { rect in
+            let scale = min(1, rect.width / max(1, symbol.size.width), rect.height / max(1, symbol.size.height))
+            let size = NSSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
+            let target = NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2,
+                                width: size.width, height: size.height)
+            symbol.draw(in: target, from: .zero, operation: .sourceOver, fraction: active ? 1 : 0.42)
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
+
+private struct UEBoomMenuBarLabel: View {
+    @ObservedObject var model: Controller
+    var body: some View {
+        Image(nsImage: model.grayscaleAppearance ? UEBoomMenuBarArtwork.inactive : UEBoomMenuBarArtwork.active)
+            .renderingMode(.template)
+            .accessibilityLabel("UE Boom Control")
+    }
+}
+
 struct UEBoomControlApp: App {
     @StateObject private var model=Controller()
     var body: some Scene {
         Window("UE Boom Control", id: "main") { ContentView(model:model) }.windowResizability(.contentSize)
-        MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2") { UEBoomMenu(model:model) }
+        MenuBarExtra {
+            UEBoomMenu(model:model)
+        } label: {
+            UEBoomMenuBarLabel(model: model)
+        }
     }
 }
 

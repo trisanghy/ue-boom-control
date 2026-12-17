@@ -19,7 +19,7 @@ assert 'self.sendPowerOff()' in src
 # Layout-only regression checks: preserve all original action routes.
 for required in ['speakerPanel.frame(width: 347, height: speakerPanelHeight)', 'infoPanel.frame(width: 347, height: rightPanelHeight)', 'quickPanel.frame(width: 347, height: rightPanelHeight)', 'model.connectClassic()', 'model.readLinkedBattery()', 'speakerVolume.step(up)', 'model.togglePower()', 'window.styleMask.insert(.fullSizeContentView)', 'Bundle.main.url(forResource: "AppIcon", withExtension: "icns")']:
     assert required in src, required
-for required in ['SMAppService.mainApp.register()', 'SMAppService.mainApp.unregister()', 'SMAppService.mainApp.status', 'MenuBarExtra("UE Boom Control"', 'StartupWindowPolicy.shared.apply()', 'NSApp.hide(nil)', 'openWindow(id: "main")', '@AppStorage(startHiddenKey) private var startHidden = false', 'private let defaultSpeakerFinish = "tropical"']:
+for required in ['SMAppService.mainApp.register()', 'SMAppService.mainApp.unregister()', 'SMAppService.mainApp.status', 'MenuBarExtra {', 'StartupWindowPolicy.shared.apply()', 'NSApp.hide(nil)', 'openWindow(id: "main")', '@AppStorage(startHiddenKey) private var startHidden = false', 'private let defaultSpeakerFinish = "tropical"']:
     assert required in src, required
 assert 'SpeakerHotspotLayout.rect(image: art.size, canvas: canvas, up: true)' in src
 assert 'SpeakerHotspotLayout.rect(image: art.size, canvas: canvas, up: false)' in src
@@ -133,7 +133,15 @@ assert 'Timer.publish(every: 1, on: .main, in: .common)' in src
 assert 'DockVisibilityPolicy' not in src
 assert 'PollClockState' not in src
 assert 'func startBluetooth()' not in src
-assert 'MenuBarExtra("UE Boom Control", systemImage: "speaker.wave.2")' in src
+assert 'UEBoomMenuBarLabel(model: model)' in src
+artwork = src.split('private enum UEBoomMenuBarArtwork {', 1)[1].split('private struct UEBoomMenuBarLabel:', 1)[0]
+assert 'active ? "speaker.wave.2.fill" : "speaker.wave.2"' in artwork
+assert 'active ? .semibold : .regular' in artwork
+assert 'fraction: active ? 1 : 0.42' in artwork
+assert 'image.isTemplate = true' in artwork
+assert 'static let inactive = make(active: false)' in artwork
+assert 'static let active = make(active: true)' in artwork
+assert 'model.grayscaleAppearance ? UEBoomMenuBarArtwork.inactive : UEBoomMenuBarArtwork.active' in src
 assert '@Published var advancedExpanded = false' in src
 assert 'appearanceState.advancedExpanded.toggle()' in src
 assert 'class SpeakerAppearanceState: ObservableObject' in src
