@@ -27,7 +27,7 @@
 <!-- UE_RELEASES_END -->
 
 <!-- UE_BUILD_BEGIN -->
-**Bản CI thành công mới nhất trên nhánh: 0.4.55** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49924268423) · Source `567e4d562215`
+**Ưu tiên macOS Stable; chỉ dùng DMG nhánh khi chưa có Stable. Bản CI tham chiếu: 0.4.55** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49924268423) · Source `567e4d562215`
 <!-- UE_BUILD_END -->
 
 ### macOS
@@ -35,7 +35,7 @@
 Mở DMG, kéo BOOM Control vào Applications. Hoặc tải và cài bằng script có kiểm tra SHA-256:
 
 ```bash
-/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install.sh -o "$f"; /bin/bash "$f"'
+/bin/bash -c 'set -e; f=$(mktemp); trap "rm -f \"$f\"" EXIT; curl -fsSL --retry 3 https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install-mac-stable.sh -o "$f"; /bin/bash "$f"'
 ```
 
 Bản DMG dành cho Apple Silicon, macOS 13+; ký ad-hoc, chưa notarize. Media đầy đủ cần môi trường helper tương thích (macOS 15+). Không có DMG Intel đã kiểm chứng. Nếu macOS chặn ứng dụng, kiểm tra nguồn tải và chữ ký trước khi mở; không tắt Gatekeeper toàn hệ thống.
@@ -188,7 +188,7 @@ Mac tự build bằng Apple Command Line Tools/Xcode: `bash ue-boom-control/scri
 
 ## Cài đặt Stable mới nhất — macOS / Windows
 
-Chỉ cài bản phát hành Stable công khai; không chọn Lab, Preview hoặc artifact CI. Các trình cài kiểm tra SHA-256 trước khi thay thế ứng dụng. Thoát ứng dụng trước khi cài.
+Ưu tiên bản Stable công khai; chỉ dùng DMG nhánh đã xác minh nếu chưa có Stable macOS. Các trình cài kiểm tra SHA-256 trước khi thay thế ứng dụng. Thoát ứng dụng trước khi cài.
 
 **macOS · Apple Silicon**
 
@@ -196,7 +196,7 @@ Chỉ cài bản phát hành Stable công khai; không chọn Lab, Preview hoặ
 /bin/bash -c 'set -e; p=$(mktemp); trap "rm -f \"$p\"" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/ue-boom-control/main/ue-boom-control/scripts/install-mac-stable.sh -o "$p"; /bin/bash "$p"'
 ```
 
-**Windows:** chưa phát hành bản Stable cho nền tảng này; không sử dụng bản macOS hoặc mobile thay thế.
+**Windows:** chưa xác nhận gói cài Stable hoặc gói nhánh tương thích; xem [CI](https://github.com/trisanghy/ue-boom-control/actions), không dùng gói macOS/mobile thay thế.
 
 [GitHub Releases](https://github.com/trisanghy/ue-boom-control/releases)
 

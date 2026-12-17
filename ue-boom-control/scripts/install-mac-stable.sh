@@ -37,8 +37,14 @@ function run(argv){
   var s=x.assets.filter(function(a){return a.name==="SHA256SUMS.txt"&&a.size>0;});
   if(a.length!==1||s.length!==1)throw Error("Latest Stable missing required assets");
   return [x.tag_name,a[0].name,a[0].browser_download_url,s[0].browser_download_url].join("|");
- }throw Error("No matching Stable release");
+ }return "NO_STABLE";
 }' "$TMP/release.json")"
+if [[ "$INFO" == NO_STABLE ]]; then
+  echo "No macOS Stable release; using verified branch DMG."
+  curl -fsSL --retry 3 "https://raw.githubusercontent.com/$REPO/main/ue-boom-control/scripts/install.sh" -o "$TMP/branch-install.sh"
+  /bin/bash "$TMP/branch-install.sh"
+  exit $?
+fi
 IFS='|' read -r TAG ASSET URL SUMS <<< "$INFO"
 BASE="https://github.com/$REPO/releases/download/$TAG"
 [[ "$URL" == "$BASE/$ASSET" && "$SUMS" == "$BASE/SHA256SUMS.txt" && "$ASSET" != */* ]] || die "Unexpected asset URL"
