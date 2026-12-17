@@ -3730,7 +3730,11 @@ private struct UEBoomMenu: View {
             NSApp.activate(ignoringOtherApps: true)
         }
         Divider()
-        Button(model.powerTransition ?? (model.wantsOff ? L("Tắt loa","Power off") : L("Bật loa","Power on"))) { model.togglePower() }.disabled(!model.powerActionReady)
+        if let transition = model.powerTransition { Text(transition) }
+        Button(L("Bật loa", "Power on")) { model.forcePower(true) }
+            .disabled(!model.powerActionReady)
+        Button(L("Tắt loa", "Power off")) { model.forcePower(false) }
+            .disabled(!model.powerActionReady)
         Divider()
         Button(language == "vi" ? "Thoát" : "Quit") { NSApp.terminate(nil) }
     }

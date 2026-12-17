@@ -434,7 +434,11 @@ assert '.task(' not in voice_settings and 'model.readMobileVoice()' in voice_set
 assert '@StateObject private var draft = MacGraphEQState()' in src
 assert '@Published var eqExpanded = false' in src
 menu = src.split('private struct UEBoomMenu: View {',1)[1].split('private final class MacPreviewUpdater',1)[0]
-assert 'model.togglePower()' in menu and '.disabled(!model.powerActionReady)' in menu
+assert 'Button(L("Bật loa", "Power on")) { model.forcePower(true) }' in menu
+assert 'Button(L("Tắt loa", "Power off")) { model.forcePower(false) }' in menu
+assert menu.count('.disabled(!model.powerActionReady)') == 2
+assert 'model.togglePower()' not in menu and 'model.wantsOff' not in menu
+assert 'if let transition = model.powerTransition { Text(transition) }' in menu
 assert 'if !model.advanced { model.pollMobileInfo() }' in src
 
 # Mobile LAB EQ and shared quick power controls must remain wired to the verified controller.
