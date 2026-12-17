@@ -1069,11 +1069,7 @@ struct Home: View {
             card {
                 Text("BOOM Control • " + IPAUpdater.installed).font(.headline)
                 Text(tr("Phát triển bởi Nguyễn Trí Sang · trisanghy")).font(.caption)
-                action("Website", detail: "trisanghy.github.io") { open("https://trisanghy.github.io/") }
-                action("GitHub") { open("https://github.com/trisanghy/ue-boom-control") }
                 MobileEcosystemCredits(vietnamese: AppLanguage.normalize(appLanguage) == "vi")
-                action("Đóng góp / Pull request") { open("https://github.com/trisanghy/ue-boom-control/pulls") }
-                ShareLink(item: URL(string: "https://github.com/trisanghy/ue-boom-control")!) { Label(tr("Chia sẻ ứng dụng"), systemImage: "square.and.arrow.up") }.padding(12)
             }
         }.padding(16)
     }
@@ -1249,14 +1245,14 @@ private struct MobileEcosystemCredits: View {
         CreditsApp("Open Clipboard Pro", "open-clipboard-pro", "clipboard", "Lịch sử và đồng bộ clipboard", "Clipboard history and sync", "https://trisanghy.github.io/projects/open-clipboard-pro/", "/bin/bash -c 'set -e; p=$(mktemp); trap \"rm -f \\\"$p\\\"\" EXIT; curl -fsSL https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/macos.sh -o \"$p\"; /bin/bash \"$p\" --stable'", "powershell.exe -NoProfile -Command \"& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/trisanghy/open-clipboard-pro/main/install/windows.ps1').Content))\"")
     ]
     private func t(_ vi:String,_ en:String)->String { vietnamese ? vi : en }
-    private func header(_ title:String,_ icon:String,_ open:Bool,_ action:@escaping ()->Void)->some View {
+    private func header(_ title:String,_ icon:String,_ open:Bool,minHeight:CGFloat = 44,_ action:@escaping ()->Void)->some View {
         Button(action:action) {
             HStack(spacing:10) {
                 Image(systemName:icon).frame(width:24)
                 Text(title).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
                 Spacer(minLength:4)
                 Image(systemName:open ? "chevron.down" : "chevron.right").font(.caption)
-            }.padding(12).frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+            }.padding(12).frame(maxWidth:.infinity,minHeight:minHeight,alignment:.leading)
                 .background(Color.primary.opacity(0.08),in:RoundedRectangle(cornerRadius:10))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
@@ -1281,12 +1277,15 @@ private struct MobileEcosystemCredits: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
-            header(t("Credits & Khám phá ứng dụng","Credits & Discover apps"),"info.circle",expanded) {
+            header(t("Credits & Khám phá ứng dụng","Credits & Discover apps"),"info.circle",expanded,minHeight:64) {
                 expanded.toggle(); if !expanded { selected=nil }
             }
             if expanded {
                 Text("Developed by Trisanghy").font(.caption).foregroundStyle(.secondary)
                 HStack { link("GitHub","https://github.com/trisanghy"); link(t("Trang chủ","Homepage"),"https://trisanghy.github.io/") }
+                link("GitHub · BOOM Control","https://github.com/trisanghy/ue-boom-control")
+                link(t("Đóng góp / Pull request","Contribute / Pull request"),"https://github.com/trisanghy/ue-boom-control/pulls")
+                ShareLink(item: URL(string:"https://github.com/trisanghy/ue-boom-control")!) { Label(t("Chia sẻ ứng dụng","Share app"),systemImage:"square.and.arrow.up") }
                 ForEach(apps,id:\.repo) { app in
                     header(app.name,app.icon,selected==app.repo) { selected=selected==app.repo ? nil : app.repo }
                     if selected==app.repo {
