@@ -163,3 +163,85 @@ struct MacChargeSample: Codable {
         return Result(milliamps:ma, watts:watts, hours:Double(100-last.percent)/rate)
     }
 }
+
+
+// Mobile-style battery analytics on confirmed Mac telemetry only.
+enum MacBatteryHistory {
+    static func retained(_ samples: [MacChargeSample], now: Date) -> [MacChargeSample] {
+        var result: [MacChargeSample] = []
+        for sample in samples.filter({ (0...7*86400).contains(now.timeIntervalSince($0.at)) &&
+            (0...100).contains($0.percent) && (2500...5000).contains($0.millivolts) }).sorted(by: { $0.at < $1.at }) {
+            if result.last?.at == sample.at { result.removeLast() }
+            result.append(sample)
+        }
+        return Array(result.suffix(10080))
+    }
+    static func linked(_ a: MacChargeSample, _ b: MacChargeSample) -> Bool {
+        let dt = b.at.timeIntervalSince(a.at)
+        return dt > 0 && dt <= 900
+    }
+    // Same conservative SOC trend thresholds as mobile; never treat raw load as mA.
+    static func remaining(_ samples: [MacChargeSample], now: Date) -> Double? {
+        let points = retained(samples, now: now)
+        guard let last = points.last, last.plugged == false,
+              (0...120).contains(now.timeIntervalSince(last.at)) else { return nil }
+        if last.percent == 0 { return 0 }
+        var first = last
+        for point in points.dropLast().reversed() {
+            guard point.plugged == false, linked(point, first),
+                  point.percent >= first.percent,
+                  last.at.timeIntervalSince(point.at) <= 7200 else { break }
+            first = point
+        }
+        let elapsed = last.at.timeIntervalSince(first.at)/3600
+        let drop = Double(first.percent-last.percent)
+        guard elapsed >= 0.5, drop >= 3, (0.5...20).contains(drop/elapsed) else { return nil }
+        let hours = Double(last.percent)*elapsed/drop
+        return (0...240).contains(hours) ? hours : nil
+    }
+    struct Session: Identifiable {
+        let start: MacChargeSample
+        let end: MacChargeSample
+        let active: Bool
+        var id: Date { start.at }
+    }
+    static func sessions(_ samples: [MacChargeSample], now: Date) -> [Session] {
+        let points = retained(samples, now: now)
+        var result: [Session] = []
+        var start: MacChargeSample?
+        var previous: MacChargeSample?
+        func finish(_ active: Bool) {
+            if let a = start, let b = previous, b.percent-a.percent >= 2,
+               b.at.timeIntervalSince(a.at) >= 60 {
+                result.append(Session(start:a,end:b,active:active && b.percent < 100))
+            }
+            start = nil
+        }
+        for sample in points {
+            guard sample.plugged == true else { finish(false); previous = nil; continue }
+            if let p = previous, (!linked(p,sample) || sample.percent < p.percent) {
+                finish(false)
+            }
+            if start == nil { start = sample }
+            previous = sample
+            if sample.percent == 100 { finish(false); previous = nil }
+        }
+        finish(previous.map { (0...120).contains(now.timeIntervalSince($0.at)) } ?? false)
+        return Array(result.reversed())
+    }
+    static func chargeHours(_ samples: [MacChargeSample], now: Date) -> Double? {
+        let points = retained(samples, now: now)
+        guard let last = points.last, last.plugged == true,
+              (0...120).contains(now.timeIntervalSince(last.at)) else { return nil }
+        if last.percent == 100 { return 0 }
+        if let current = MacChargeSample.estimate(points, now: now), (0...240).contains(current.hours) { return current.hours }
+        let previous = sessions(points,now:now).filter { !$0.active && $0.end.at < last.at && $0.end.percent >= last.percent-10 && $0.start.percent <= last.percent+10 }.prefix(10)
+        let gain = previous.reduce(0) { $0 + $1.end.percent-$1.start.percent }
+        let hours = previous.reduce(0.0) { $0 + $1.end.at.timeIntervalSince($1.start.at)/3600 }
+        guard hours > 0, gain >= 2 else { return nil }
+        let rate = Double(gain)/hours
+        guard (2...100).contains(rate) else { return nil }
+        let estimate = Double(100-last.percent)/rate
+        return (0...240).contains(estimate) ? estimate : nil
+    }
+}

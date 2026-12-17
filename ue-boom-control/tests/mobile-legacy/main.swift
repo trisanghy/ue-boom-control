@@ -57,3 +57,20 @@ assert(MacChargeSample.decode([0,0,15,176,77,7,0,0,0,0,0,0],at:chargeStart)?.plu
 assert(MacChargeSample.decode([0,0,15,176,77,8,0,0,0,0,0,0],at:chargeStart)?.plugged == false)
 assert(MacChargeSample.decode([0,0,15,176,77,1,0,0,0,0,0,0],at:chargeStart)?.plugged == nil)
 print("Charge current and watts tests passed")
+
+
+let drainPoints = (0...6).map { i in
+    MacChargeSample(at:chargeStart.addingTimeInterval(Double(i*300)),percent:80-i,millivolts:3800,plugged:false)
+}
+let drainNow = drainPoints.last!.at
+assert(abs(MacBatteryHistory.remaining(drainPoints,now:drainNow)! - 74.0/12.0)<0.001)
+assert(MacBatteryHistory.remaining(drainPoints,now:drainNow.addingTimeInterval(121)) == nil)
+assert(MacBatteryHistory.remaining(chargePoints,now:chargePoints.last!.at) == nil)
+assert(MacBatteryHistory.remaining([drainPoints.first!,drainPoints.last!],now:drainNow) == nil)
+assert(MacBatteryHistory.chargeHours(drainPoints,now:drainNow) == nil)
+assert(abs(MacBatteryHistory.chargeHours(chargePoints,now:chargePoints.last!.at)!-0.75)<0.001)
+assert(MacBatteryHistory.sessions(chargePoints,now:chargePoints.last!.at).first?.active == true)
+assert(MacBatteryHistory.sessions(chargePoints,now:chargePoints.last!.at.addingTimeInterval(121)).first?.active == false)
+assert(MacBatteryHistory.retained(drainPoints+drainPoints,now:drainNow).count==drainPoints.count)
+assert(MacBatteryHistory.retained(drainPoints,now:drainNow.addingTimeInterval(8*86400)).isEmpty)
+print("Mobile-style Mac battery history, discharge, stale data and gap tests passed")

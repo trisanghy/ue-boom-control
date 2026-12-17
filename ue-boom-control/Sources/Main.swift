@@ -913,7 +913,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var wakeMatches = Set<UUID>()
     @Published var classic: [ClassicSpeaker] = []
     @Published var otherAudio: [ClassicSpeaker] = []
-    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); chargeSamples = []; chargePollAt = .distantPast; soundRequest = nil; mobileInfo.removeAll(); mobileVoicePickerOpen = false; mobileInfoAttempt = ""; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
+    @Published var classicSelected: String = UserDefaults.standard.string(forKey: "classicSpeaker") ?? "" { didSet { if captureMode { return }; UserDefaults.standard.set(classicSelected, forKey: "classicSpeaker"); if oldValue != classicSelected { battery = nil; batteryUpdatedAt = nil; batteryPoll = BatteryPollPolicy(); chargeSamples = []; loadChargeHistory(); chargePollAt = .distantPast; soundRequest = nil; mobileInfo.removeAll(); mobileVoicePickerOpen = false; mobileInfoAttempt = ""; queuedSound = nil; wakeSent = false; powerEvidence = .unknown; lastClassicConnected = false; wakeGeneration = UUID(); resetScheduleDraft(); followup?.cancel() } } }
     @Published var classicBusy = false
     private var classicSession: ClassicCommandSession?
     private var volumeSession: DirectVolumeSession?
@@ -992,9 +992,14 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         chargeSamples.last.flatMap { (0...120).contains(Date().timeIntervalSince($0.at)) ? $0 : nil }
     }
     var chargePower: MacChargeSample.Result? { MacChargeSample.estimate(chargeSamples, now:Date()) }
+    private func loadChargeHistory() {
+        guard !captureMode, !classicSelected.isEmpty else { return }
+        let data = UserDefaults.standard.data(forKey:"boom.charge.history."+classicSelected)
+        chargeSamples = MacBatteryHistory.retained(data.flatMap { try? JSONDecoder().decode([MacChargeSample].self,from:$0) } ?? [],now:Date())
+    }
     private func rememberChargeSample(_ raw: [UInt8]) {
         guard let sample = MacChargeSample.decode(raw,at:Date()) else { return }
-        chargeSamples = Array((chargeSamples.filter { $0.at < sample.at && sample.at.timeIntervalSince($0.at) <= 7*86400 } + [sample]).suffix(10080))
+        chargeSamples = MacBatteryHistory.retained(chargeSamples + [sample],now:sample.at)
         if !captureMode, let data = try? JSONEncoder().encode(chargeSamples) {
             UserDefaults.standard.set(data,forKey:"boom.charge.history."+classicSelected)
         }
@@ -1002,12 +1007,11 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func pollChargeInfo(force: Bool = false) {
         guard !captureMode, ready, !working, !scanning, !wakeSent, !actionCooling, confirmedConnected,
-              !ledInFlight, let profile=exactMobileProfile("BOOM 3","1.4.38"),
+              !ledInFlight, queuedSound == nil, queuedPower == nil, powerTransition == nil,
+              powerEvidence != .offRequested, timerEnd.map({ $0.timeIntervalSinceNow > 25 }) ?? true,
+              let profile=exactMobileProfile("BOOM 3","1.4.38"),
               force || Date().timeIntervalSince(chargePollAt)>=60 else { return }
-        if chargeSamples.isEmpty, let data=UserDefaults.standard.data(forKey:"boom.charge.history."+classicSelected),
-           let saved=try? JSONDecoder().decode([MacChargeSample].self,from:data) {
-            chargeSamples=Array(saved.filter{ (0...7*86400).contains(Date().timeIntervalSince($0.at)) }.suffix(10080))
-        }
+        if chargeSamples.isEmpty { loadChargeHistory() }
         chargePollAt=Date()
         runMobileLegacy(profile + [.read(0x0175,0x0176)],label:"Battery charging",silent:true) { [weak self] ok,replies in
             if ok, let raw=replies[0x0176] { self?.rememberChargeSample(raw) }
@@ -1054,6 +1058,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             return
         }
         if let s = UserDefaults.standard.string(forKey: "speaker"), let id = UUID(uuidString: s) { selected = id; devices = [Speaker(id: id, name: UserDefaults.standard.string(forKey: "speakerName") ?? L("Loa đã lưu", "Saved speaker"), rssi: nil)] }
+        loadChargeHistory()
         central = CBCentralManager(delegate: self, queue: .main)
     }
     @discardableResult
@@ -4091,34 +4096,40 @@ struct ContentView: View {
         }.font(.system(size: 11))
     }
     private var chargePanel: some View {
-        VStack(alignment:.leading,spacing:10) {
-            Text(L("Quản lý pin","Battery management")).font(.headline)
+        VStack(alignment:.leading,spacing:12) {
+            HStack {
+                Text(L("Quản lý pin","Battery management")).font(.headline)
+                Spacer()
+                Button { model.pollChargeInfo(force:true) } label: { Image(systemName:"arrow.clockwise") }
+                    .buttonStyle(.borderless).help(L("Đọc lại pin","Refresh battery"))
+                    .disabled(model.working || !model.confirmedConnected || !model.chargeSupported)
+            }
+            HStack(alignment:.center,spacing:14) {
+                Text(model.battery.map{"\($0)%"} ?? "—").font(.system(size:34,weight:.semibold)).monospacedDigit()
+                VStack(alignment:.leading,spacing:4) {
+                    if let sample=model.freshChargeSample {
+                        Text(String(format:"%.3f V",Double(sample.millivolts)/1000)).monospacedDigit()
+                        Text(sample.plugged==true ? L("Đang sạc","Charging") : sample.plugged==false ? L("Đang dùng pin","On battery") : L("Chưa xác nhận trạng thái sạc","Charging state unknown"))
+                    } else {
+                        Text(L("Chưa có dữ liệu sạc mới","No fresh charging data"))
+                    }
+                }.font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            }
             if !model.chargeSupported {
                 Text(L("Cần BOOM 3 firmware 1.4.38 đã xác minh","Requires verified BOOM 3 firmware 1.4.38")).font(.caption).foregroundStyle(.secondary)
             }
-            Text(model.battery.map{"\($0)%"} ?? "—").font(.system(size:30,weight:.semibold)).monospacedDigit()
-            if let sample=model.freshChargeSample {
-                Text(String(format:"%.3f V",Double(sample.millivolts)/1000)).monospacedDigit()
-                Text(sample.plugged==true ? L("Đang sạc","Charging") : sample.plugged==false ? L("Đang dùng pin","On battery") : L("Chưa xác nhận trạng thái sạc","Charging state unknown")).foregroundStyle(.secondary)
-                if sample.plugged==true {
-                    VStack(alignment:.leading,spacing:6) {
-                        Text(L("Đến 100%","To 100%")).font(.caption).foregroundStyle(.secondary)
-                        Text(sample.percent==100 ? L("Đã đầy","Full") : model.chargePower.map{ value in
-                            let minutes=Int((value.hours*60).rounded())
-                            return L("\(minutes/60) giờ \(minutes%60) phút","\(minutes/60) h \(minutes%60) min")
-                        } ?? "—").font(.headline)
-                        if sample.percent<100 {
-                            Text(L("Theo tốc độ sạc hiện tại","Based on current charging trend")).font(.caption).foregroundStyle(.secondary)
-                            Text(model.chargePower.map{String(format:L("Dòng sạc: ≈ %.0f mA","Charge current: ≈ %.0f mA"),$0.milliamps)} ?? L("Dòng sạc: —","Charge current: —")).monospacedDigit()
-                            Text(model.chargePower?.watts.map{String(format:L("Công suất: ≈ %.2f W","Power: ≈ %.2f W"),$0)} ?? L("Công suất: —","Power: —")).monospacedDigit()
-                        }
-                    }.frame(maxWidth:.infinity,alignment:.leading).padding(12).background(RoundedRectangle(cornerRadius:10).fill(Color.secondary.opacity(0.12)))
-                }
-            } else {
-                Text(L("Chưa có dữ liệu sạc mới","No fresh charging data")).font(.caption).foregroundStyle(.secondary)
+            MacBatteryDashboard(samples:model.chargeSamples,tint:finishColor)
+                .id(model.classicSelected)
+            if model.freshChargeSample?.plugged == true {
+                HStack {
+                    Text(model.chargePower.map{String(format:L("Dòng sạc: ≈ %.0f mA","Charge current: ≈ %.0f mA"),$0.milliamps)} ?? L("Dòng sạc: —","Charge current: —"))
+                    Spacer()
+                    Text(model.chargePower?.watts.map{String(format:L("Công suất: ≈ %.2f W","Power: ≈ %.2f W"),$0)} ?? L("Công suất: —","Power: —"))
+                }.font(.caption).monospacedDigit()
+                Text(L("Ước tính từ tốc độ tăng % pin, không phải dòng USB đo trực tiếp.","Estimated from SOC gain, not measured USB current.")).font(.caption2).foregroundStyle(.secondary)
             }
-            Button(L("Đọc pin","Read battery")) { model.pollChargeInfo(force:true) }.disabled(model.working || !model.confirmedConnected || !model.chargeSupported)
-        }.padding(16).frame(width:260).onAppear{model.pollChargeInfo(force:true)}
+        }.padding(16).frame(width:420).onAppear{model.pollChargeInfo(force:true)}
     }
 
     private var powerButton: some View {
@@ -4901,7 +4912,7 @@ struct ContentView: View {
             // settings controls. Defer only passive reads while editing settings.
             // Connection detection, schedules and queued user writes stay active.
             speakerVolume.refresh(allowPassiveRead: !model.advanced)
-            if appearanceState.chargePanelOpen { model.pollChargeInfo() }
+            if appearanceState.chargePanelOpen || !model.advanced { model.pollChargeInfo() }
             if !model.advanced { model.pollBatteryIfDue() }
         }
         .onReceive(clock) { _ in
@@ -4914,6 +4925,145 @@ struct ContentView: View {
 }
 // Cache two native template images. Baking opacity into the alpha mask keeps
 // the inactive icon subdued even when the system renders the menu bar label.
+
+// Battery popover uses measured history, not simulated device data.
+private struct MacBatteryDashboard: View {
+    let samples: [MacChargeSample]
+    let tint: Color
+    @State private var range = 24
+    @State private var zoom: Double = 1
+    @State private var offset: Double = 1
+    @State private var showVoltage = true
+    private func duration(_ hours: Double?) -> String {
+        guard let hours = hours else { return "—" }
+        let minutes = Int((hours*60).rounded())
+        return L("\(minutes/60) giờ \(minutes%60) phút","\(minutes/60) h \(minutes%60) min")
+    }
+    var body: some View {
+        TimelineView(.periodic(from:Date(),by:15)) { timeline in
+            let now = timeline.date
+            let history = MacBatteryHistory.retained(samples,now:now)
+            let points = history.filter { now.timeIntervalSince($0.at) <= Double(range)*3600 }
+            let last = history.last
+            let remaining = MacBatteryHistory.remaining(history,now:now)
+            let charge = MacBatteryHistory.chargeHours(history,now:now)
+            let prediction = remaining ?? charge
+            let future = last.flatMap { p in prediction.map { p.at.addingTimeInterval($0*3600) } } ?? now
+            let end = max(now,future)
+            let start = max(now.addingTimeInterval(-Double(range)*3600),min(points.first?.at ?? now,now.addingTimeInterval(-3600)))
+            let total = max(1,end.timeIntervalSince(start))
+            let span = min(total,max(300,total/zoom))
+            let left = start.addingTimeInterval((total-span)*offset)
+            let right = left.addingTimeInterval(span)
+            VStack(alignment:.leading,spacing:8) {
+                HStack {
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(L("Thời gian dùng còn lại","Remaining runtime")).font(.caption).foregroundStyle(.secondary)
+                        Text(duration(remaining)).font(.headline.monospacedDigit())
+                    }
+                    Spacer()
+                    VStack(alignment:.trailing,spacing:3) {
+                        Text(L("Đến 100%","To 100%")).font(.caption).foregroundStyle(.secondary)
+                        Text(duration(charge)).font(.headline.monospacedDigit())
+                    }
+                }
+                Text(L("Dự báo theo lịch sử % pin; — khi chưa đủ dữ liệu.","SOC history forecast; — when evidence is insufficient.")).font(.caption2).foregroundStyle(.secondary)
+                HStack {
+                    Picker("",selection:$range) {
+                        Text(L("6 giờ","6 h")).tag(6)
+                        Text(L("24 giờ","24 h")).tag(24)
+                        Text(L("7 ngày","7 days")).tag(168)
+                    }.pickerStyle(.segmented).labelsHidden()
+                        .onChange(of:range) { _ in zoom=1; offset=1 }
+                    Button { zoom=max(1,zoom/2) } label: { Image(systemName:"minus.magnifyingglass") }.disabled(zoom<=1)
+                    Button { zoom=min(max(1,total/300),zoom*2) } label: { Image(systemName:"plus.magnifyingglass") }.disabled(span<=300)
+                    Button { zoom=1; offset=1 } label: { Image(systemName:"arrow.counterclockwise") }
+                }.buttonStyle(.borderless)
+                HStack {
+                    Label(L("% pin","Battery %"),systemImage:"minus").foregroundStyle(tint)
+                    Spacer()
+                    Toggle(L("Điện áp","Voltage"),isOn:$showVoltage).toggleStyle(.checkbox).foregroundStyle(Color.orange)
+                }.font(.caption)
+                if points.isEmpty {
+                    Text(L("Chưa có lịch sử pin","No battery history")).font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth:.infinity,minHeight:140)
+                } else {
+                    HStack(spacing:5) {
+                        VStack {
+                            ForEach([100,75,50,25,0],id:\.self) { value in
+                                Text("\(value)%").font(.system(size:9)).foregroundStyle(.secondary)
+                                if value != 0 { Spacer(minLength:0) }
+                            }
+                        }.frame(width:29)
+                        Canvas { context,size in
+                            func x(_ date:Date)->CGFloat { size.width*CGFloat(date.timeIntervalSince(left)/span) }
+                            func y(_ fraction:Double)->CGFloat { size.height*(1-CGFloat(fraction)) }
+                            for i in 0...4 {
+                                var grid=Path(); grid.move(to:CGPoint(x:0,y:y(Double(i)/4)))
+                                grid.addLine(to:CGPoint(x:size.width,y:y(Double(i)/4)))
+                                context.stroke(grid,with:.color(.secondary.opacity(0.2)),lineWidth:0.6)
+                            }
+                            for (a,b) in zip(points,points.dropFirst()) where MacBatteryHistory.linked(a,b) && b.at >= left && a.at <= right {
+                                var soc=Path()
+                                soc.move(to:CGPoint(x:x(a.at),y:y(Double(a.percent)/100)))
+                                soc.addLine(to:CGPoint(x:x(b.at),y:y(Double(b.percent)/100)))
+                                context.stroke(soc,with:.color(tint),style:StrokeStyle(lineWidth:2,lineCap:.round))
+                                if showVoltage {
+                                    var volts=Path()
+                                    volts.move(to:CGPoint(x:x(a.at),y:y(Double(a.millivolts-2500)/2500)))
+                                    volts.addLine(to:CGPoint(x:x(b.at),y:y(Double(b.millivolts-2500)/2500)))
+                                    context.stroke(volts,with:.color(.orange),lineWidth:1.4)
+                                }
+                            }
+                            for p in points where p.at >= left && p.at <= right {
+                                context.fill(Path(ellipseIn:CGRect(x:x(p.at)-1,y:y(Double(p.percent)/100)-1,width:2,height:2)),with:.color(tint))
+                                if showVoltage {
+                                    context.fill(Path(ellipseIn:CGRect(x:x(p.at)-1,y:y(Double(p.millivolts-2500)/2500)-1,width:2,height:2)),with:.color(.orange))
+                                }
+                            }
+                            if let p=last, future>now, prediction != nil {
+                                var predicted=Path()
+                                predicted.move(to:CGPoint(x:x(p.at),y:y(Double(p.percent)/100)))
+                                predicted.addLine(to:CGPoint(x:x(future),y:y(remaining != nil ? 0 : 1)))
+                                context.stroke(predicted,with:.color(tint.opacity(0.65)),style:StrokeStyle(lineWidth:1.6,dash:[4,3]))
+                            }
+                        }.clipped().onTapGesture(count:2){zoom=1;offset=1}
+                        if showVoltage {
+                            VStack {
+                                ForEach([5.0,4.375,3.75,3.125,2.5],id:\.self) { value in
+                                    Text(String(format:"%.2f",value)).font(.system(size:9)).foregroundStyle(.orange)
+                                    if value != 2.5 { Spacer(minLength:0) }
+                                }
+                            }.frame(width:28)
+                        }
+                    }.frame(height:140)
+                    HStack {
+                        Text(left.formatted(date:.numeric,time:.shortened))
+                        Spacer()
+                        Text(right.formatted(date:.numeric,time:.shortened))
+                    }.font(.system(size:9)).foregroundStyle(.secondary)
+                    if zoom>1 { Slider(value:$offset,in:0...1).accessibilityLabel(L("Di chuyển biểu đồ","Pan chart")) }
+                }
+                Divider()
+                Text(L("Lịch sử sạc","Charging history")).font(.subheadline.weight(.semibold))
+                let sessions=MacBatteryHistory.sessions(history,now:now)
+                if sessions.isEmpty {
+                    Text(L("Chưa có phiên sạc đủ dữ liệu","No confirmed charging sessions")).font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(sessions.prefix(3))) { session in
+                        HStack {
+                            Text(session.start.at.formatted(date:.abbreviated,time:.shortened)).lineLimit(1)
+                            Spacer()
+                            Text("\(session.start.percent)% → \(session.end.percent)%").monospacedDigit()
+                            if session.active { Image(systemName:"bolt.fill").foregroundStyle(.green) }
+                        }.font(.caption)
+                    }
+                }
+            }
+        }
+    }
+}
+
 private enum UEBoomMenuBarArtwork {
     static let inactive = make(active: false)
     static let active = make(active: true)
