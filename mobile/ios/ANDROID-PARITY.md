@@ -1,0 +1,5 @@
+# Mobile Android parity port — iOS 0.3.42
+Power baseline: 1793f2d (0.3.41). Preserve PowerIntent power packet construction, verified UUID, explicit last-host mode, ATT write + ACK/readback, and pre-write-only retry. Do not replace with an unverified UUID or Classic transport.
+Android references: Protocol.kt, LabIdentity.kt, LabUniversalProtocol.kt, SpectrumMicCapture.kt, SpectrumView.kt, LowBatteryAlertPolicy.kt, BatteryAnalytics.kt.
+Ported: local display alias, Classic real rename (model check + ACK + readback), hardware EQ read/presets/custom (live model/firmware and baseline, ACK and readback), local EQ slots, foreground mic spectrum, SOC trend and charge estimate, battery cadence, alert threshold policy.
+Hardware limits: current iPhone reports EA connectedAccessories=0; actual rename/EQ unavailable until an authorized matching EA transport is exposed. Do not inject Legacy opcodes into unknown GATT. Android charging telemetry, exact current/voltage, LED, voice firmware settings, system-wide spectrum and background alarms not ported. Spectrum microphone only; styles are approximations. Actual device behavior remains unverified.

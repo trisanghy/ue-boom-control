@@ -12,9 +12,9 @@ struct BatteryPollPolicy {
         if target != id { target = id; attempt = nil }
         success = now
     }
-    func isDue(target id: UUID, now: Date) -> Bool {
+    func isDue(target id: UUID, now: Date, interval: TimeInterval = 60) -> Bool {
         guard target == id else { return true }
-        return [attempt, success].compactMap { $0 }.allSatisfy { now.timeIntervalSince($0) >= 60 }
+        return [attempt, success].compactMap { $0 }.allSatisfy { now.timeIntervalSince($0) >= max(5, interval) }
     }
     static func fraction(_ value: Int?) -> CGFloat {
         CGFloat(min(100, max(0, value ?? 0))) / 100
@@ -145,5 +145,41 @@ struct BatteryChartWindow: Equatable {
         guard fraction.isFinite else { return self }
         let delta = fraction*span
         return Self(start:start.addingTimeInterval(delta),end:end.addingTimeInterval(delta)).bounded(to:full)
+    }
+}
+
+enum MobileLowBatteryPolicy {
+    static func reached(_ value: Int) -> Int {
+        [20,15,10,5,2,1].enumerated().reduce(0) { $0 | (value <= $1.element ? (1 << $1.offset) : 0) }
+    }
+    static func decide(percent: Int, mask: Int, charging: Bool?, discharging: Bool, enabled: Bool) -> (mask: Int, announce: Bool) {
+        guard (0...100).contains(percent) else { return (mask,false) }
+        let bits = reached(percent)
+        if charging == true { return (mask & bits,false) }
+        if percent > 20 { return (0,false) }
+        guard enabled, charging == false || discharging else { return (mask,false) }
+        return (mask | bits, (bits & ~mask) != 0)
+    }
+}
+enum MobileBatteryAnalytics {
+    static func trend(_ samples: [BatteryObservation], now: Date, rising: Bool) -> Double? {
+        let points = BatteryHistoryPolicy.retained(samples, now: now)
+        guard let last = points.last, now.timeIntervalSince(last.at) <= 900 else { return nil }
+        var first = last
+        for p in points.dropLast().reversed() {
+            guard BatteryHistoryPolicy.linked(p, first), last.at.timeIntervalSince(p.at) <= 7200,
+                  rising ? p.percent <= first.percent : p.percent >= first.percent else { break }
+            first = p
+        }
+        let elapsed = last.at.timeIntervalSince(first.at) / 3600
+        let change = Double(abs(last.percent-first.percent))
+        guard elapsed >= 0.5, change >= 3 else { return nil }
+        let rate = change/elapsed
+        guard (0.5...100).contains(rate) else { return nil }
+        return rate
+    }
+    static func chargeHours(_ samples: [BatteryObservation], now: Date) -> Double? {
+        guard let last = samples.last, let rate = trend(samples, now: now, rising: true) else { return nil }
+        return Double(100-last.percent)/rate
     }
 }

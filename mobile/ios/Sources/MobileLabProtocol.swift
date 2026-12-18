@@ -55,3 +55,54 @@ enum MobileLabProtocol {
         return text
     }
 }
+
+extension MobileLabProtocol {
+    struct Step {
+        let packet: Data
+        let response: Command
+        let accepts: (Data) -> Bool
+        let write: Bool
+        init(_ command: Command, response: Command, payload: [UInt8] = [], write: Bool = false, accepts: @escaping (Data) -> Bool) {
+            self.packet = frame(command, payload: payload) ?? Data()
+            self.response = response; self.accepts = accepts; self.write = write
+        }
+        func body(_ received: Data) -> Data? {
+            if write {
+                let b = Array(received), tx = Array(packet)
+                guard b.count == 6, tx.count >= 3, b[0] == 5, b[1] == 0, b[2] == 0, b[3] == tx[1], b[4] == tx[2] else { return nil }
+                return Data([b[5]])
+            }
+            let b = Array(received)
+            guard b.count >= 3, Int(b[0])+1 == b.count, b[1] == UInt8(response.rawValue >> 8), b[2] == UInt8(truncatingIfNeeded: response.rawValue) else { return nil }
+            return Data(b.dropFirst(3))
+        }
+    }
+    static func renameBytes(_ name: String) -> [UInt8]? {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value == name, value.utf8.count <= 40,
+              !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
+        return Array(value.utf8) + [0]
+    }
+    static func eqBytes(_ bands: [Int]) -> [UInt8]? {
+        guard bands.count == 5, bands.allSatisfy({ (-128...127).contains($0) }) else { return nil }
+        return bands.map { UInt8(bitPattern: Int8($0)) }
+    }
+    static func eqValues(_ data: Data) -> [Int]? {
+        guard data.count >= 5 else { return nil }
+        return data.prefix(5).map { Int(Int8(bitPattern: $0)) }
+    }
+    static func legacyName(_ data: Data) -> String? {
+        let bytes = Array(data.prefix(while: { $0 != 0 }))
+        guard !bytes.isEmpty, bytes.count <= 128, let name = String(bytes: bytes, encoding: .utf8),
+              !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
+        return name
+    }
+    static func colorModel(_ data: Data) -> String? {
+        let b = Array(data)
+        guard b.count == 2 else { return nil }
+        let code = Int(b[0])*256+Int(b[1])
+        if (0x110...0x115).contains(code) || [0x11c,0x11d].contains(code) { return "BOOM 3" }
+        if (0x116...0x11b).contains(code) || [0x11e,0x11f].contains(code) { return "MEGABOOM 3" }
+        return nil
+    }
+}

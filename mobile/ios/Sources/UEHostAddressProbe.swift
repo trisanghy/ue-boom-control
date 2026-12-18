@@ -15,10 +15,22 @@ final class UEHostAddressProbe: NSObject, StreamDelegate {
     private var offset = 0
     private var completion: ((String?, String) -> Void)?
     private var token = UUID()
-    var active: Bool { completion != nil }
+    private var advancedCompletion: (([Data]?, String) -> Void)?
+    private var steps: [MobileLabProtocol.Step] = []
+    private var results: [Data] = []
+    var active: Bool { completion != nil || advancedCompletion != nil }
+    var advancedActive: Bool { advancedCompletion != nil }
 
     func request(route: String, speakerName: String, completion: @escaping (String?, String) -> Void) {
-        guard !active else { return }
+        start(route: route, speakerName: speakerName, advanced: nil, host: completion)
+    }
+    func execute(route: String, speakerName: String, steps: [MobileLabProtocol.Step], completion: @escaping ([Data]?, String) -> Void) {
+        guard !steps.isEmpty else { completion(nil, "EA: empty command plan"); return }
+        start(route: route, speakerName: speakerName, advanced: (steps, completion), host: nil)
+    }
+    private func start(route: String, speakerName: String, advanced: ([MobileLabProtocol.Step], ([Data]?, String) -> Void)?, host: ((String?, String) -> Void)?) {
+        guard !active else { host?(nil, "EA: busy"); advanced?.1(nil, "EA: busy"); return }
+        func failure(_ detail: String) { host?(nil, detail); advanced?.1(nil, detail) }
         let manager = EAAccessoryManager.shared()
         manager.registerForLocalNotifications()
         let accessories = manager.connectedAccessories
@@ -29,36 +41,38 @@ final class UEHostAddressProbe: NSObject, StreamDelegate {
         // Do not guess when there are multiple accessories or no exact name match.
         guard candidates.count == 1, let accessory = candidates.first else {
             let declared = (Bundle.main.object(forInfoDictionaryKey: "UISupportedExternalAccessoryProtocols") as? [String]) ?? []
-            completion(nil, "EA: matched accessories=\(candidates.count), total=\(accessories.count), declared protocols=\(declared.count)")
+            failure("EA: matched accessories=\(candidates.count), total=\(accessories.count), declared protocols=\(declared.count)")
             return
         }
         let supported = Self.protocols.filter { accessory.protocolStrings.contains($0) }
         guard let proto = supported.first else {
-            completion(nil, "EA: no supported protocol; offered=" + accessory.protocolStrings.joined(separator: ","))
+            failure("EA: no supported protocol; offered=" + accessory.protocolStrings.joined(separator: ","))
             return
         }
         guard let opened = EASession(accessory: accessory, forProtocol: proto),
               let input = opened.inputStream, let output = opened.outputStream else {
-            completion(nil, "EA: session unavailable for " + proto)
+            failure("EA: session unavailable for " + proto)
             return
         }
         session = opened
-        self.completion = completion
-        incoming.removeAll(); outgoing = PowerIntent.sourceAddressQuery; offset = 0
+        self.completion = host; advancedCompletion = advanced?.1
+        steps = advanced?.0 ?? []; results = []
+        incoming.removeAll(); outgoing = steps.first?.packet ?? PowerIntent.sourceAddressQuery; offset = 0
         let current = UUID(); token = current
         for stream: Stream in [input, output] {
             stream.delegate = self
             stream.schedule(in: .main, forMode: .common)
             stream.open()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (advanced == nil ? 8 : 25)) { [weak self] in
             guard let self = self, self.token == current, self.active else { return }
-            self.finish(nil, "EA: source address response timeout")
+            self.finish(nil, "EA: response timeout; no automatic write replay")
         }
     }
     func cancel() {
-        completion = nil
-        close()
+        let callback = advancedCompletion
+        completion = nil; advancedCompletion = nil
+        close(); callback?(nil, "EA: canceled; no automatic write replay")
     }
     private func close() {
         token = UUID()
@@ -68,12 +82,12 @@ final class UEHostAddressProbe: NSObject, StreamDelegate {
         if let output = session?.outputStream {
             output.delegate = nil; output.close(); output.remove(from: .main, forMode: .common)
         }
-        session = nil; incoming.removeAll(); outgoing.removeAll(); offset = 0
+        session = nil; incoming.removeAll(); outgoing.removeAll(); offset = 0; steps = []; results = []
     }
     private func finish(_ address: String?, _ detail: String) {
-        let callback = completion
-        completion = nil; close()
-        callback?(address, detail)
+        let callback = completion, advanced = advancedCompletion
+        completion = nil; advancedCompletion = nil; close()
+        callback?(address, detail); advanced?(nil, detail)
     }
     private func flush() {
         guard let output = session?.outputStream, output.hasSpaceAvailable, offset < outgoing.count else { return }
@@ -108,7 +122,17 @@ final class UEHostAddressProbe: NSObject, StreamDelegate {
                 guard incoming.count >= frameSize else { break }
                 let frame = Data(incoming.prefix(frameSize))
                 incoming.removeFirst(frameSize)
-                if let address = PowerIntent.sourceAddress(from: frame) {
+                if let step = steps.first {
+                    guard offset == outgoing.count, let body = step.body(frame) else { continue }
+                    guard step.accepts(body) else { finish(nil, "EA: rejected response or model/firmware/readback mismatch"); return }
+                    results.append(body); steps.removeFirst()
+                    if let next = steps.first { outgoing = next.packet; offset = 0; flush() }
+                    else {
+                        let callback = advancedCompletion, data = results
+                        completion = nil; advancedCompletion = nil; close()
+                        callback?(data, "EA: verified response sequence"); return
+                    }
+                } else if let address = PowerIntent.sourceAddress(from: frame) {
                     finish(address, "EA: source address received"); return
                 }
             }

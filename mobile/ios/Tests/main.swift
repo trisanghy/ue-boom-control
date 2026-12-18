@@ -210,3 +210,16 @@ precondition(!PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["AirPods"], ali
 precondition(!PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["BOOM 3", "NTS UE BOOM 5001"], alias: "NTS UE BOOM 5001"))
 precondition(!PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["BOOM 3", "AirPods"]))
 print("Explicit Bluetooth audio route alias checks passed")
+
+precondition(MobileLowBatteryPolicy.decide(percent: 15, mask: 0, charging: false, discharging: true, enabled: true).announce)
+precondition(!MobileLowBatteryPolicy.decide(percent: 15, mask: 3, charging: false, discharging: true, enabled: true).announce)
+precondition(!MobileLowBatteryPolicy.decide(percent: 15, mask: 0, charging: true, discharging: true, enabled: true).announce)
+precondition(MobileLowBatteryPolicy.decide(percent: 50, mask: 63, charging: nil, discharging: false, enabled: true).mask == 0)
+precondition(MobileLabProtocol.renameBytes("BOOM") == [66,79,79,77,0])
+precondition(MobileLabProtocol.renameBytes(String(repeating: "ế", count: 20)) == nil)
+precondition(MobileLabProtocol.eqBytes([-128,-1,0,1,127]) == [128,255,0,1,127])
+precondition(MobileLabProtocol.eqValues(Data([128,255,0,1,127])) == [-128,-1,0,1,127])
+precondition(MobileLabProtocol.colorModel(Data([1,0x10])) == "BOOM 3")
+let renameAck = MobileLabProtocol.Step(.nameWrite, response: .nameWrite, payload: [65,0], write: true) { $0 == Data([0]) }
+precondition(renameAck.body(Data([5,0,0,1,0x6f,0])) == Data([0]))
+precondition(renameAck.body(Data([5,0,0,1,0x79,0])) == nil)
