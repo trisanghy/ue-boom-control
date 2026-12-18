@@ -138,7 +138,7 @@ Blur current cover; disable to use speaker color|Flouter la pochette ; désactiv
 Swap microphone and power buttons|Permuter les boutons micro et marche|Intercambiar botones de micrófono y encendido|Mikrofon- und Einschalttaste tauschen|マイクと電源ボタンを入れ替える|交换麦克风和电源按钮
 Power and microphone button size|Taille des boutons marche et micro|Tamaño de botones de encendido y micrófono|Größe der Ein- und Mikrofontasten|電源とマイクボタンのサイズ|电源和麦克风按钮大小
 Button size|Taille des boutons|Tamaño de botones|Tastengröße|ボタンのサイズ|按钮大小
-Announce battery at 15%|Annoncer la batterie à 15 %|Anunciar batería al 15 %|Akkustand bei 15 % ansagen|残量15%で読み上げ|电量15%时播报
+Announce low battery|Annoncer la batterie faible|Anunciar batería baja|Niedrigen Akkustand ansagen|電池残量低下を読み上げ|低电量时播报
 Auto power off when music stops|Arrêt automatique à la fin de la musique|Apagado automático al detener la música|Automatisch ausschalten, wenn Musik stoppt|音楽停止時に自動電源オフ|音乐停止时自动关机
 Only while the app is open|Uniquement lorsque l’application est ouverte|Solo con la aplicación abierta|Nur bei geöffneter App|アプリ起動中のみ|仅应用打开时
 Never auto power off|Ne jamais éteindre automatiquement|Nunca apagar automáticamente|Nie automatisch ausschalten|自動電源オフなし|从不自动关机
