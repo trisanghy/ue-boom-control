@@ -66,11 +66,13 @@ jobs:
           done
       - name: Restore existing compatible Android signing key
         id: test-key
+        if: github.ref == 'refs/heads/experiment/mobile-ios-android'
         uses: actions/cache/restore@v4
         with:
           path: ~/.android/boom-ci-test.keystore
           key: boom-android-test-signing-v1
       - name: Enforce original Android signing identity
+        if: github.ref == 'refs/heads/experiment/mobile-ios-android'
         env:
           BOOM_ANDROID_KEYSTORE_BASE64: ${{ secrets.BOOM_ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -99,10 +101,11 @@ jobs:
           rm -f "$RUNNER_TEMP/boom-secret.keystore" "$RUNNER_TEMP/boom-candidate.der"
           keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/boom-cert.sha256"
           test "$(cat "$RUNNER_TEMP/boom-cert.sha256")" = "$expected"
-      - name: Build signed Android APK
+      - name: Build Android APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify and package APK
         id: android-package
+        if: github.ref == 'refs/heads/experiment/mobile-ios-android'
         run: |
           set -eu
           mkdir -p ../../dist/android
@@ -127,6 +130,18 @@ jobs:
           cp "../../dist/android/BOOM-Control-$version.apk" app/build/outputs/apk/debug/app-debug.apk
           cd ../../dist/android
           sha256sum *.apk > SHA256SUMS.txt
+      - name: Verify debug APK excludes full-size originals
+        if: github.ref != 'refs/heads/experiment/mobile-ios-android'
+        run: |
+          set -eu
+          python3 - app/build/outputs/apk/debug/app-debug.apk <<'PY'
+          import pathlib, sys, zipfile
+          apk = pathlib.Path(sys.argv[1])
+          size = apk.stat().st_size
+          with zipfile.ZipFile(apk) as archive:
+              assert not any(n.startswith("assets/speakers/original/") for n in archive.namelist()), "Full-size speaker originals must not be bundled in Android"
+          print(f"Debug APK size: {size} bytes ({size / 1048576:.2f} MiB)")
+          PY
       - name: Publish verified Android update (legacy and mobile channels)
         if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
         env:
@@ -160,6 +175,7 @@ jobs:
       # Publish the release first so older in-app updaters do not race an incomplete release.
       # Keep the downloadable CI archive flat, with only the exact files expected by older clients.
       - name: Stage legacy-compatible Android update
+        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
         run: |
           set -eu
           version="${{ steps.android-package.outputs.version }}"
@@ -169,6 +185,7 @@ jobs:
           test "$(find . -maxdepth 1 -type f | wc -l)" -eq 2
           sha256sum -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
+        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
         with:
           name: BOOM-Control-Android-${{ steps.android-package.outputs.version }}
           path: dist/android-update/
