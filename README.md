@@ -14,8 +14,8 @@
 | Nền tảng / kênh | Phiên bản | Tải trực tiếp |
 |---|---|---|
 | Android 8+ · Stable | 0.4.105 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/android-v0.4.105/BOOM-Control-0.4.105.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/android-v0.4.105) |
-| Android 8+ · Mobile Preview | 0.4.114 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.114/BOOM-Control-0.4.114.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.114) |
-| Android · LAB riêng | LAB.131 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/lab-android-v0.4.35-lab.131/BOOM-Control-0.4.35-lab.131.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-android-v0.4.35-lab.131) |
+| Android 8+ · Mobile Preview | 0.4.115 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-android-v0.4.115/BOOM-Control-0.4.115.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/mobile-preview-android-v0.4.115) |
+| Android · LAB riêng | LAB.132 | [APK](https://github.com/trisanghy/ue-boom-control/releases/download/lab-android-v0.4.35-lab.132/BOOM-Control-0.4.35-lab.132.apk) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/lab-android-v0.4.35-lab.132) |
 | macOS 13+, Apple Silicon · Stable | 0.4.56 | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-v0.4.56/UE-Boom-Control-arm64.dmg) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-v0.4.56) |
 | macOS · Preview | 0.4.72 (build 1003601) | [DMG](https://github.com/trisanghy/ue-boom-control/releases/download/macos-preview-v0.4.72-build1003601/UE-Boom-Control-arm64.dmg) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-preview-v0.4.72-build1003601) |
 | iOS 16+ · Preview | 0.3.34 | [IPA chưa ký](https://github.com/trisanghy/ue-boom-control/releases/download/ios-v0.3.34/BOOM-Control-0.3.34-unsigned.ipa) · [Chi tiết](https://github.com/trisanghy/ue-boom-control/releases/tag/ios-v0.3.34) |
