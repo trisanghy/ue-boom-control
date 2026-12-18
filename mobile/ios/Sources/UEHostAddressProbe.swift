@@ -1,7 +1,7 @@
 import Foundation
 import ExternalAccessory
 
-// Read-only probe. Open only a protocol advertised by the selected accessory;
+// Serialized Classic transport. Open only a protocol advertised by the selected accessory;
 // the BOOM 3 protocol names are candidates, not a claim of hardware support.
 final class UEHostAddressProbe: NSObject, StreamDelegate {
     static let protocols = [

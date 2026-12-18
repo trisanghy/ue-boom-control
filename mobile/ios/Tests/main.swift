@@ -223,3 +223,16 @@ precondition(MobileLabProtocol.colorModel(Data([1,0x10])) == "BOOM 3")
 let renameAck = MobileLabProtocol.Step(.nameWrite, response: .nameWrite, payload: [65,0], write: true) { $0 == Data([0]) }
 precondition(renameAck.body(Data([5,0,0,1,0x6f,0])) == Data([0]))
 precondition(renameAck.body(Data([5,0,0,1,0x79,0])) == nil)
+
+let chargingExample = Data([0,0,0x0f,0xa0,54,15,0x01,0x2c,0,0,0,0])
+let charging = MobileLabProtocol.charging(chargingExample)
+precondition(charging?.percent == 54 && charging?.millivolts == 4000 && charging?.plugged == true && charging?.playing == true && charging?.rawCurrent == 300)
+precondition(MobileLabProtocol.charging(Data(chargingExample.dropLast())) == nil)
+var unknownCharging = chargingExample; unknownCharging[5] = 4
+precondition(MobileLabProtocol.charging(unknownCharging)?.plugged == nil)
+let health = MobileLabProtocol.batteryHealth(Data([15,90,0x34,0x12,0xfb,2,0]))
+precondition(health?.summary == 90 && health?.cycles == 0x1234 && health?.temperature == "-5 °C" && health?.deepDischarges == 2)
+precondition(MobileLabProtocol.batteryHealth(Data([15,90])) == nil)
+precondition(MobileLabProtocol.batteryHealth(Data([16])) == nil)
+precondition(MobileLabProtocol.boolean(Data([1])) == true && MobileLabProtocol.boolean(Data([2])) == nil)
+precondition(MobileLabProtocol.frame(.chargingQuery) == Data([2,1,0x75]))

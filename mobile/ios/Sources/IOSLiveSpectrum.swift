@@ -5,6 +5,7 @@ import AVFoundation
 final class IOSMicSpectrum: ObservableObject {
     @Published private(set) var levels = Array(repeating: 0.0, count: 48)
     @Published private(set) var active = false
+    @Published private(set) var opening = false
     @Published private(set) var status = "Đã dừng"
     private var engine: AVAudioEngine?
     private var token = UUID()
@@ -12,12 +13,13 @@ final class IOSMicSpectrum: ObservableObject {
     private var previousMode: AVAudioSession.Mode = .default
     private var previousOptions: AVAudioSession.CategoryOptions = []
     func start() {
-        guard !active else { return }
+        guard !active, !opening else { return }
+        opening = true
         let generation = UUID(); token = generation; status = "Đang xin quyền micro"
         AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
             DispatchQueue.main.async {
                 guard let self = self, self.token == generation else { return }
-                guard granted else { self.status = "Chưa cấp quyền micro"; return }
+                guard granted else { self.opening = false; self.status = "Chưa cấp quyền micro"; return }
                 self.open(generation)
             }
         }
@@ -41,13 +43,13 @@ final class IOSMicSpectrum: ObservableObject {
                 }
             }
             engine = audio; audio.prepare(); try audio.start()
-            active = true; status = "Micro trực tiếp · có thể thu âm môi trường"
+            active = true; opening = false; status = "Micro trực tiếp · có thể thu âm môi trường"
         } catch { stop(); status = "Không mở được micro: " + error.localizedDescription }
     }
     func stop() {
         token = UUID()
         if let audio = engine { audio.inputNode.removeTap(onBus: 0); audio.stop() }
-        engine = nil; active = false; levels = Array(repeating: 0, count: 48); status = "Đã dừng"
+        engine = nil; active = false; opening = false; levels = Array(repeating: 0, count: 48); status = "Đã dừng"
         if let category = previousCategory {
             try? AVAudioSession.sharedInstance().setCategory(category, mode: previousMode, options: previousOptions)
             try? AVAudioSession.sharedInstance().setActive(true)
@@ -154,7 +156,7 @@ struct IOSLiveSpectrum: View {
                     }
                 }
             }.frame(height:100)
-            Button(mic.active ? "Dừng spectrum" : "Bật spectrum micro") { if mic.active { mic.stop() } else { mic.start() } }.buttonStyle(.bordered)
+            Button(mic.active || mic.opening ? "Dừng spectrum" : "Bật spectrum micro") { if mic.active || mic.opening { mic.stop() } else { mic.start() } }.buttonStyle(.bordered)
             Text(mic.status).font(.caption).foregroundStyle(.secondary)
             Text("iOS không cung cấp phổ âm thanh của ứng dụng phát nhạc khác. Micro chỉ hoạt động khi mở màn hình này; có thể làm thay đổi đầu ra Bluetooth.").font(.caption2).foregroundStyle(.secondary)
         }.onDisappear { mic.stop() }.onChange(of: phase) { if $0 != .active { mic.stop() } }
