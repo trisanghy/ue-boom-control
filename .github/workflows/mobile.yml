@@ -179,41 +179,6 @@ jobs:
           name: Android-test-results
           path: mobile/android/app/build/test-results/
           if-no-files-found: ignore
-      - name: Enable emulator acceleration
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Capture actual Android app
-        id: android-capture
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          profile: pixel_7
-          disable-animations: true
-          script: bash mobile/ci/capture-android.sh
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.android-capture.outcome != 'skipped' && steps.android-capture.outcome != ''
-        with:
-          name: BOOM-Control-Android-screenshots
-          path: dist/screenshots/android/
-          if-no-files-found: error
-      - name: Publish real Android screenshots to versioned release
-        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
-        env:
-          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
-          VERSION: ${{ steps.android-package.outputs.version }}
-        run: |
-          set -eu
-          cd "$(git rev-parse --show-toplevel)"
-          test -s dist/screenshots/android/BUILD.txt
-          mkdir -p "$RUNNER_TEMP/android-gallery"
-          for f in dist/screenshots/android/*.png dist/screenshots/android/BUILD.txt; do
-            cp "$f" "$RUNNER_TEMP/android-gallery/android-$(basename "$f")"
-          done
-          gh release upload "mobile-preview-android-v$VERSION" "$RUNNER_TEMP/android-gallery/"* --clobber
   ios:
     permissions:
       contents: write
@@ -366,26 +331,3 @@ jobs:
           if test -f "$tmp/update.json"; then
             gh api --method PUT "$endpoint" --input "$tmp/update.json" --jq '.commit.sha'
           fi
-      - name: Compile and capture actual iOS simulator app
-        run: bash ../ci/capture-ios.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: BOOM-Control-iOS-screenshots
-          path: dist/screenshots/ios/
-          if-no-files-found: error
-
-      - name: Publish real iOS screenshots to versioned release
-        if: success() && github.ref == 'refs/heads/experiment/mobile-ios-android'
-        env:
-          GH_TOKEN: ${{ secrets.BOOM_RELEASE_TOKEN || github.token }}
-          VERSION: ${{ steps.ios-package.outputs.version }}
-        run: |
-          set -eu
-          cd "$(git rev-parse --show-toplevel)"
-          test -s dist/screenshots/ios/BUILD.txt
-          mkdir -p "$RUNNER_TEMP/ios-gallery"
-          for f in dist/screenshots/ios/*.png dist/screenshots/ios/BUILD.txt; do
-            cp "$f" "$RUNNER_TEMP/ios-gallery/ios-$(basename "$f")"
-          done
-          gh release upload "mobile-preview-ios-v$VERSION" "$RUNNER_TEMP/ios-gallery/"* --clobber
