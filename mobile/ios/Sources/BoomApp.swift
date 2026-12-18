@@ -219,13 +219,22 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         audioRouteNames = names
         let speaker = PowerIntent.ueAudioRoute(names)
         if audioSpeaker != speaker { audioSpeaker = speaker }
-        scheduleAutoProbe()
         let matched = savedID != nil && PowerIntent.matchesRoute(name: name, outputs: names, alias: routeAlias)
         let wasMatched = matchedAudioRoute
         if matched != matchedAudioRoute { matchedAudioRoute = matched }
         var nextIntent = intent
         nextIntent.observeRoute(matched, wasMatched: wasMatched, now: now)
         if nextIntent != intent { intent = nextIntent }
+        // Retry the control channel once per active audio route, even when the
+        // saved CoreBluetooth UUID or the default name is stale. No power writes.
+        if speaker == nil { autoRecoveryRoute = nil }
+        if let speaker = speaker, autoRecoveryRoute != speaker, foreground,
+           central.state == .poweredOn, !selectedVerified, !writing, !scanning,
+           draining == nil, !retryPending, !powerBusy, !powerOffRequested {
+            autoRecoveryRoute = speaker
+            triedDuringRecovery.removeAll()
+            reconnectSelected()
+        }
     }
     func setForeground(_ active: Bool) {
         guard foreground != active else { return }
@@ -288,8 +297,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private var deviceNameChar: CBCharacteristic?
     private var readingDeviceName = false
     private var fe61Candidates = Set<UUID>()
-    private var autoProbeScheduled = false
-    private var autoProbeUsed = false
+    private var autoRecoveryRoute: String?
     private var pendingServices = Set<ObjectIdentifier>()
     private var serviceQueue: [CBService] = []
     private var discoveryComplete = false
@@ -418,11 +426,11 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard central.state == .poweredOn else { scan(); return }
         recoverKnownDevices()
         if savedID != nil {
-            if !selectedVerified && !retryPending { recoverSelection() }
+            if !selectedVerified && !retryPending { reconnectSelected() }
             else { note = "Chạm loa đã lưu để kết nối lại BLE." }
             return
         }
-        if !scanCompleted && devices.isEmpty { scan() }
+        if !selectedVerified { scan() }
     }
     func reconnectSelected() {
         guard foreground, central.state == .poweredOn, !writing, draining == nil, queuedPower == nil, !powerBusy, !retryPending else { return }
@@ -453,7 +461,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard foreground, central.state == .poweredOn else { note = bluetoothInfo + " • Sẽ quét khi sẵn sàng."; return }
         guard !writing, draining == nil, queuedPower == nil else { note = "Đang xử lý BLE; sẽ tự quét tiếp."; return }
         scanRequested = false
-        stopScan(); scanCompleted = false; scanBuffer = ScanSnapshot(); scanCount = 0; advertisedNames.removeAll(); signals.removeAll(); rejected.removeAll(); verifiedNames.removeAll(); fe61Candidates.removeAll(); autoProbeScheduled = false; autoProbeUsed = false
+        stopScan(); scanCompleted = false; scanBuffer = ScanSnapshot(); scanCount = 0; advertisedNames.removeAll(); signals.removeAll(); rejected.removeAll(); verifiedNames.removeAll(); fe61Candidates.removeAll()
         recoverKnownDevices()
         ueAdvertisementIDs.removeAll()
         scanning = true; targetedScan = true
@@ -476,6 +484,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             self.stopScan(); self.scanCompleted = true; self.recoverKnownDevices()
             self.recoveringSelection = false
             self.trace("Scan ended; UE advertisements=\(self.ueAdvertisementIDs.count), connected UE=\(self.ueConnectedIDs.count), connectable=\(self.scanCount), candidates=\(self.devices.count)")
+            if self.recoverFromScan() { return }
             self.note = !self.hasDetectedUE && !self.selectedVerified ? "Chưa tìm thấy BLE của UE BOOM. Thử bật chế độ ghép đôi trên loa rồi quét lại." : "Chọn loa để xác minh GATT nguồn UE."
         }
         scheduleSavedRecovery()
@@ -520,7 +529,6 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         if PowerIntent.hasObservedBoomAdvertisement(uuids.map { $0.uuidString }) { fe61Candidates.insert(peripheral.identifier) }
         if likely { addCandidate(peripheral) }
         scheduleScanPublish()
-        scheduleAutoProbe()
         scheduleSavedRecovery()
     }
     private func scheduleSavedRecovery() {
@@ -537,25 +545,59 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             self.begin(p, task: .verify)
         }
     }
-    private func scheduleAutoProbe() {
-        guard scanning, savedID == nil, audioSpeaker != nil, !autoProbeUsed, !autoProbeScheduled,
-              fe61Candidates.count == 1 else { return }
-        autoProbeScheduled = true
-        let token = scanToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-            guard let self = self, self.scanToken == token else { return }
-            self.autoProbeScheduled = false
-            guard self.scanning, !self.writing, self.savedID == nil, self.audioSpeaker != nil,
-                  !self.autoProbeUsed, self.fe61Candidates.count == 1,
-                  let id = self.fe61Candidates.first,
-                  let p = self.scanBuffer.devices.first(where: { $0.identifier == id }) else { return }
-            self.autoProbeUsed = true
-            self.probe(p)
+    // Use current reachability, not the existence of a cached UUID, to decide
+    // whether discovery may recover a stale selection. Names/advertisements
+    // alone never authorize commands; begin(.verify/.probe) must find UE GATT.
+    @discardableResult
+    private func recoverFromScan() -> Bool {
+        guard foreground, central.state == .poweredOn, !writing, !scanning,
+              draining == nil, !selectedVerified, !retryPending, !powerBusy,
+              audioSpeaker != nil else { return false }
+        if let id = savedID, !triedDuringRecovery.contains(id), let p = liveDevice(id) {
+            triedDuringRecovery.insert(id)
+            begin(p, task: .verify)
+            return true
         }
+        let available = scanBuffer.devices.filter { p in
+            p.identifier != savedID && !triedDuringRecovery.contains(p.identifier) &&
+                !rejected.contains(p.identifier) && liveDevice(p.identifier) != nil
+        }
+        let named = available.filter { p in
+            let label = advertisedNames[p.identifier] ?? p.name ?? ""
+            return PowerIntent.matchesRoute(name: label, outputs: audioRouteNames)
+        }
+        if named.count == 1, let p = named.first {
+            triedDuringRecovery.insert(p.identifier)
+            // Exact current audio-route name plus unique candidate; GATT is
+            // still verified before changing the saved selection.
+            begin(p, task: .verify)
+            return true
+        }
+        let hinted = available.filter { p in
+            fe61Candidates.contains(p.identifier) || ueConnectedIDs.contains(p.identifier) ||
+                ueAdvertisementIDs.contains(p.identifier)
+        }
+        if named.isEmpty, hinted.count == 1, let p = hinted.first {
+            triedDuringRecovery.insert(p.identifier)
+            // Anonymous UE: only discover GATT, then let the user select it.
+            probe(p)
+            return true
+        }
+        // A cached peripheral may be connectable without advertising. Try the
+        // saved identity once, including after a previous session's timeout.
+        if let id = savedID, !triedDuringRecovery.contains(id),
+           let p = central.retrievePeripherals(withIdentifiers: [id]).first,
+           p.state != .disconnecting {
+            triedDuringRecovery.insert(id)
+            begin(p, task: .verify)
+            return true
+        }
+        return false
     }
     func disconnect() {
         guard !writing else { return }
         failedIDs.removeAll(); triedDuringRecovery.removeAll(); liveAdvertisements.removeAll(); recoveringSelection = false
+        autoRecoveryRoute = audioSpeaker
         cancelRetry(); clearQueuedPower(); stopScan(); releaseRetained(); finish("Đã xóa lựa chọn BLE."); intent.reset(); matchedAudioRoute = false
         UserDefaults.standard.removeObject(forKey: "boom.audio.route." + (savedID?.uuidString ?? ""))
         UserDefaults.standard.removeObject(forKey: savedPeripheralKey)
@@ -570,7 +612,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             return
         }
         triedDuringRecovery.removeAll()
-        if isUnavailable(p) { recoverSelection(); return }
+        // An explicit tap may retry a cached peripheral even if it was marked
+        // unavailable. Do not send a power command until GATT is rediscovered.
+        failedIDs.remove(p.identifier)
+        triedDuringRecovery.insert(p.identifier)
         begin(liveDevice(p.identifier) ?? p, task: .verify)
     }
     func probe(_ p: CBPeripheral) {
@@ -769,7 +814,9 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             if !same { loadHistory(peripheral.identifier); clearIdentity() }
             UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: savedPeripheralKey)
             let cleanName = advertisedNames[peripheral.identifier] ?? peripheral.name?.trimmingCharacters(in: .controlCharacters.union(.whitespacesAndNewlines)) ?? ""
-            if !same || name == "BOOM 3" { name = cleanName.isEmpty ? (same ? name : "BOOM 3") : cleanName }
+            if !same || name == "BOOM 3" || PowerIntent.matchesRoute(name: cleanName, outputs: audioRouteNames) {
+                name = cleanName.isEmpty ? (same ? name : "BOOM 3") : cleanName
+            }
             UserDefaults.standard.set(name, forKey: "verifiedBoomName")
             selectedVerified = true
             trace("Verified UE power characteristic; id=\(peripheral.identifier.uuidString.suffix(6))")
@@ -963,7 +1010,9 @@ struct Home: View {
     private var sizes: [Int] { [100,125,135,150,170] }
     private func tap() { if haptic { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
     private func power(_ on: Bool) {
-        if !ble.hasSelection { tap(); openDevices(); return }
+        if !ble.hasSelection || (ble.audioSpeaker != nil && !ble.matchedAudioRoute) {
+            tap(); openDevices(); return
+        }
         guard ble.powerReady else { return }
         let token = UUID(), target = ble.selectedSpeakerID
         manualWakeToken = token
