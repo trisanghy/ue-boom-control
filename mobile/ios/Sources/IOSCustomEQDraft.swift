@@ -4,6 +4,12 @@ import SwiftUI
 struct IOSCustomEQDraft: View {
     let speakerID: String
     let language: String
+    let verifiedBands: [Int]?
+    let verifiedPreset: Int?
+    let busy: Bool
+    let read: () -> Void
+    let apply: (Int, [Int]) -> Void
+    @State private var preset = 4
     @State private var slot = 1
     @State private var name = "CUSTOM 1"
     @State private var bands = [0,0,0,0,0]
@@ -31,6 +37,12 @@ struct IOSCustomEQDraft: View {
                     Text(String(format: "%+.1f", MobileLabProtocol.eqDisplay(bands[i]) ?? 0)).font(.caption.monospacedDigit()).frame(width: 42)
                 }
             }
+            Picker("Preset", selection: $preset) { ForEach(0..<5, id: \.self) { i in Text(["Out Loud","Vocal","Intimate","Bass Boost","Custom"][i]).tag(i) } }.pickerStyle(.menu)
+            HStack {
+                Button("Đọc EQ loa", action: read).buttonStyle(.bordered)
+                Button("Áp dụng lên loa") { apply(preset, bands) }.buttonStyle(.borderedProminent)
+            }.disabled(busy)
+            if let actual = verifiedBands, let active = verifiedPreset { Text("EQ loa đã đọc: preset \(active) · " + actual.map(String.init).joined(separator: ", ")).font(.caption) }
             Button(language == "vi" ? "Lưu tên và EQ trên iPhone" : ExtraUILanguage.text("Save name and EQ on iPhone", language)) { save() }.buttonStyle(.bordered)
         }.onAppear { load() }.onChange(of: slot) { _ in load() }
     }

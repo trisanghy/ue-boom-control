@@ -105,6 +105,8 @@ struct MobileBatteryChart: View {
             }
             if let hours=forecast { Text("Ước tính theo xu hướng % pin: \(hours,specifier:"%.1f") giờ").font(.caption.weight(.medium)) }
             else { Text("Chưa đủ dữ liệu dự báo theo % pin").font(.caption).foregroundStyle(.secondary) }
+            if let hours = MobileBatteryAnalytics.chargeHours(history, now: now) { Text("Ước tính còn \(hours,specifier:"%.1f") giờ đến 100% theo xu hướng tăng").font(.caption) }
+            if let rate = MobileBatteryAnalytics.trend(history, now: now, rising: false) { Text("Tốc độ giảm: \(rate,specifier:"%.1f") %/giờ").font(.caption) }
             Text("Điện áp / dòng loa: chưa hỗ trợ qua BLE").font(.caption2).foregroundStyle(.secondary)
         }.padding(12).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
     }

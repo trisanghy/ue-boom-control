@@ -111,6 +111,35 @@ struct PowerIntent: Equatable {
         let address = bytes.dropFirst(3).map { String(format: "%02X", $0) }.joined(separator: ":")
         return hostMACBytes(address) == nil ? nil : address
     }
+    // BOOM 3 manufacturer data (company 0003, little endian in CoreBluetooth).
+    // Reference: milliamp/pyueboom, captured BOOM 3 firmware 1.1.0.24.
+    // The last host is not proof of the local iPhone's identity.
+    static func standbyHost(from manufacturer: Data) -> String? {
+        let b = Array(manufacturer)
+        guard b.count == 21, b[0] == 3, b[1] == 0,
+              b[2] == 1, b[3] == 0x10, b[4] <= 100, b[6] == 0 else { return nil }
+        let host = b[8..<14].map { String(format: "%02X", $0) }.joined(separator: ":")
+        let speaker = b[14..<20].map { String(format: "%02X", $0) }.joined(separator: ":")
+        guard host != speaker, hostMACBytes(host) != nil, hostMACBytes(speaker) != nil else { return nil }
+        return host
+    }
+    static func lastHostPayload(on: Bool) -> Data { Data([0,0,0,0,0,0,on ? 1 : 2]) }
+    // Retry only when no ATT power write has been submitted, never after an
+    // ambiguous disconnect, timeout or write acknowledgement.
+    static func mayRetryPower(attempt: Int, submitted: Bool, sameSpeaker: Bool) -> Bool {
+        attempt == 0 && !submitted && sameSpeaker
+    }
+    static func nextPowerAction(physical: Bool?, matchedRoute: Bool, lastIntent: Bool?, waiting: Bool) -> Bool {
+        if matchedRoute { return false }
+        if let physical = physical { return !physical }
+        if waiting { return false }
+        // An unconfirmed old request is not evidence that the amplifier is on.
+        return true
+    }
+    static func reportedPower(from data: Data) -> Bool? {
+        guard data.count == 1, let byte = data.first, [UInt8(0),0x20,0x40,0x60].contains(byte) else { return nil }
+        return byte != 0
+    }
     static func payload(on: Bool, hostMAC: String) -> Data? {
         guard let bytes = hostMACBytes(hostMAC) else { return nil }
         return Data(bytes + [on ? UInt8(1) : UInt8(2)])
