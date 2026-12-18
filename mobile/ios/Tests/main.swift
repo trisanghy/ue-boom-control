@@ -129,6 +129,17 @@ precondition(IPAUpdatePolicy.assetURL(version: "0.3.6", name: ipaName, url: "htt
 precondition(!IPAUpdatePolicy.allowedHost(URL(string: "http://github.com/")))
 print("IPA update version, URL and checksum checks passed")
 
+precondition(PowerIntent.lastHostPayload(on: true) == Data([0,0,0,0,0,0,1]))
+precondition(PowerIntent.lastHostPayload(on: false) == Data([0,0,0,0,0,0,2]))
+let standbyAdvertisement = Data([3,0,1,0x10,100,0,0,2,0,0x1A,0x7D,0,0x33,0x44,0xC0,0x28,0x8D,0,0x11,0x22,0x28])
+precondition(PowerIntent.standbyHost(from: standbyAdvertisement) == "00:1A:7D:00:33:44")
+var activeAdvertisement = standbyAdvertisement; activeAdvertisement[6] = 0x40
+precondition(PowerIntent.standbyHost(from: activeAdvertisement) == nil)
+precondition(PowerIntent.standbyHost(from: Data(standbyAdvertisement.dropFirst(2))) == nil)
+precondition(PowerIntent.reportedPower(from: Data([0])) == false)
+precondition(PowerIntent.reportedPower(from: Data([0x40])) == true)
+precondition(PowerIntent.reportedPower(from: Data([0x60])) == true)
+precondition(PowerIntent.reportedPower(from: Data([0xFF])) == nil)
 precondition(PowerIntent.sourceAddressQuery == Data([2,1,0xAC]))
 precondition(PowerIntent.sourceAddress(from: Data([8,1,0xAD,0xA4,0x12,0x34,0x56,0x78,0x9B])) == "A4:12:34:56:78:9B")
 precondition(PowerIntent.sourceAddress(from: Data([8,1,0xAF,0xA4,0x12,0x34,0x56,0x78,0x9B])) == nil)

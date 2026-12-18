@@ -19,14 +19,17 @@ final class UEHostAddressProbe: NSObject, StreamDelegate {
 
     func request(route: String, speakerName: String, completion: @escaping (String?, String) -> Void) {
         guard !active else { return }
-        let accessories = EAAccessoryManager.shared().connectedAccessories
+        let manager = EAAccessoryManager.shared()
+        manager.registerForLocalNotifications()
+        let accessories = manager.connectedAccessories
         let candidates = accessories.filter { accessory in
             PowerIntent.matchesRoute(name: accessory.name, outputs: [route]) ||
             PowerIntent.matchesRoute(name: accessory.name, outputs: [speakerName])
         }
         // Do not guess when there are multiple accessories or no exact name match.
         guard candidates.count == 1, let accessory = candidates.first else {
-            completion(nil, "EA: matched accessories=\(candidates.count), total=\(accessories.count)")
+            let declared = (Bundle.main.object(forInfoDictionaryKey: "UISupportedExternalAccessoryProtocols") as? [String]) ?? []
+            completion(nil, "EA: matched accessories=\(candidates.count), total=\(accessories.count), declared protocols=\(declared.count)")
             return
         }
         let supported = Self.protocols.filter { accessory.protocolStrings.contains($0) }
