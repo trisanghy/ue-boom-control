@@ -14,7 +14,6 @@ targets:
         NSBluetoothAlwaysUsageDescription: "Connect to your speaker to read battery and control power."
         NSBluetoothPeripheralUsageDescription: "Connect to your speaker to read battery and control power."
         NSAppleMusicUsageDescription: "Display and control tracks in Music."
-        NSMicrophoneUsageDescription: "Show a live spectrum from the microphone; no audio is recorded or uploaded."
         UILaunchScreen: {}
         UISupportedExternalAccessoryProtocols:
           - com.logitech.ue.ueboom
@@ -26,8 +25,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.trisanghy.ueboomcontrol
-        MARKETING_VERSION: "0.3.45"
-        CURRENT_PROJECT_VERSION: "57"
+        MARKETING_VERSION: "0.3.46"
+        CURRENT_PROJECT_VERSION: "58"
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

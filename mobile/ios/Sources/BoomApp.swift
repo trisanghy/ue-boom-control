@@ -12,8 +12,6 @@ private let deviceNameUUID = CBUUID(string: "2A00")
 private let labColor4 = CBUUID(string: "54F7F292-7EBB-4267-83C2-8E6EE7E881FF")
 private let labColor3 = CBUUID(string: "2A24")
 private let labInfoService = CBUUID(string: "180A")
-private let basService = CBUUID(string: "180F")
-private let basHealthUUID = CBUUID(string: "2BEA")
 private let labInfoFields: [CBUUID: String] = [
     CBUUID(string: "2A25"): "Serial", CBUUID(string: "2A26"): "Firmware",
     CBUUID(string: "2A28"): "Phần mềm", CBUUID(string: "2A27"): "Phần cứng",
@@ -58,29 +56,6 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private var lowBatteryPrevious: Int?
     private var lowBatteryDischarging = false
     private let lowBatterySpeech = AVSpeechSynthesizer()
-    @Published private(set) var advancedStatus = "Chưa kiểm tra kênh Classic"
-    @Published private(set) var advancedBusy = false
-    @Published private(set) var verifiedEQ: [Int]?
-    @Published private(set) var verifiedPreset: Int?
-    @Published private(set) var chargingReading: MobileLabProtocol.ChargingReading?
-    @Published private(set) var chargingReadAt: Date?
-    @Published private(set) var batteryHealth: MobileLabProtocol.BatteryHealth?
-    @Published private(set) var speakerSound: Bool?
-    @Published private(set) var speakerStandby: Bool?
-    @Published private(set) var speakerLanguage: Int?
-    @Published private(set) var speakerLanguages: [Int] = []
-    private var freshCharging: Bool? {
-        guard let at = chargingReadAt, Date().timeIntervalSince(at) <= 90 else { return nil }
-        return chargingReading?.plugged
-    }
-    @Published private(set) var displayAlias = ""
-    var displayName: String { displayAlias.isEmpty ? name : displayAlias }
-    func setDisplayAlias(_ value: String) {
-        guard let id = savedID else { return }
-        let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard clean.isEmpty || MobileLabProtocol.renameBytes(clean) != nil else { return }
-        displayAlias = clean; UserDefaults.standard.set(clean, forKey: "boom.alias." + id.uuidString)
-    }
     private func observeLowBattery(_ value: Int, id: UUID) {
         if lowBatteryTarget != id {
             lowBatteryTarget = id; lowBatteryPrevious = nil; lowBatteryDischarging = false
@@ -88,16 +63,16 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         if let previous = lowBatteryPrevious, previous != value { lowBatteryDischarging = value < previous }
         lowBatteryPrevious = value
         let key = "voiceLowBattery.mask." + id.uuidString
+        if value > 20 { UserDefaults.standard.removeObject(forKey: key); return }
+        guard UserDefaults.standard.bool(forKey: "voiceLowBattery"), lowBatteryDischarging,
+              matchedAudioRoute, savedID == id, !lowBatterySpeech.isSpeaking else { return }
+        let reached = [20,15,10,5,2,1].enumerated().reduce(0) { $0 | (value <= $1.element ? (1 << $1.offset) : 0) }
         let mask = UserDefaults.standard.integer(forKey: key)
-        let decision = MobileLowBatteryPolicy.decide(percent: value, mask: mask, charging: freshCharging,
-            discharging: lowBatteryDischarging, enabled: UserDefaults.standard.bool(forKey: "voiceLowBattery") &&
-                matchedAudioRoute && savedID == id && !lowBatterySpeech.isSpeaking)
-        if decision.mask != mask { UserDefaults.standard.set(decision.mask, forKey: key) }
-        guard decision.announce else { return }
+        guard (reached & ~mask) != 0 else { return }
         let utterance = AVSpeechUtterance(string: "Pin loa còn \(value) phần trăm")
         utterance.voice = AVSpeechSynthesisVoice(language: "vi-VN")
         lowBatterySpeech.speak(utterance)
-        // Threshold mask was persisted before playback.
+        UserDefaults.standard.set(mask | reached, forKey: key)
     }
     private let voicePack = BoomVoicePack()
     @Published private(set) var voiceProgress: Int?
@@ -130,10 +105,6 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     @Published private(set) var batteryHistory: [BatteryObservation] = []
     private func historyKey(_ id: UUID) -> String { "boom.battery.history." + id.uuidString }
     private func loadHistory(_ id: UUID) {
-        displayAlias = UserDefaults.standard.string(forKey: "boom.alias." + id.uuidString) ?? ""
-        verifiedEQ = nil; verifiedPreset = nil
-        chargingReading = nil; chargingReadAt = nil; batteryHealth = nil
-        speakerSound = nil; speakerStandby = nil; speakerLanguage = nil; speakerLanguages = []
         let data = UserDefaults.standard.data(forKey: historyKey(id))
         batteryHistory = BatteryHistoryPolicy.retained(data.flatMap { try? JSONDecoder().decode([BatteryObservation].self, from: $0) } ?? [], now: Date())
     }
@@ -177,152 +148,6 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
                 self.hostProbeStatus = self.hasValidHostMAC ? "Chưa tự xác minh MAC • đang dùng địa chỉ đã lưu" : "Chưa tự lấy được MAC • có thể thử lại hoặc nhập tay"
             }
         }
-    }
-    private func runAdvanced(_ steps: [MobileLabProtocol.Step], done: @escaping ([Data]) -> Void) {
-        guard foreground, selectedVerified, matchedAudioRoute, let route = currentBluetoothRoute, let id = savedID,
-              !writing, !scanning, draining == nil, !retryPending, !powerBusy, !advancedBusy else {
-            advancedStatus = "Cần loa đã xác minh, đúng đầu ra và Bluetooth rảnh."; return
-        }
-        hostProbe.cancel()
-        advancedBusy = true; advancedStatus = "Đang kiểm tra và trao đổi Classic…"
-        hostProbe.execute(route: route, speakerName: name, steps: steps) { [weak self] data, detail in
-            guard let self = self else { return }
-            self.advancedBusy = false; self.trace(detail)
-            guard self.savedID == id, self.foreground, self.currentBluetoothRoute == route, self.matchedAudioRoute else {
-                self.advancedStatus = "Đầu ra đã đổi; chưa xác nhận."; return
-            }
-            guard let data = data else { self.advancedStatus = detail; return }
-            done(data); self.advancedStatus = "Đã nhận phản hồi xác minh từ loa"
-        }
-    }
-    private func modelSteps(_ firmwareRequired: Bool) -> [MobileLabProtocol.Step] {
-        var model: String?
-        var plan = [MobileLabProtocol.Step(.colorQuery, response: .colorResult) { data in
-            model = MobileLabProtocol.colorModel(data); return model != nil
-        }]
-        if firmwareRequired {
-            plan.append(MobileLabProtocol.Step(.firmwareQuery, response: .firmwareResult) { data in
-                guard let model = model, data.count == 3 else { return false }
-                return MobileLabProtocol.canWriteEQ(model: model, firmware: data.map { String($0) }.joined(separator: "."))
-            })
-        }
-        return plan
-    }
-    func renameReal(_ value: String) {
-        guard let bytes = MobileLabProtocol.renameBytes(value) else { advancedStatus = "Tên tối đa 40 byte UTF-8, không ký tự điều khiển."; return }
-        var plan = modelSteps(false)
-        plan.append(.init(.nameQuery, response: .nameResult) { MobileLabProtocol.legacyName($0) != nil })
-        plan.append(.init(.nameWrite, response: .nameWrite, payload: bytes, write: true) { $0 == Data([0]) })
-        plan.append(.init(.nameQuery, response: .nameResult) { MobileLabProtocol.legacyName($0) == value })
-        runAdvanced(plan) { [weak self] _ in
-            guard let self = self else { return }
-            if let key = self.routeAliasKey, let route = self.currentBluetoothRoute { UserDefaults.standard.set(route, forKey: key) }
-            self.name = value; UserDefaults.standard.set(value, forKey: "verifiedBoomName")
-            self.setDisplayAlias(""); self.updateAudioRoute(self.audioRouteNames)
-        }
-    }
-    private func eqReadSteps() -> [MobileLabProtocol.Step] {
-        [.init(.presetQuery, response: .presetResult) { $0.count == 1 && ($0.first ?? 255) <= 4 },
-         .init(.eqQuery, response: .eqResult) { MobileLabProtocol.eqValues($0) != nil }]
-    }
-    func readHardwareEQ() {
-        runAdvanced(modelSteps(false) + eqReadSteps()) { [weak self] values in
-            guard values.count >= 2 else { return }
-            self?.verifiedPreset = values[values.count-2].first.map(Int.init)
-            self?.verifiedEQ = MobileLabProtocol.eqValues(values[values.count-1])
-        }
-    }
-    func applyHardwareEQ(preset: Int, bands: [Int]) {
-        guard (0...4).contains(preset), let bytes = MobileLabProtocol.eqBytes(bands) else { return }
-        var plan = modelSteps(true) + eqReadSteps()
-        if preset == 4 { plan.append(.init(.eqWrite, response: .eqWrite, payload: bytes, write: true) { $0 == Data([0]) }) }
-        plan.append(.init(.presetWrite, response: .presetWrite, payload: [UInt8(preset)], write: true) { $0 == Data([0]) })
-        plan.append(.init(.presetQuery, response: .presetResult) { $0 == Data([UInt8(preset)]) })
-        plan.append(.init(.eqQuery, response: .eqResult) { data in
-            guard let actual = MobileLabProtocol.eqValues(data) else { return false }
-            return preset != 4 || actual == bands
-        })
-        runAdvanced(plan) { [weak self] values in
-            self?.verifiedPreset = preset; self?.verifiedEQ = values.last.flatMap(MobileLabProtocol.eqValues)
-        }
-    }
-    private func capturedBoom3Steps() -> [MobileLabProtocol.Step] {
-        [.init(.colorQuery, response: .colorResult) { MobileLabProtocol.colorModel($0) == "BOOM 3" },
-         .init(.firmwareQuery, response: .firmwareResult) { $0 == Data([1,4,38]) }]
-    }
-    func readChargingDetails() {
-        var plan = capturedBoom3Steps()
-        plan.append(.init(.chargingQuery, response: .chargingResult) { MobileLabProtocol.charging($0) != nil })
-        runAdvanced(plan) { [weak self] values in
-            guard let self = self, let data = values.last, let reading = MobileLabProtocol.charging(data), let id = self.savedID else { return }
-            let at = Date()
-            self.chargingReading = reading; self.chargingReadAt = at
-            self.battery = reading.percent; self.batteryUpdatedAt = at
-            self.batteryPoll.markSuccess(target: id, now: at)
-            self.recordBattery(reading.percent, id: id, at: at)
-            self.observeLowBattery(reading.percent, id: id)
-        }
-    }
-    func readSpeakerSound() {
-        runAdvanced(modelSteps(false) + [.init(.soundQuery, response: .soundResult) { MobileLabProtocol.boolean($0) != nil }]) { [weak self] values in
-            self?.speakerSound = values.last.flatMap(MobileLabProtocol.boolean)
-        }
-    }
-    func setSpeakerSound(_ enabled: Bool) {
-        let value: UInt8 = enabled ? 1 : 0
-        let plan = modelSteps(true) + [
-            .init(.soundQuery, response: .soundResult) { MobileLabProtocol.boolean($0) != nil },
-            .init(.soundWrite, response: .soundWrite, payload: [value], write: true) { $0 == Data([0]) },
-            .init(.soundQuery, response: .soundResult) { $0 == Data([value]) }]
-        runAdvanced(plan) { [weak self] _ in self?.speakerSound = enabled }
-    }
-    func readSpeakerStandby() {
-        runAdvanced(capturedBoom3Steps() + [.init(.standbyQuery, response: .standbyResult) { MobileLabProtocol.boolean($0) != nil }]) { [weak self] values in
-            self?.speakerStandby = values.last.flatMap(MobileLabProtocol.boolean)
-        }
-    }
-    func enableSpeakerStandby() {
-        // Preserve remote wake; never disable the standby radio on BOOM 3.
-        let plan = capturedBoom3Steps() + [
-            .init(.standbyQuery, response: .standbyResult) { MobileLabProtocol.boolean($0) != nil },
-            .init(.standbyWrite, response: .standbyWrite, payload: [1], write: true) { $0 == Data([0]) },
-            .init(.standbyQuery, response: .standbyResult) { $0 == Data([1]) }]
-        runAdvanced(plan) { [weak self] _ in self?.speakerStandby = true }
-    }
-    private func languageSteps(target: Int? = nil) -> [MobileLabProtocol.Step] {
-        var current: Int?
-        return [
-            .init(.languageQuery, response: .languageResult) { data in
-                guard data.count == 1, let b = data.first else { return false }
-                current = Int(b); return target == nil || current == target
-            },
-            .init(.languageMaskQuery, response: .languageMaskResult) { data in
-                let supported = MobileLabProtocol.supportedLanguages(data)
-                guard let value = current, supported.contains(value) else { return false }
-                return target.map { supported.contains($0) } ?? true
-            }]
-    }
-    func readSpeakerLanguage() {
-        runAdvanced(capturedBoom3Steps() + languageSteps()) { [weak self] values in
-            guard values.count >= 2 else { return }
-            self?.speakerLanguage = values[values.count-2].first.map(Int.init)
-            self?.speakerLanguages = MobileLabProtocol.supportedLanguages(values[values.count-1])
-        }
-    }
-    func changeSpeakerLanguage(_ target: Int) {
-        guard MobileLabProtocol.languages.indices.contains(target) else { return }
-        var plan = capturedBoom3Steps()
-        plan += languageSteps()
-        plan.append(.init(.languageMaskQuery, response: .languageMaskResult) { MobileLabProtocol.supportedLanguages($0).contains(target) })
-        plan.append(.init(.languageWrite, response: .languageWrite, payload: [UInt8(target)], write: true) { $0 == Data([0]) })
-        plan += languageSteps(target: target)
-        runAdvanced(plan) { [weak self] values in
-            self?.speakerLanguage = target
-            if let mask = values.last { self?.speakerLanguages = MobileLabProtocol.supportedLanguages(mask) }
-        }
-    }
-    func announceSpeakerBattery() {
-        runAdvanced(capturedBoom3Steps() + [.init(.batteryAnnounce, response: .batteryAnnounce, write: true) { $0 == Data([0]) }]) { _ in }
     }
     private var scanCompleted = false
     private var targetedScan = false
@@ -401,8 +226,6 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         ((!writing && draining == nil) || batteryInFlight || (!writing && draining != nil))
     }
     func tick() {
-        // Advanced Classic operations are explicit and must not compete with BLE.
-        if advancedBusy { return }
         if foreground { checkVoiceUpdate(); refreshHostMAC() }
         var nextIntent = intent
         nextIntent.advance(now: now, matchedRoute: matchedAudioRoute)
@@ -428,7 +251,6 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         let matched = savedID != nil && PowerIntent.matchesRoute(name: name, outputs: names, alias: routeAlias)
         let wasMatched = matchedAudioRoute
         if matched != matchedAudioRoute { matchedAudioRoute = matched }
-        if advancedBusy && !matched { hostProbe.cancel() }
         var nextIntent = intent
         nextIntent.observeRoute(matched, wasMatched: wasMatched, now: now)
         if nextIntent != intent { intent = nextIntent }
@@ -448,7 +270,6 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         foreground = active
         trace("Lifecycle foreground=\(active); retained=\(retainedPeripheral?.state.rawValue ?? -1)")
         if !active {
-            lowBatterySpeech.stopSpeaking(at: .immediate)
             hostProbe.cancel(); learnedRoute = nil; nextHostProbe = 0
             let resume = recoveringSelection && (scanning || scanRequested)
             cancelRetry()
@@ -486,7 +307,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         identityDescription = "Chưa đọc model/màu"; detectedArtworkID = nil; identityFields = [:]
     }
     func readIdentity() {
-        guard foreground, !writing, !scanning, draining == nil, !powerBusy, !retryPending, !advancedBusy,
+        guard foreground, !writing, !scanning, draining == nil, !powerBusy, !retryPending,
               central.state == .poweredOn, let p = savedDevice() else { note = "Chọn loa BLE đã xác minh và thử lại."; return }
         begin(p, task: .identity)
     }
@@ -609,7 +430,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         bluetoothInfo += CBManager.authorization == .allowedAlways ? " • Đã cấp quyền" : " • Kiểm tra quyền"
         if central.state == .poweredOn {
             ready = savedID != nil
-            trace("Central poweredOn; authorization=\(CBManager.authorization.rawValue); power baseline 0.3.39")
+            trace("Central poweredOn; authorization=\(CBManager.authorization.rawValue)")
             status = ready ? "Loa đã lưu" : "Chưa chọn loa"
             recoverKnownDevices()
             if scanRequested && foreground { scan() }
@@ -806,9 +627,6 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         UserDefaults.standard.removeObject(forKey: savedPeripheralKey)
         UserDefaults.standard.removeObject(forKey: "verifiedBoomName")
         batteryPoll = BatteryPollPolicy(); batteryUpdatedAt = nil; batteryHistory = []; clearIdentity()
-        displayAlias = ""; verifiedEQ = nil; verifiedPreset = nil
-        chargingReading = nil; chargingReadAt = nil; batteryHealth = nil
-        speakerSound = nil; speakerStandby = nil; speakerLanguage = nil; speakerLanguages = []
         ready = false; selectedVerified = false; scanCompleted = false; battery = nil; name = "BOOM 3"; status = "Chưa chọn loa"
     }
     func connect(_ p: CBPeripheral) {
@@ -977,7 +795,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
                 if c.uuid == powerUUID && (c.properties.contains(.write) || c.properties.contains(.writeWithoutResponse)) { power = c }
                 if c.uuid == batteryUUID && c.properties.contains(.read) { batteryChar = c }
                 if c.uuid == deviceNameUUID && c.properties.contains(.read) { deviceNameChar = c }
-                if c.properties.contains(.read) && (c.uuid == labColor4 || c.uuid == labColor3 || (service.uuid == labInfoService && labInfoFields[c.uuid] != nil) || (service.uuid == basService && c.uuid == basHealthUUID)) {
+                if c.properties.contains(.read) && (c.uuid == labColor4 || c.uuid == labColor3 || (service.uuid == labInfoService && labInfoFields[c.uuid] != nil)) {
                     identityReads.append(c)
                 }
             }
@@ -1073,13 +891,13 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         sendPower(peripheral, characteristic: characteristic, on: on)
     }
     func refreshBattery() {
-        guard foreground, !writing, !scanning, draining == nil, !powerBusy, !retryPending, !advancedBusy, central.state == .poweredOn else { return }
+        guard foreground, !writing, !scanning, draining == nil, !powerBusy, !retryPending, central.state == .poweredOn else { return }
         guard let p = savedDevice() else { note = "Chọn loa để đọc pin."; return }
         batteryPoll.markAttempt(target: p.identifier, now: Date())
         begin(p, task: .battery)
     }
     func pollBattery() {
-        guard foreground, central.state == .poweredOn, !writing, !scanning, draining == nil, !powerBusy, !retryPending, !advancedBusy, !powerOffRequested, let id = savedID,
+        guard foreground, central.state == .poweredOn, !writing, !scanning, draining == nil, !powerBusy, !retryPending, !powerOffRequested, let id = savedID,
               !failedIDs.contains(id), batteryPoll.isDue(target: id, now: Date()) else { return }
         batteryPoll.markAttempt(target: id, now: Date())
         refreshBattery()
@@ -1112,8 +930,6 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
                         identityDescription = item.model + " · " + item.color
                         detectedArtworkID = item.artwork
                     }
-                } else if characteristic.uuid == basHealthUUID {
-                    batteryHealth = MobileLabProtocol.batteryHealth(data)
                 } else if let field = labInfoFields[characteristic.uuid], let value = MobileLabProtocol.deviceInfo(field: field, data: data) {
                     identityFields[field] = value
                 }
@@ -1142,9 +958,6 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             let silent = speakTarget != nil; speakTarget = nil
             finish(silent ? "" : "Đọc pin thất bại: \(error?.localizedDescription ?? "dữ liệu không hợp lệ")", retain: true)
         }
-    }
-    func cancelAdvancedForPower() {
-        if hostProbe.advancedActive { hostProbe.cancel() }
     }
     func setPower(_ on: Bool) {
         guard hasValidHostMAC else { note = "Nhập địa chỉ Bluetooth của iPhone trước khi gửi lệnh nguồn."; return }
@@ -1198,8 +1011,6 @@ struct Home: View {
     @AppStorage("tapHaptic") private var haptic = true
     @AppStorage("hideSystemBars") private var hideBars = false
     @AppStorage("swapMainButtons") private var swapMainButtons = false
-    @State private var nameDraft = ""
-    @AppStorage("ios.spectrum.dashboard") private var dashboardSpectrum = false
     @State private var originalArtwork: UIImage?
     @State private var originalID: String?
     @State private var artworkFailed = false
@@ -1238,7 +1049,7 @@ struct Home: View {
         guard ble.powerReady else { return }
         let token = UUID(), target = ble.selectedSpeakerID
         manualWakeToken = token
-        tap(); ble.cancelAdvancedForPower(); ble.setPower(on)
+        tap(); ble.setPower(on)
         if on {
             DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
                 guard manualWakeToken == token, ble.selectedSpeakerID == target,
@@ -1354,8 +1165,6 @@ struct Home: View {
             }
         }.buttonStyle(PressFeedback()).disabled(!ble.powerReady && ble.hasSelection)
             .contextMenu {
-                Button { power(true) } label: { Label(tr("Bật loa"), systemImage: "power") }
-                Button { power(false) } label: { Label(tr("Tắt loa"), systemImage: "power") }
                 Button { openDevices() } label: { Label(tr("Chọn loa"), systemImage: "speaker.wave.2") }
                 Button { ble.reconnectSelected() } label: { Label(tr("Kết nối lại BLE"), systemImage: "arrow.clockwise") }
                 Button { bluetoothHelp = true } label: { Label(tr("Kết nối Bluetooth"), systemImage: "gear") }
@@ -1411,42 +1220,6 @@ struct Home: View {
             action("Mở giao diện mở rộng") { switchMode(true) }
         }
     }
-    private var advancedAvailable: Bool {
-        ble.selectedVerified && ble.matchedAudioRoute && !ble.advancedBusy && !ble.writing && !ble.scanning && !ble.powerBusy
-    }
-    private var batteryDetails: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button("Đọc điện áp và trạng thái sạc") { ble.readChargingDetails() }.disabled(!advancedAvailable)
-            if let r = ble.chargingReading, let at = ble.chargingReadAt {
-                Text("Điện áp loa: " + String(format: "%.3f V", Double(r.millivolts)/1000)).font(.caption)
-                Text("Nguồn sạc: " + (r.plugged.map { $0 ? "Đã cắm" : "Chưa cắm" } ?? "Chưa xác định")).font(.caption)
-                Text("Dòng thô: " + String(r.rawCurrent) + " · chưa xác nhận đơn vị").font(.caption2)
-                Text("Lần đo: " + at.formatted(date: .omitted, time: .standard)).font(.caption2).foregroundStyle(.secondary)
-            } else { Text("Chưa có dữ liệu điện áp / dòng thực từ loa.").font(.caption2).foregroundStyle(.secondary) }
-            if let h = ble.batteryHealth {
-                if let summary = h.summary { Text("Chỉ số sức khỏe BAS: " + String(summary) + " (không phải SOH dung lượng)").font(.caption2) }
-                if let cycles = h.cycles { Text("Chu kỳ: " + String(cycles)).font(.caption2) }
-                if let temperature = h.temperature { Text("Nhiệt độ: " + temperature).font(.caption2) }
-                if let deep = h.deepDischarges { Text("Lần xả sâu: " + String(deep)).font(.caption2) }
-            }
-            Text(tr(ble.advancedStatus)).font(.caption2).foregroundStyle(.secondary)
-        }
-    }
-    private var speakerControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button("Đọc trạng thái âm báo") { ble.readSpeakerSound() }
-            if let sound = ble.speakerSound {
-                Button(sound ? "Tắt âm báo loa" : "Bật âm báo loa") { ble.setSpeakerSound(!sound) }
-            }
-            Button("Loa tự đọc % pin") { ble.announceSpeakerBattery() }
-            Button("Kiểm tra Bluetooth Standby") { ble.readSpeakerStandby() }
-            if let standby = ble.speakerStandby {
-                Text(standby ? "Standby đang bật" : "Standby đang tắt").font(.caption)
-                if !standby { Button("Bật Standby để đánh thức từ xa") { ble.enableSpeakerStandby() } }
-            }
-            Text(tr(ble.advancedStatus)).font(.caption2).foregroundStyle(.secondary)
-        }.disabled(!advancedAvailable)
-    }
     private var batteryChart: some View {
         MobileBatteryChart(samples: ble.batteryHistory, percent: ble.battery, tint: tint)
             .id(ble.name)
@@ -1458,7 +1231,7 @@ struct Home: View {
                 header
                 batteryChart.padding(.top, 4)
                 speaker(width: canvas, height: DashboardMetrics.legacyHeight(width: canvas)).padding(.top, 8)
-                Text(ble.displayName).font(.system(size: 24, weight: .bold)).lineLimit(1).padding(.top, 4)
+                Text(ble.name).font(.system(size: 24, weight: .bold)).lineLimit(1).padding(.top, 4)
                 Button { tap(); sheet = .appearance } label: {
                     Text(tr(finish.name.uppercased() + "  ·  ĐỔI MÀU")).font(.system(size: 10, weight: .bold)).tracking(1.1)
                         .foregroundStyle(tint).frame(maxWidth: .infinity, minHeight: 36)
@@ -1503,12 +1276,11 @@ struct Home: View {
             HStack(spacing: 8) {
                 if swapMainButtons { powerButton } else { dashboardRoutePicker }
                 Button { openDevices() } label: {
-                    Text(ble.hasSelection ? ble.displayName : (ble.audioSpeaker ?? ble.name)).font(.system(size: 21, weight: .bold)).foregroundStyle(.white).lineLimit(1).frame(maxWidth: .infinity)
+                    Text(ble.audioSpeaker ?? ble.name).font(.system(size: 21, weight: .bold)).foregroundStyle(.white).lineLimit(1).frame(maxWidth: .infinity)
                 }.buttonStyle(PressFeedback()).accessibilityLabel(tr("Chọn loa"))
                 if swapMainButtons { dashboardRoutePicker } else { powerButton }
             }
             expandedAudio
-            if dashboardSpectrum && sheet == nil { IOSLiveSpectrum(tint: tint) }
             if !ble.matchedAudioRoute {
                 HStack {
                     Text(tr(ble.currentBluetoothRoute == nil ? "Chọn đầu ra Bluetooth" : ble.canBindAudioRoute ? "Xác nhận đầu ra âm thanh" : "Âm thanh đã nối • Chọn BLE")).font(.caption)
@@ -1599,42 +1371,23 @@ struct Home: View {
             section("Điều khiển loa")
             card {
                 Toggle(tr("Tự cập nhật pin"), isOn: $autoBattery)
-       	        Toggle(tr("Loa báo khi pin yếu"), isOn: $voiceLowBattery)
-                Text("20%, 15%, 10%, 5%, 2%, 1% · theo dõi khi ứng dụng hoạt động").font(.caption2).foregroundStyle(.secondary)
+                Toggle(tr("Loa báo khi pin yếu"), isOn: $voiceLowBattery)
                 action("Đọc pin") { if ble.vietnameseVoice { ble.speakBattery() } else { ble.refreshBattery() } }
                 action("Đọc model, màu và firmware", detail: ble.identityDescription) { ble.readIdentity() }
                 ForEach(ble.identityFields.keys.sorted(), id: \.self) { field in
                     Text(tr(field + ": " + (ble.identityFields[field] ?? "—"))).font(.caption).foregroundStyle(.white)
                 }
                 batteryChart
-                batteryDetails
-                if let at = ble.batteryUpdatedAt { Text("Đọc pin gần nhất: " + at.formatted(date: .omitted, time: .standard)).font(.caption2).foregroundStyle(.secondary) }
                 Text(tr("Nguồn và pin qua BLE. Âm lượng qua đầu ra iOS. EQ và âm báo cần kênh điều khiển được xác minh, chưa hỗ trợ SPP trên iOS.")).font(.caption).foregroundStyle(.secondary)
-            }
-            section("Âm báo và standby")
-            card { speakerControls }
-            section("Tên loa")
-            card {
-                TextField(tr("Tên mới"), text: $nameDraft).textFieldStyle(.roundedBorder)
-                Button(tr("Lưu tên hiển thị")) { ble.setDisplayAlias(nameDraft) }.disabled(!ble.hasSelection)
-                Button(tr("Đổi tên thật trên loa")) { ble.renameReal(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)) }.disabled(!ble.selectedVerified || ble.advancedBusy || ble.powerBusy || ble.writing)
-                Button(tr("Khôi phục tên hiển thị")) { ble.setDisplayAlias(""); nameDraft = ble.name }.disabled(!ble.hasSelection)
-                Text(tr(ble.advancedStatus)).font(.caption).foregroundStyle(.secondary)
-            }.onAppear { nameDraft = ble.displayName }
-            section("Spectrum")
-            card {
-                Toggle("Hiện spectrum ở màn hình chính", isOn: $dashboardSpectrum)
-                IOSLiveSpectrum(tint: tint)
             }
             section("EQ Custom")
             card {
                 if let id = ble.selectedEQStorageID {
-                    IOSCustomEQDraft(speakerID: id, language: appLanguage, verifiedBands: ble.verifiedEQ, verifiedPreset: ble.verifiedPreset, busy: ble.advancedBusy || ble.writing || ble.powerBusy, read: { ble.readHardwareEQ() }, apply: { ble.applyHardwareEQ(preset: $0, bands: $1) }).id(id)
+                    IOSCustomEQDraft(speakerID: id, language: appLanguage).id(id)
                 } else {
                     Text(appLanguage == "vi" ? "Chọn loa để lưu EQ Custom." : ExtraUILanguage.text("Select a speaker to save custom EQ.", appLanguage)).font(.caption)
                 }
-                Text(tr(ble.advancedStatus)).font(.caption).foregroundStyle(.secondary)
-                Text("EQ thật chỉ gửi qua EA có phản hồi và model/firmware được xác minh. Preset lưu trên iPhone không phải EQ đã áp dụng.").font(.caption2).foregroundStyle(.secondary)
+                Text(appLanguage == "vi" ? "Chỉ lưu trong ứng dụng; chưa thể áp dụng lên loa." : ExtraUILanguage.text("Saved on this device only; speaker writes are not available.", appLanguage)).font(.caption).foregroundStyle(.secondary)
             }
             section("Ngôn ngữ loa")
             card {
@@ -1651,15 +1404,7 @@ struct Home: View {
                     action("Giọng loa mặc định") { ble.disableVoice() }
                 }
                 if ble.voiceError { Text(tr("Chưa tải được gói ngôn ngữ")).font(.caption).foregroundStyle(.secondary) }
-                Text("Tiếng Việt phát qua ứng dụng, không ghi firmware loa.").font(.caption2).foregroundStyle(.secondary)
-                Button("Đọc ngôn ngữ tích hợp") { ble.readSpeakerLanguage() }.disabled(!advancedAvailable)
-                if let active = ble.speakerLanguage, MobileLabProtocol.languages.indices.contains(active) {
-                    Text("Ngôn ngữ loa: " + MobileLabProtocol.languages[active]).font(.caption)
-                }
-                ForEach(ble.speakerLanguages, id: \.self) { index in
-                    Button(MobileLabProtocol.languages[index]) { ble.changeSpeakerLanguage(index) }.disabled(!advancedAvailable || ble.speakerLanguage == index)
-                }
-                Text(tr(ble.advancedStatus)).font(.caption2).foregroundStyle(.secondary)
+                Text(tr("Tiếng Việt phát qua ứng dụng. iOS chưa hỗ trợ đổi giọng tích hợp trong loa.")).font(.caption2).foregroundStyle(.secondary)
             }
             section("Cập nhật ứng dụng")
             card {
@@ -1703,13 +1448,6 @@ struct Home: View {
             } else if !route.isEmpty { Text(tr("Đầu ra âm thanh: " + route)).font(.caption).foregroundStyle(tint) }
             if ble.scanning { ProgressView("Đang tìm loa… \(ble.scanCount) BLE") }
             Text(ble.scanSummary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            if ble.hasSelection {
-                HStack {
-                    Button(tr("Bật loa")) { power(true) }.buttonStyle(.borderedProminent)
-                    Button(tr("Tắt loa")) { power(false) }.buttonStyle(.bordered)
-                }.disabled(!ble.powerReady || !ble.hasValidHostMAC || (ble.audioSpeaker != nil && !ble.matchedAudioRoute))
-                Text(tr(ble.powerStatus)).font(.caption).foregroundStyle(.secondary)
-            }
             if !ble.scanning && !ble.writing && !ble.selectedVerified && !ble.hasDetectedUE {
                 Text(tr("Chưa thấy BLE của UE BOOM. Giữ nút Bluetooth trên loa đến khi đèn nháy, sau đó quét lại. Tắt ứng dụng UE chính thức hoặc ngắt kết nối điều khiển trên máy khác nếu đang dùng.")).font(.caption).foregroundStyle(.secondary)
             }
