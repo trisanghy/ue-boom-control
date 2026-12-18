@@ -11,11 +11,18 @@
       "subtitle": "UE BOOM speaker control",
       "localizedDescription": "Control your UE BOOM speaker on iOS.",
       "iconURL": "https://raw.githubusercontent.com/trisanghy/ue-boom-control/def2aeeb0eb88b609a25f604b09c7353186d55a3/ue-boom-control/Resources/AppIcon.png",
-      "version": "0.3.43",
-      "versionDate": "2026-12-18T06:38:32Z",
-      "downloadURL": "https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.43/BOOM-Control-0.3.43-unsigned.ipa",
-      "size": 11910551,
+      "version": "0.3.44",
+      "versionDate": "2026-12-18T06:43:55Z",
+      "downloadURL": "https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.44/BOOM-Control-0.3.44-unsigned.ipa",
+      "size": 11948479,
       "versions": [
+        {
+          "version": "0.3.44",
+          "date": "2026-12-18T06:43:55Z",
+          "downloadURL": "https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.44/BOOM-Control-0.3.44-unsigned.ipa",
+          "size": 11948479,
+          "localizedDescription": "BOOM Control iOS preview; unsigned IPA for LiveContainer."
+        },
         {
           "version": "0.3.43",
           "date": "2026-12-18T06:38:32Z",
@@ -77,13 +84,6 @@
           "date": "2026-12-15T00:22:38Z",
           "downloadURL": "https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.32/BOOM-Control-0.3.32-unsigned.ipa",
           "size": 11672119,
-          "localizedDescription": "BOOM Control iOS preview; unsigned IPA for LiveContainer."
-        },
-        {
-          "version": "0.3.30",
-          "date": "2026-12-14T23:55:50Z",
-          "downloadURL": "https://github.com/trisanghy/ue-boom-control/releases/download/mobile-preview-ios-v0.3.30/BOOM-Control-0.3.30-unsigned.ipa",
-          "size": 11665815,
           "localizedDescription": "BOOM Control iOS preview; unsigned IPA for LiveContainer."
         }
       ],
