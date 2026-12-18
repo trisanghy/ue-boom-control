@@ -1,0 +1,5 @@
+# iOS power recovery (0.3.41)
+
+Evidence reviewed: prior research/ue-universal-protocol.json (research branch), smpanaro/ue-speaker-app (ROLL iOS ExternalAccessory + BLE), alessandroaime/homebridge-ueboom (official iPhone ATT capture), milliamp/pyueboom (BOOM 3 firmware 1.1.0.24, last-host and state), Cordedmink2/ue-speaker-power-control (MEGABOOM 3, write request and explicit LE), whayn/ueboom-ctl, synchro--/boombar, LenweSaralonde/ue-boom-ble-macos. The original 60-link issue comment was not retrievable; this is not a claim of reviewing 60 repositories in this change.
+
+User's trace verifies FE61 advertising, 61FE service, writable C6D6DC0D-07F5-47EF-9B59-630622B01FD3, battery and name. EA accessory count is zero. There is no power-write or ATT acknowledgement in that trace. 0.3.41 gives explicit user power actions priority over reads/scans and retries only one pre-submission failure for the same saved UUID. Host-last fallback is retained; a last host is not proof of iPhone MAC. No undocumented characteristic writes or private iOS API are used. Physical power remains unverified until a hardware test.

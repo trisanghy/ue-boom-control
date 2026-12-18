@@ -124,6 +124,18 @@ struct PowerIntent: Equatable {
         return host
     }
     static func lastHostPayload(on: Bool) -> Data { Data([0,0,0,0,0,0,on ? 1 : 2]) }
+    // Retry only when no ATT power write has been submitted, never after an
+    // ambiguous disconnect, timeout or write acknowledgement.
+    static func mayRetryPower(attempt: Int, submitted: Bool, sameSpeaker: Bool) -> Bool {
+        attempt == 0 && !submitted && sameSpeaker
+    }
+    static func nextPowerAction(physical: Bool?, matchedRoute: Bool, lastIntent: Bool?, waiting: Bool) -> Bool {
+        if matchedRoute { return false }
+        if let physical = physical { return !physical }
+        if waiting { return false }
+        // An unconfirmed old request is not evidence that the amplifier is on.
+        return true
+    }
     static func reportedPower(from data: Data) -> Bool? {
         guard data.count == 1, let byte = data.first, [UInt8(0),0x20,0x40,0x60].contains(byte) else { return nil }
         return byte != 0
