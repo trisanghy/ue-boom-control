@@ -102,6 +102,15 @@ struct PowerIntent: Equatable {
               bytes != [2,0,0,0,0,0], let first = bytes.first, first & 1 == 0 else { return nil }
         return bytes
     }
+    // Legacy QuerySourceBluetoothAddress 01AC / ReturnSourceBluetoothAddress 01AD.
+    // The returned address is meaningful only on a matched active audio source.
+    static let sourceAddressQuery = Data([0x02, 0x01, 0xAC])
+    static func sourceAddress(from frame: Data) -> String? {
+        let bytes = Array(frame)
+        guard bytes.count == 9, bytes[0] == 8, bytes[1] == 1, bytes[2] == 0xAD else { return nil }
+        let address = bytes.dropFirst(3).map { String(format: "%02X", $0) }.joined(separator: ":")
+        return hostMACBytes(address) == nil ? nil : address
+    }
     static func payload(on: Bool, hostMAC: String) -> Data? {
         guard let bytes = hostMACBytes(hostMAC) else { return nil }
         return Data(bytes + [on ? UInt8(1) : UInt8(2)])

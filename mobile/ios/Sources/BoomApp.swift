@@ -126,6 +126,29 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         didSet { UserDefaults.standard.set(hostMAC, forKey: "boom.power.hostMAC") }
     }
     var hasValidHostMAC: Bool { PowerIntent.hostMACBytes(hostMAC) != nil }
+    private let hostProbe = UEHostAddressProbe()
+    private var nextHostProbe: TimeInterval = 0
+    private var learnedRoute: String?
+    @Published private(set) var hostProbeStatus = "Chờ kết nối loa để tự lấy MAC"
+    func refreshHostMAC(force: Bool = false) {
+        guard foreground, selectedVerified, matchedAudioRoute, let route = currentBluetoothRoute,
+              let id = savedID, !writing, !scanning, !powerBusy, !hostProbe.active else { return }
+        if !force && (learnedRoute == route || now < nextHostProbe) { return }
+        nextHostProbe = now + 20
+        hostProbeStatus = "Đang hỏi MAC từ loa qua Bluetooth Classic…"
+        hostProbe.request(route: route, speakerName: name) { [weak self] address, detail in
+            guard let self = self else { return }
+            self.trace(detail)
+            guard self.foreground, self.savedID == id, self.currentBluetoothRoute == route, self.matchedAudioRoute else { return }
+            if let address = address {
+                self.hostMAC = address
+                self.learnedRoute = route
+                self.hostProbeStatus = "Đã tự lấy MAC từ loa"
+            } else {
+                self.hostProbeStatus = self.hasValidHostMAC ? "Chưa tự xác minh MAC • đang dùng địa chỉ đã lưu" : "Chưa tự lấy được MAC • có thể thử lại hoặc nhập tay"
+            }
+        }
+    }
     private var scanCompleted = false
     private var targetedScan = false
     @Published private(set) var ueAdvertisementIDs = Set<UUID>()
@@ -203,7 +226,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         ((!writing && draining == nil) || batteryInFlight || (!writing && draining != nil))
     }
     func tick() {
-        if foreground { checkVoiceUpdate() }
+        if foreground { checkVoiceUpdate(); refreshHostMAC() }
         var nextIntent = intent
         nextIntent.advance(now: now, matchedRoute: matchedAudioRoute)
         if nextIntent != intent { intent = nextIntent }
@@ -233,7 +256,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         if nextIntent != intent { intent = nextIntent }
         // Retry the control channel once per active audio route, even when the
         // saved CoreBluetooth UUID or the default name is stale. No power writes.
-        if speaker == nil { autoRecoveryRoute = nil }
+        if speaker == nil { autoRecoveryRoute = nil; learnedRoute = nil; hostProbe.cancel() }
         if let speaker = speaker, autoRecoveryRoute != speaker, foreground,
            central.state == .poweredOn, !selectedVerified, !writing, !scanning,
            draining == nil, !retryPending, !powerBusy, !powerOffRequested {
@@ -247,6 +270,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         foreground = active
         trace("Lifecycle foreground=\(active); retained=\(retainedPeripheral?.state.rawValue ?? -1)")
         if !active {
+            hostProbe.cancel(); learnedRoute = nil; nextHostProbe = 0
             let resume = recoveringSelection && (scanning || scanRequested)
             cancelRetry()
             stopScan(); clearQueuedPower()
@@ -597,6 +621,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard !writing else { return }
         failedIDs.removeAll(); triedDuringRecovery.removeAll(); liveAdvertisements.removeAll(); recoveringSelection = false
         autoRecoveryRoute = audioSpeaker
+        hostProbe.cancel(); learnedRoute = nil; nextHostProbe = 0
         cancelRetry(); clearQueuedPower(); stopScan(); releaseRetained(); finish("Đã xóa lựa chọn BLE."); intent.reset(); matchedAudioRoute = false
         UserDefaults.standard.removeObject(forKey: "boom.audio.route." + (savedID?.uuidString ?? ""))
         UserDefaults.standard.removeObject(forKey: savedPeripheralKey)
@@ -629,7 +654,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         identityReads = []; identityReading = nil; identityCode = nil
         if case .power(let on) = task { powerInFlight = on } else { powerInFlight = nil }
         power = nil; batteryChar = nil; deviceNameChar = nil; readingDeviceName = false; pendingServices = []; serviceQueue.removeAll(); discoveryComplete = false
-        if let old = retainedPeripheral, old !== p { releaseRetained(); selectedVerified = false }
+        if let old = retainedPeripheral, old !== p { releaseRetained(); selectedVerified = false; hostProbe.cancel(); learnedRoute = nil; nextHostProbe = 0 }
         ownsConnection = p.state != .connected || (retainedPeripheral === p && retainedOwned)
         p.delegate = self
         if !selectedVerified || savedID != p.identifier { status = "Đang kết nối BLE" }
@@ -827,14 +852,16 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         switch task {
         case .probe: return
         case .verify:
-            if batteryChar != nil { readVerifiedBattery(peripheral) }
+            if let c = deviceNameChar { readingDeviceName = true; peripheral.readValue(for: c) }
+            else if batteryChar != nil { readVerifiedBattery(peripheral) }
             else { finish("BLE đã xác minh", retain: true) }
         case .identity:
             identityReads.sort { ($0.uuid == labColor4 ? 0 : $0.uuid == labColor3 ? 1 : 2) < ($1.uuid == labColor4 ? 0 : $1.uuid == labColor3 ? 1 : 2) }
             if let c = deviceNameChar { readingDeviceName = true; peripheral.readValue(for: c) }
             else { nextIdentityRead(peripheral) }
         case .battery, .wakeRead:
-            readVerifiedBattery(peripheral)
+            if case .battery = task, !matchedAudioRoute, let c = deviceNameChar { readingDeviceName = true; peripheral.readValue(for: c) }
+            else { readVerifiedBattery(peripheral) }
         case .power(let on):
             guard let c = power else { finish("Không có đặc tính nguồn."); return }
             sendPower(peripheral, characteristic: c, on: on)
@@ -890,7 +917,9 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
                     updateAudioRoute(audioRouteNames); trace("GATT name: " + clean)
                 }
             }
-            nextIdentityRead(peripheral); return
+            if case .identity = task { nextIdentityRead(peripheral) }
+            else { readVerifiedBattery(peripheral) }
+            return
         }
         if characteristic === identityReading {
             identityReading = nil
@@ -1284,6 +1313,9 @@ struct Home: View {
     private var powerHostConfiguration: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(tr("MAC Bluetooth của iPhone")).font(.subheadline.weight(.semibold))
+            Text(tr(ble.hostProbeStatus)).font(.caption).foregroundStyle(.secondary)
+            Button { ble.refreshHostMAC(force: true) } label: { Label(tr("Tự lấy MAC từ loa"), systemImage: "arrow.clockwise") }
+                .disabled(!ble.selectedVerified || !ble.matchedAudioRoute || ble.writing || ble.powerBusy)
             TextField("AA:BB:CC:DD:EE:FF", text: $ble.hostMAC)
                 .font(.system(.body, design: .monospaced))
                 .textInputAutocapitalization(.characters)

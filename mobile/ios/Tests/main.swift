@@ -129,6 +129,11 @@ precondition(IPAUpdatePolicy.assetURL(version: "0.3.6", name: ipaName, url: "htt
 precondition(!IPAUpdatePolicy.allowedHost(URL(string: "http://github.com/")))
 print("IPA update version, URL and checksum checks passed")
 
+precondition(PowerIntent.sourceAddressQuery == Data([2,1,0xAC]))
+precondition(PowerIntent.sourceAddress(from: Data([8,1,0xAD,0xA4,0x12,0x34,0x56,0x78,0x9B])) == "A4:12:34:56:78:9B")
+precondition(PowerIntent.sourceAddress(from: Data([8,1,0xAF,0xA4,0x12,0x34,0x56,0x78,0x9B])) == nil)
+precondition(PowerIntent.sourceAddress(from: Data([8,1,0xAD,0,0,0,0,0,0])) == nil)
+precondition(PowerIntent.sourceAddress(from: Data([8,1,0xAD,0xA4])) == nil)
 precondition(PowerIntent.ueAudioRoute(["NTS UE BOOM"]) == "NTS UE BOOM")
 precondition(PowerIntent.ueAudioRoute(["AirPods"]) == nil)
 precondition(PowerIntent.ueAudioRoute(["BOOM 3", "NTS UE BOOM"]) == nil)

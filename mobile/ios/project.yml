@@ -7,11 +7,26 @@ targets:
     type: application
     platform: iOS
     sources: [Sources]
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: BOOM Control
+        NSBluetoothAlwaysUsageDescription: "Connect to your speaker to read battery and control power."
+        NSBluetoothPeripheralUsageDescription: "Connect to your speaker to read battery and control power."
+        NSAppleMusicUsageDescription: "Display and control tracks in Music."
+        UILaunchScreen: {}
+        UISupportedExternalAccessoryProtocols:
+          - com.logitech.ue.ueboom
+          - com.logitech.ue.uemegaboom
+          - com.logitech.ue.ueroll
+          - com.logitech.ue.ueboom2
+          - com.logitech.ue.ueboom3
+          - com.logitech.ue.uemegaboom3
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.trisanghy.ueboomcontrol
-        MARKETING_VERSION: "0.3.38"
-        CURRENT_PROJECT_VERSION: "50"
+        MARKETING_VERSION: "0.3.39"
+        CURRENT_PROJECT_VERSION: "51"
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
