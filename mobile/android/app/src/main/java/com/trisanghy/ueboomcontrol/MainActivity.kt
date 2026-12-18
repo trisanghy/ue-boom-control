@@ -993,6 +993,7 @@ class MainActivity : Activity() {
     }
     private fun recordBatterySample(percent:Int,voltageMv:Int?=null,currentRaw:Int?=null,at:Long=System.currentTimeMillis(),mode:Int=batteryMode(),level:Int=if(volumeVerified)volume ?: -1 else -1,plugged:Boolean?=null){
         val address=classic?.address ?: return
+        if(plugged!=null)lowBatteryPlugged=plugged
         val sample=BatterySample(at,percent,mode,level,voltageMv,currentRaw,plugged)
         val capacity=trialCapacity(address)
         prefs.edit().putLong("lastObservedBatteryAt."+address,sample.at).apply()
@@ -2453,7 +2454,12 @@ class MainActivity : Activity() {
     private var settingsScroll:ScrollView?=null
     private var settingsScheduleRow:TextView?=null
     private var idleSince=0L
-    private var lowBatteryWarned=false
+    private var lowBatteryPlugged:Boolean?=null
+    private var lowBatteryPrevious:Int?=null
+    private var lowBatteryDischarging=false
+    private fun resetLowBatteryObservation(){
+        lowBatteryPlugged=null;lowBatteryPrevious=null;lowBatteryDischarging=false
+    }
     private var lastTrackTint:Int?=null
     private val maintenanceWorker=Executors.newSingleThreadExecutor()
     private var updateChecking=false
@@ -4608,9 +4614,17 @@ class MainActivity : Activity() {
             else if(idleSince==0L)idleSince=now
             else if(now-idleSince>=idleMinutes*60000L){idleSince=0;requestPower(false)}
             val battery=batteryValue
-            if(battery!=null && battery>20)lowBatteryWarned=false
-            if(ready && prefs.getBoolean("voiceLowBattery",false) && battery!=null && battery<=15 && !lowBatteryWarned){
-                lowBatteryWarned=true;speakerCommand("Loa đọc pin",Protocol.announceBattery)
+            val alertAddress=classic?.address
+            if(battery!=null && alertAddress!=null && battery in 0..100){
+                val previous=lowBatteryPrevious
+                if(previous!=null && battery!=previous)lowBatteryDischarging=battery<previous
+                lowBatteryPrevious=battery
+                val key="voiceLowBattery.mask."+alertAddress
+                val mask=prefs.getInt(key,0)
+                val decision=LowBatteryAlertPolicy.evaluate(battery,mask,lowBatteryPlugged,lowBatteryDischarging,
+                    ready && prefs.getBoolean("voiceLowBattery",false))
+                if(decision.mask!=mask)prefs.edit().putInt(key,decision.mask).apply()
+                if(decision.announce)speakerCommand("Loa đọc pin",Protocol.announceBattery)
             }
             main.postDelayed(this,1000)
         }
@@ -5658,7 +5672,7 @@ class MainActivity : Activity() {
     }
     private fun forgetSelection(){
         stopMagic()
-        idleSince=0;lowBatteryWarned=false;paintSleep()
+        idleSince=0;resetLowBatteryObservation();paintSleep()
         if(micState!=0)stopMic()
         pendingWake=false;cancelWakeProbe();stopScan();prefs.edit().remove(linkKey()).remove(batteryLinkKey()).remove(bleProofKey("verifiedBLE.")).remove(bleProofKey("batteryBLE.")).putBoolean("lab.autoSelectPaused",true).apply()
         closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;batteryRetryAfter=0;powerRequestedOff=false;wakeRequestedAt=0;wakeReconnectNeeded=false;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0;activePower=null;queuedPower=null;desiredVolume.set(-1);pendingRelative=0;queuedMute=false;bleDevice=null;classic=null;invalidateSoundState();volumeVerified=false;volume=null;lastNonzero=null
@@ -5673,7 +5687,7 @@ class MainActivity : Activity() {
         if(device!=classic){
             stopConnectionObservation();connectionSample=null
             stopMagic();classic?.address?.let{LabBackgroundService.end(this,it)}
-            idleSince=0;lowBatteryWarned=false;paintSleep()
+            idleSince=0;resetLowBatteryObservation();paintSleep()
             if(micState!=0)stopMic()
             pendingWake=false;cancelWakeProbe();closeGatt();batteryValue=null;pinUpdated=0;lastBatteryAttempt=0;batteryRetryAfter=0
             powerRequestedOff=false;wakeRequestedAt=0;wakeReconnectNeeded=false;offRequestedAt=0;lastVolumeEvidenceAt=0;powerEpoch++;powerCooldownUntil=0
@@ -6888,7 +6902,7 @@ class MainActivity : Activity() {
         settingAction(speaker,"Spotify · 4 preset","Lưu preset và gán Magic"){classic?.let{labSpotifyMenu(it)} ?: feedback("Kết nối loa trước.")}
         musicLedSwitch(speaker)
         settingAction(speaker,"Nghe lệnh Bluetooth và sao chép log","HCI · lọc EQ, Magic, ngôn ngữ, PartyUp của loa đang chọn"){labHciMenu()}
-        settingToggle(speaker,"Loa đọc pin khi còn 15%","voiceLowBattery",false)
+        settingToggle(speaker,"Loa báo khi pin yếu","voiceLowBattery",false)
         settingAction(speaker,"Tự tắt khi ngừng nhạc","Chỉ khi ứng dụng đang mở"){
             showChoices("Tự tắt khi ngừng nhạc","Cần quyền đọc nhạc và trạng thái dừng xác định.",listOf(0,5,15,30,60).map{v->Choice(if(v==0)"Không tự tắt" else "$v phút",selected=prefs.getInt("idleMinutes",0)==v){prefs.edit().putInt("idleMinutes",v).apply();idleSince=0}})
         }

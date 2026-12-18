@@ -42,6 +42,28 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     @Published var name = "BOOM 3"
     @Published var status = "Chưa chọn loa"
     @Published var battery: Int?
+    private var lowBatteryTarget: UUID?
+    private var lowBatteryPrevious: Int?
+    private var lowBatteryDischarging = false
+    private let lowBatterySpeech = AVSpeechSynthesizer()
+    private func observeLowBattery(_ value: Int, id: UUID) {
+        if lowBatteryTarget != id {
+            lowBatteryTarget = id; lowBatteryPrevious = nil; lowBatteryDischarging = false
+        }
+        if let previous = lowBatteryPrevious, previous != value { lowBatteryDischarging = value < previous }
+        lowBatteryPrevious = value
+        let key = "voiceLowBattery.mask." + id.uuidString
+        if value > 20 { UserDefaults.standard.removeObject(forKey: key); return }
+        guard UserDefaults.standard.bool(forKey: "voiceLowBattery"), lowBatteryDischarging,
+              matchedAudioRoute, savedID == id, !lowBatterySpeech.isSpeaking else { return }
+        let reached = [20,15,10,5,2,1].enumerated().reduce(0) { $0 | (value <= $1.element ? (1 << $1.offset) : 0) }
+        let mask = UserDefaults.standard.integer(forKey: key)
+        guard (reached & ~mask) != 0 else { return }
+        let utterance = AVSpeechUtterance(string: "Pin loa còn \(value) phần trăm")
+        utterance.voice = AVSpeechSynthesisVoice(language: "vi-VN")
+        lowBatterySpeech.speak(utterance)
+        UserDefaults.standard.set(mask | reached, forKey: key)
+    }
     @Published var ready = false
     @Published var scanning = false
     @Published var writing = false
@@ -419,7 +441,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard characteristic === batteryChar else { return }
         if case .power = task { return }
         if error == nil, let value = characteristic.value, value.count == 1, let v = value.first, v <= 100 {
-            battery = Int(v); batteryUpdatedAt = Date(); batteryPoll.markSuccess(target: peripheral.identifier, now: Date()); finish("Pin loa: \(v)% (BLE)")
+            battery = Int(v); observeLowBattery(Int(v), id: peripheral.identifier); batteryUpdatedAt = Date(); batteryPoll.markSuccess(target: peripheral.identifier, now: Date()); finish("Pin loa: \(v)% (BLE)")
         } else { finish("Đọc pin thất bại: \(error?.localizedDescription ?? "dữ liệu không hợp lệ")") }
     }
     func setPower(_ on: Bool) {
@@ -468,6 +490,7 @@ struct Home: View {
     @AppStorage("labAutoColor") private var labAutoColor = true
     @AppStorage("speakerImagePercent") private var size = 125
     @AppStorage("autoBattery") private var autoBattery = true
+    @AppStorage("voiceLowBattery") private var voiceLowBattery = false
     @AppStorage("batteryPercentInside") private var batteryInside = true
     @AppStorage("tapHaptic") private var haptic = true
     @AppStorage("hideSystemBars") private var hideBars = false
@@ -782,6 +805,7 @@ struct Home: View {
             section("Điều khiển loa")
             card {
                 Toggle(tr("Tự cập nhật pin"), isOn: $autoBattery)
+                Toggle(tr("Loa báo khi pin yếu"), isOn: $voiceLowBattery)
                 action("Đọc pin") { ble.refreshBattery() }
                 Text(tr("Nguồn và pin qua BLE. Âm lượng đầu ra iOS qua điều khiển hệ thống.")).font(.caption).foregroundStyle(.secondary)
             }

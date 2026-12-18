@@ -363,7 +363,7 @@ enum AppLanguage {
         "Làm mờ ảnh bìa đang phát; tắt để dùng màu loa": "Blur current cover; disable to use speaker color",
         "Đổi vị trí micro và nguồn": "Swap microphone and power buttons",
         "Điều khiển loa": "Speaker controls",
-        "Loa đọc pin khi còn 15%": "Announce battery at 15%",
+        "Loa báo khi pin yếu": "Announce low battery",
         "Loa đọc pin": "Announce battery",
         "Tự tắt khi ngừng nhạc": "Auto power off when music stops",
         "Chỉ khi ứng dụng đang mở": "Only while the app is open",
