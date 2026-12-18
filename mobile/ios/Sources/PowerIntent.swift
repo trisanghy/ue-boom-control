@@ -145,3 +145,22 @@ struct PowerIntent: Equatable {
         return Data(bytes + [on ? UInt8(1) : UInt8(2)])
     }
 }
+
+/// One explicit user action permits at most three absolute writes, never toggles.
+enum PowerRepeatPolicy {
+    static let maxWrites = 3
+    static let deadline: TimeInterval = 60
+    static func delay(on: Bool) -> TimeInterval { on ? 6 : 5 }
+    enum Decision: Equatable { case confirmed, retry, unconfirmed }
+    static func decide(on: Bool, physical: Bool?, matchedRoute: Bool, writes: Int) -> Decision {
+        if on {
+            if matchedRoute || physical == true { return .confirmed }
+            return writes < maxWrites ? .retry : .unconfirmed
+        }
+        if physical == false { return .confirmed }
+        if physical == true || matchedRoute {
+            return writes < maxWrites ? .retry : .unconfirmed
+        }
+        return .unconfirmed
+    }
+}
