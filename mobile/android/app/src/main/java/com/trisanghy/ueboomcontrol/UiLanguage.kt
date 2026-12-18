@@ -366,7 +366,7 @@ internal object UiLanguage {
         "Làm mờ ảnh bìa đang phát; tắt để dùng màu loa" to "Blur current cover; disable to use speaker color",
         "Đổi vị trí micro và nguồn" to "Swap microphone and power buttons",
         "Điều khiển loa" to "Speaker controls",
-        "Loa đọc pin khi còn 15%" to "Announce battery at 15%",
+        "Loa báo khi pin yếu" to "Announce low battery",
         "Loa đọc pin" to "Announce battery",
         "Tự tắt khi ngừng nhạc" to "Auto power off when music stops",
         "Chỉ khi ứng dụng đang mở" to "Only while the app is open",

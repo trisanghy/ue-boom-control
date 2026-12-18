@@ -727,6 +727,36 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var battery: Int?
     @Published private(set) var batteryUpdatedAt: Date?
     private var batteryPoll = BatteryPollPolicy()
+    @Published var voiceLowBattery = UserDefaults.standard.bool(forKey: "voiceLowBattery") {
+        didSet { UserDefaults.standard.set(voiceLowBattery, forKey: "voiceLowBattery") }
+    }
+    private var lowBatteryTarget = ""
+    private var lowBatteryPrevious: Int?
+    private var lowBatteryDischarging = false
+    private func observeLowBattery(_ value: Int) {
+        if lowBatteryTarget != classicSelected {
+            lowBatteryTarget = classicSelected; lowBatteryPrevious = nil; lowBatteryDischarging = false
+        }
+        if let previous = lowBatteryPrevious, previous != value { lowBatteryDischarging = value < previous }
+        lowBatteryPrevious = value
+        if value > 20 { UserDefaults.standard.removeObject(forKey: "voiceLowBattery.mask." + classicSelected) }
+    }
+    private func announceLowBatteryIfNeeded() -> Bool {
+        guard voiceLowBattery, lowBatteryTarget == classicSelected, lowBatteryDischarging,
+              let value = lowBatteryPrevious, value <= 20, ready, !working, !scanning, !wakeSent,
+              !actionCooling, confirmedConnected, powerEvidence != .offRequested,
+              classicDevices[classicSelected] != nil else { return false }
+        let key = "voiceLowBattery.mask." + classicSelected
+        let reached = [20,15,10,5,2,1].enumerated().reduce(0) { $0 | (value <= $1.element ? (1 << $1.offset) : 0) }
+        let mask = UserDefaults.standard.integer(forKey: key)
+        guard (reached & ~mask) != 0 else { return false }
+        let target = classicSelected
+        classicWrite([0x02, 0x01, 0x6B], label: L("Đọc pin bằng loa", "Speak battery level")) { [weak self] in
+            guard self?.classicSelected == target else { return }
+            UserDefaults.standard.set(mask | reached, forKey: key)
+        }
+        return true
+    }
     private var ownsBLEConnection = false
     @Published private var drainingBLE: UUID?
     private var drainToken = UUID()
@@ -1013,6 +1043,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         selected = id; run(.battery)
     }
     func pollBatteryIfDue(now: Date = Date()) {
+        if announceLowBatteryIfNeeded() { return }
         guard ready, !working, !scanning, !wakeSent, !actionCooling, confirmedConnected,
               powerEvidence != .offRequested, let id = linkedID,
               timerEnd.map({ $0.timeIntervalSince(now) > 25 }) ?? true,
@@ -1329,7 +1360,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard busy, current === peripheral, characteristic.uuid == batt else { return }
-        if let error = error { finish(L("Đọc pin lỗi: \(error.localizedDescription)", "Battery read error: \(error.localizedDescription)")) } else if let b = characteristic.value?.first, b <= 100 { battery = Int(b); batteryUpdatedAt = Date(); finish(L("Pin: \(b)%", "Battery: \(b)%")) } else { finish(L("Không nhận được giá trị pin hợp lệ.", "No valid battery value received.")) }
+        if let error = error { finish(L("Đọc pin lỗi: \(error.localizedDescription)", "Battery read error: \(error.localizedDescription)")) } else if let b = characteristic.value?.first, b <= 100 { battery = Int(b); batteryUpdatedAt = Date(); observeLowBattery(Int(b)); finish(L("Pin: \(b)%", "Battery: \(b)%")) } else { finish(L("Không nhận được giá trị pin hợp lệ.", "No valid battery value received.")) }
     }
     func finish(_ message: String) {
         operationID = UUID(); submittedPower = false; verifyOnly = false; bindingClassic = ""; autoBinding = ""
@@ -3672,6 +3703,7 @@ struct ContentView: View {
                     }.buttonStyle(PressFeedback()).background(RoundedRectangle(cornerRadius: 8).fill(panel))
                     if appearanceState.expanded { appearanceSettings }
                     speakerSizeSettings
+                    Toggle(L("Loa báo khi pin yếu", "Announce low battery"), isOn: $model.voiceLowBattery).toggleStyle(.switch).padding(9).background(RoundedRectangle(cornerRadius: 8).fill(panel))
                     advancedSettings
                     aboutSettings
                 }.padding(2)
@@ -4317,7 +4349,7 @@ Blur current cover; disable to use speaker color|Flouter la pochette ; désactiv
 Swap microphone and power buttons|Permuter les boutons micro et marche|Intercambiar botones de micrófono y encendido|Mikrofon- und Einschalttaste tauschen|マイクと電源ボタンを入れ替える|交换麦克风和电源按钮
 Power and microphone button size|Taille des boutons marche et micro|Tamaño de botones de encendido y micrófono|Größe der Ein- und Mikrofontasten|電源とマイクボタンのサイズ|电源和麦克风按钮大小
 Button size|Taille des boutons|Tamaño de botones|Tastengröße|ボタンのサイズ|按钮大小
-Announce battery at 15%|Annoncer la batterie à 15 %|Anunciar batería al 15 %|Akkustand bei 15 % ansagen|残量15%で読み上げ|电量15%时播报
+Announce low battery|Annoncer la batterie faible|Anunciar batería baja|Niedrigen Akkustand ansagen|電池残量低下を読み上げ|低电量时播报
 Auto power off when music stops|Arrêt automatique à la fin de la musique|Apagado automático al detener la música|Automatisch ausschalten, wenn Musik stoppt|音楽停止時に自動電源オフ|音乐停止时自动关机
 Only while the app is open|Uniquement lorsque l’application est ouverte|Solo con la aplicación abierta|Nur bei geöffneter App|アプリ起動中のみ|仅应用打开时
 Never auto power off|Ne jamais éteindre automatiquement|Nunca apagar automáticamente|Nie automatisch ausschalten|自動電源オフなし|从不自动关机

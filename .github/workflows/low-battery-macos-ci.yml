@@ -1,0 +1,27 @@
+name: macOS low battery CI
+on:
+  push:
+    branches: [experiment/ue-boom-lab, experiment/mobile-ios-android]
+    paths:
+      - 'ue-boom-control/Sources/**'
+      - 'ue-boom-control/Resources/**'
+      - '.github/workflows/low-battery-macos-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ue-boom-control
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/prepare-thumbnails.sh
+      - run: python3 scripts/test-policies.py
+      - run: xcrun swiftc -frontend -parse Sources/Main.swift
+      - run: bash scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macOS-low-battery
+          path: ue-boom-control/dist/*.dmg
