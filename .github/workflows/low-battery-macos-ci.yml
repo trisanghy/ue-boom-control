@@ -5,6 +5,7 @@ on:
     paths:
       - 'ue-boom-control/Sources/**'
       - 'ue-boom-control/Resources/**'
+      - 'ue-boom-control/scripts/**'
       - '.github/workflows/low-battery-macos-ci.yml'
   workflow_dispatch:
 permissions:
