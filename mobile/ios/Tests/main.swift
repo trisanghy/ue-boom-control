@@ -83,8 +83,13 @@ precondition(!intent.wantsOn(now: 245, matchedRoute: true))
 precondition(PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["boom 3"]))
 precondition(!PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["AirPods"]))
 precondition(!PowerIntent.matchesRoute(name: "BOOM 3", outputs: ["BOOM 3", "BOOM 3"]))
-precondition(PowerIntent.payload(on: true) == Data([0,0,0,0,0,0,1]))
-precondition(PowerIntent.payload(on: false) == Data([0,0,0,0,0,0,2]))
+precondition(PowerIntent.payload(on: true, hostMAC: "A4:12:34:56:78:9B") == Data([0xA4,0x12,0x34,0x56,0x78,0x9B,1]))
+precondition(PowerIntent.payload(on: false, hostMAC: "a4-12-34-56-78-9b") == Data([0xA4,0x12,0x34,0x56,0x78,0x9B,2]))
+precondition(PowerIntent.payload(on: true, hostMAC: " A4123456789B ") == Data([0xA4,0x12,0x34,0x56,0x78,0x9B,1]))
+for invalid in ["", "00:00:00:00:00:00", "02:00:00:00:00:00", "FF:FF:FF:FF:FF:FF", "01:12:34:56:78:9B", "A4:12:34:56:78", "A4:12:34:56:78:ZZ"] {
+    precondition(PowerIntent.payload(on: true, hostMAC: invalid) == nil)
+    precondition(PowerIntent.payload(on: false, hostMAC: invalid) == nil)
+}
 print("Power intent and route checks passed")
 
 precondition(DashboardMetrics.shouldSwitch(dx: 0, dy: 65, expanded: false, atTop: true))

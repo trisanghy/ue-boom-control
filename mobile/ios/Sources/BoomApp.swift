@@ -120,6 +120,12 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     @Published var showAllDevices = false
     @Published private(set) var audioSpeaker: String?
     @Published private(set) var selectedVerified = false
+    // iOS public APIs do not expose the paired host's Bluetooth MAC.
+    // Keep the user-entered address local; never include it in diagnostic logs.
+    @Published var hostMAC = UserDefaults.standard.string(forKey: "boom.power.hostMAC") ?? "" {
+        didSet { UserDefaults.standard.set(hostMAC, forKey: "boom.power.hostMAC") }
+    }
+    var hasValidHostMAC: Bool { PowerIntent.hostMACBytes(hostMAC) != nil }
     private var scanCompleted = false
     private var targetedScan = false
     @Published private(set) var ueAdvertisementIDs = Set<UUID>()
@@ -260,6 +266,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard foreground, central.state == .poweredOn, !writing, !scanning, draining == nil,
               let on = queuedPower, let id = queuedTarget else { return }
         clearQueuedPower()
+        guard hasValidHostMAC else { note = "Nhập địa chỉ Bluetooth của iPhone trước khi gửi lệnh nguồn."; return }
         guard savedID == id, let p = savedDevice(), p.identifier == id else { note = "Loa đã thay đổi; chưa gửi lệnh."; return }
         begin(p, task: .power(on))
     }
@@ -464,21 +471,13 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         stopScan(); scanCompleted = false; scanBuffer = ScanSnapshot(); scanCount = 0; advertisedNames.removeAll(); signals.removeAll(); rejected.removeAll(); verifiedNames.removeAll(); fe61Candidates.removeAll()
         recoverKnownDevices()
         ueAdvertisementIDs.removeAll()
-        scanning = true; targetedScan = true
-        note = "Đang tìm riêng BLE của UE BOOM…"
+        scanning = true; targetedScan = false
+        note = "Đang quét tất cả BLE để tìm loa UE BOOM…"
         recoveryAutoScheduled = false
         trace("Start scan; recovered=\(scanBuffer.devices.count), route=\(audioRouteNames.joined(separator: ","))")
         let token = UUID(); scanToken = token
-        central.scanForPeripherals(withServices: ueScanServices, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
-        trace("Targeted scan: FE61/61FE/FE9F")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
-            guard let self = self, self.scanToken == token, self.scanning else { return }
-            self.central.stopScan()
-            self.targetedScan = false
-            self.note = "Đang tìm thêm thiết bị BLE gần đây…"
-            self.trace("Targeted scan ended; UE=\(self.ueAdvertisementIDs.count); starting unfiltered scan")
-            self.central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
-        }
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        trace("Unfiltered scan (macOS discovery strategy)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
             guard let self = self, self.scanToken == token else { return }
             self.stopScan(); self.scanCompleted = true; self.recoverKnownDevices()
@@ -630,7 +629,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         identityReads = []; identityReading = nil; identityCode = nil
         if case .power(let on) = task { powerInFlight = on } else { powerInFlight = nil }
         power = nil; batteryChar = nil; deviceNameChar = nil; readingDeviceName = false; pendingServices = []; serviceQueue.removeAll(); discoveryComplete = false
-        if let old = retainedPeripheral, old !== p { releaseRetained() }
+        if let old = retainedPeripheral, old !== p { releaseRetained(); selectedVerified = false }
         ownsConnection = p.state != .connected || (retainedPeripheral === p && retainedOwned)
         p.delegate = self
         if !selectedVerified || savedID != p.identifier { status = "Đang kết nối BLE" }
@@ -639,7 +638,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         let token = UUID(); operationToken = token
         if p.state == .connected { discoverServices(p) }
         else { central.connect(p, options: nil) }
-        let timeout: TimeInterval = { switch task { case .battery, .wakeRead: return 10; case .probe, .power, .verify: return 12; case .identity: return 22 } }()
+        let timeout: TimeInterval = { switch task { case .battery, .wakeRead: return 10; case .probe, .power, .verify: return 22; case .identity: return 22 } }()
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
             guard let self = self, self.operationToken == token, self.writing else { return }
             let oldTask = self.task
@@ -657,13 +656,13 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         speakTarget = nil
         operationToken = UUID(); let p = target
         let keep = retain && central.state == .poweredOn && discoveryComplete &&
-            power != nil && p?.identifier == savedID && p?.state == .connected
+            (power != nil || batteryChar != nil) && p?.identifier == savedID && p?.state == .connected
         let close = ownsConnection && !keep
         if !keep, p?.identifier == savedID { selectedVerified = false }
         if keep, let p = p {
             retainedPeripheral = p; retainedOwned = ownsConnection
-            selectedVerified = true
-            trace("Retain verified BLE \(p.identifier.uuidString.suffix(6))")
+            selectedVerified = power != nil
+            trace("Retain BLE \(p.identifier.uuidString.suffix(6)); power=\(selectedVerified)")
         } else if let p = p, retainedPeripheral === p {
             retainedPeripheral = nil; retainedOwned = false
         }
@@ -672,7 +671,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         power = nil; batteryChar = nil; deviceNameChar = nil; readingDeviceName = false; pendingServices = []; serviceQueue.removeAll(); discoveryComplete = false
         ready = central.state == .poweredOn && savedID != nil
         status = ready ? (selectedVerified ? "BLE đã xác minh" : "Loa đã lưu") : (audioSpeaker != nil ? "Đã kết nối âm thanh • chưa xác minh BLE" : "Chưa chọn loa")
-        note = message.isEmpty && keep ? "BLE đã xác minh" : message
+        note = message.isEmpty && keep ? (selectedVerified ? "BLE đã xác minh" : "BLE đọc pin • chưa có GATT nguồn") : message
         if !message.isEmpty { trace(message) }
         if let p = p, close, p.state != .disconnected {
             draining = p.identifier; drainingPeripheral = p; let token = UUID(); drainToken = token
@@ -843,7 +842,10 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
     private func sendPower(_ peripheral: CBPeripheral, characteristic: CBCharacteristic, on: Bool) {
         guard writing, !submitted, target === peripheral, power === characteristic, discoveryComplete else { return }
-        let payload = PowerIntent.payload(on: on)
+        guard let payload = PowerIntent.payload(on: on, hostMAC: hostMAC) else {
+            finish("Nhập địa chỉ Bluetooth hợp lệ của iPhone trước khi điều khiển nguồn.", retain: true); return
+        }
+        trace("Power write: paired host address configured; action=\(on ? "on" : "off")")
         if characteristic.properties.contains(.write) {
             submitted = true; peripheral.writeValue(payload, for: characteristic, type: .withResponse)
         } else if characteristic.properties.contains(.writeWithoutResponse) && peripheral.canSendWriteWithoutResponse {
@@ -929,6 +931,7 @@ final class BoomBLE: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         }
     }
     func setPower(_ on: Bool) {
+        guard hasValidHostMAC else { note = "Nhập địa chỉ Bluetooth của iPhone trước khi gửi lệnh nguồn."; return }
         guard powerReady else { note = "Đang xử lý lệnh nguồn."; return }
         guard let id = savedID, let p = savedDevice(), p.identifier == id else { note = "Chọn và xác minh loa BLE trước."; recoverSelection(); return }
         if batteryInFlight || draining != nil {
@@ -1010,6 +1013,7 @@ struct Home: View {
     private var sizes: [Int] { [100,125,135,150,170] }
     private func tap() { if haptic { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
     private func power(_ on: Bool) {
+        if !ble.hasValidHostMAC { tap(); openDevices(); return }
         if !ble.hasSelection || (ble.audioSpeaker != nil && !ble.matchedAudioRoute) {
             tap(); openDevices(); return
         }
@@ -1277,6 +1281,22 @@ struct Home: View {
         }.buttonStyle(PressFeedback())
     }
     private func open(_ url: String) { if let u = URL(string: url) { UIApplication.shared.open(u) } }
+    private var powerHostConfiguration: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(tr("MAC Bluetooth của iPhone")).font(.subheadline.weight(.semibold))
+            TextField("AA:BB:CC:DD:EE:FF", text: $ble.hostMAC)
+                .font(.system(.body, design: .monospaced))
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled(true)
+                .keyboardType(.asciiCapable)
+                .textFieldStyle(.roundedBorder)
+                .disabled(ble.writing || ble.powerBusy)
+            Text(ble.hasValidHostMAC
+                 ? tr("Địa chỉ hợp lệ • chỉ lưu trên thiết bị")
+                 : tr("Cài đặt iPhone → Cài đặt chung → Giới thiệu → Bluetooth. Nhập MAC của iPhone đã ghép đôi với loa, không phải MAC loa hay Wi-Fi."))
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(8)
+    }
     private var settingsContent: some View {
         VStack(spacing: 12) {
             section("Ngôn ngữ ứng dụng")
@@ -1289,6 +1309,7 @@ struct Home: View {
             card {
                 action("Chọn loa", detail: ble.hasSelection ? ble.name : "Chưa chọn") { openDevices() }
                 action("Kết nối lại BLE") { ble.reconnectSelected() }.disabled(!ble.hasSelection || ble.writing)
+                powerHostConfiguration
                 action("Kết nối Bluetooth") { bluetoothHelp = true }
                 HStack {
                     Text(ble.currentBluetoothRoute ?? tr("Chọn đầu ra Bluetooth")).font(.subheadline)
@@ -1412,6 +1433,7 @@ struct Home: View {
                     action(ble.candidateLabel(p), detail: ble.details[p.identifier] ?? "Kiểm tra GATT chỉ đọc") { ble.probe(p) }.disabled(ble.writing)
                 }
             }
+            powerHostConfiguration
             Toggle(tr("Hiện tất cả BLE"), isOn: $ble.showAllDevices).padding(12)
             if ble.showAllDevices {
                 section("Tất cả BLE gần đây")

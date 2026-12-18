@@ -83,5 +83,27 @@ struct PowerIntent: Equatable {
         }
         return candidates.count == 1 ? candidates[0] : nil
     }
-    static func payload(on: Bool) -> Data { Data([0, 0, 0, 0, 0, 0, on ? 1 : 2]) }
+    // The host address is the paired iPhone's Bluetooth address, not the
+    // speaker address, Wi-Fi address, CoreBluetooth UUID or a guessed value.
+    static func hostMACBytes(_ address: String) -> [UInt8]? {
+        let raw = address.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ":", with: "")
+            .replacingOccurrences(of: "-", with: "")
+        guard raw.utf8.count == 12,
+              raw.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }) else { return nil }
+        var bytes: [UInt8] = []
+        var index = raw.startIndex
+        for _ in 0..<6 {
+            let end = raw.index(index, offsetBy: 2)
+            guard let byte = UInt8(raw[index..<end], radix: 16) else { return nil }
+            bytes.append(byte); index = end
+        }
+        guard bytes != [0,0,0,0,0,0], bytes != [255,255,255,255,255,255],
+              bytes != [2,0,0,0,0,0], let first = bytes.first, first & 1 == 0 else { return nil }
+        return bytes
+    }
+    static func payload(on: Bool, hostMAC: String) -> Data? {
+        guard let bytes = hostMACBytes(hostMAC) else { return nil }
+        return Data(bytes + [on ? UInt8(1) : UInt8(2)])
+    }
 }
