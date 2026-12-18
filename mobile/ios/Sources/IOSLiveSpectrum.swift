@@ -58,8 +58,14 @@ final class IOSMicSpectrum: ObservableObject {
         var n = 1
         while n*2 <= min(samples.count,1024) { n *= 2 }
         guard n >= 32, rate > 0 else { return Array(repeating: 0, count: 48) }
-        var re = (0..<n).map { Double(samples[$0]) * (0.5-0.5*cos(2*Double.pi*Double($0)/Double(n-1))) }
-        var im = Array(repeating: 0.0,count:n)
+        var re = [Double](repeating: 0, count: n)
+        var im = [Double](repeating: 0, count: n)
+        let windowStep: Double = (2.0 * Double.pi) / Double(n - 1)
+        for i in 0..<n {
+            let angle: Double = windowStep * Double(i)
+            let window: Double = 0.5 - 0.5 * cos(angle)
+            re[i] = Double(samples[i]) * window
+        }
         var j = 0
         for i in 1..<n {
             var bit = n/2
@@ -79,15 +85,32 @@ final class IOSMicSpectrum: ObservableObject {
             }
             len *= 2
         }
-        let high = min(16000,rate/2)
-        guard high > 60 else { return Array(repeating: 0, count: 48) }
-        return (0..<48).map { band in
-            let lo = 60*pow(high/60,Double(band)/48), hi = 60*pow(high/60,Double(band+1)/48)
-            let first = max(1,min(n/2-1,Int(lo*Double(n)/rate)))
-            let last = max(first,min(n/2-1,Int(ceil(hi*Double(n)/rate))))
-            let peak = (first...last).map { hypot(re[$0],im[$0])*4/Double(n) }.max() ?? 0
-            return min(1,max(0,(20*log10(max(1e-8,peak))+65)/65))
+        let high: Double = min(16000.0, rate / 2.0)
+        guard high > 60.0 else { return [Double](repeating: 0, count: 48) }
+        let ratio: Double = high / 60.0
+        let hzToBin: Double = Double(n) / rate
+        let maxBin: Int = n / 2 - 1
+        let amplitudeScale: Double = 4.0 / Double(n)
+        var result = [Double](repeating: 0, count: 48)
+        for band in 0..<48 {
+            let lowFraction: Double = Double(band) / 48.0
+            let highFraction: Double = Double(band + 1) / 48.0
+            let lo: Double = 60.0 * pow(ratio, lowFraction)
+            let hi: Double = 60.0 * pow(ratio, highFraction)
+            let lowBin: Int = Int(lo * hzToBin)
+            let highBin: Int = Int(ceil(hi * hzToBin))
+            let first: Int = max(1, min(maxBin, lowBin))
+            let last: Int = max(first, min(maxBin, highBin))
+            var peak: Double = 0
+            for bin in first...last {
+                let magnitude: Double = hypot(re[bin], im[bin])
+                peak = max(peak, magnitude * amplitudeScale)
+            }
+            let decibels: Double = 20.0 * log10(max(1e-8, peak))
+            let normalized: Double = (decibels + 65.0) / 65.0
+            result[band] = min(1.0, max(0.0, normalized))
         }
+        return result
     }
 }
 struct IOSLiveSpectrum: View {
