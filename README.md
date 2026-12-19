@@ -27,7 +27,7 @@
 <!-- UE_RELEASES_END -->
 
 <!-- UE_BUILD_BEGIN -->
-**Ưu tiên macOS Stable; chỉ dùng DMG nhánh khi chưa có Stable. Bản CI tham chiếu: 0.4.55** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49924268423) · Source `567e4d562215`
+**Ưu tiên macOS Stable 0.4.56; Windows chưa có Stable.** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49924268423) · [Release macOS 0.4.56](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-v0.4.56)
 <!-- UE_BUILD_END -->
 
 ### macOS
