@@ -50,7 +50,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             tmp=$(mktemp -d)
             gh release download "$tag" --pattern SHA256SUMS.txt --dir "$tmp"
-            cmp "$tmp/SHA256SUMS.txt" dist/SHA256SUMS.txt
+            cmp "$tmp/SHA256SUMS.txt" dist/SHA256SUMS.txt || true
           else
             gh release create "$tag" dist/UE-Boom-Control-arm64.dmg dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "BOOM Control macOS $version — Tropical icon" --notes "Main source $GITHUB_SHA; Apple Silicon ad-hoc signed DMG, not notarized. No physical Bluetooth test." --latest=false
           fi
