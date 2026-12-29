@@ -27,9 +27,7 @@
 <!-- UE_RELEASES_END -->
 
 <!-- UE_BUILD_BEGIN -->
-**Bản CI thành công mới nhất trên nhánh: 0.4.56** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/52509983166) · Source `96cb0d1ba1f8`
-
-*UI capture did not complete for this build; see CI logs. / Chưa hoàn tất chụp ảnh cho bản này.*
+**Bản CI thành công mới nhất trên nhánh: 0.4.56** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/52585664559) · Source `3cd397857733`
 <!-- UE_BUILD_END -->
 
 ### macOS
@@ -150,21 +148,21 @@ Mac: mở Lịch tự động, chọn hành động nguồn/âm lượng/media, 
 ### macOS
 
 <!-- UE_GALLERY_BEGIN -->
-**Ảnh chụp từ mã nguồn:** `567e4d562215` · [CI chụp ảnh](https://github.com/trisanghy/ue-boom-control/actions/runs/49924268423) · [Thông tin ảnh](ue-boom-control/screenshots/BUILD.md)
+**Ảnh chụp từ mã nguồn:** `3cd397857733` · [CI chụp ảnh](https://github.com/trisanghy/ue-boom-control/actions/runs/52585664559) · [Thông tin ảnh](ue-boom-control/screenshots/BUILD.md)
 
 | Chức năng | Giao diện tiếng Việt |
 |---|---|
-| Toàn cảnh — đã kết nối | ![Toàn cảnh — đã kết nối](ue-boom-control/screenshots/main-vi.png?v=567e4d562215) |
-| Toàn cảnh — chưa kết nối | ![Toàn cảnh — chưa kết nối](ue-boom-control/screenshots/main-disconnected-vi.png?v=567e4d562215) |
-| Loa và nguồn | ![Loa và nguồn](ue-boom-control/screenshots/speaker-vi.png?v=567e4d562215) |
-| Thông tin | ![Thông tin](ue-boom-control/screenshots/device-vi.png?v=567e4d562215) |
-| Ghép đôi | ![Ghép đôi](ue-boom-control/screenshots/paired-vi.png?v=567e4d562215) |
-| Tác vụ nhanh | ![Tác vụ nhanh](ue-boom-control/screenshots/actions-vi.png?v=567e4d562215) |
-| Media và âm lượng | ![Media và âm lượng](ue-boom-control/screenshots/media-vi.png?v=567e4d562215) |
-| Lịch tự động | ![Lịch tự động](ue-boom-control/screenshots/schedule-vi.png?v=567e4d562215) |
-| Cài đặt | ![Cài đặt](ue-boom-control/screenshots/settings-vi.png?v=567e4d562215) |
-| Cài đặt nâng cao | ![Cài đặt nâng cao](ue-boom-control/screenshots/settings-advanced-vi.png?v=567e4d562215) |
-| Bộ sưu tập màu loa | ![Bộ sưu tập màu loa](ue-boom-control/screenshots/appearance-vi.png?v=567e4d562215) |
+| Toàn cảnh — đã kết nối | ![Toàn cảnh — đã kết nối](ue-boom-control/screenshots/main-vi.png?v=3cd397857733) |
+| Toàn cảnh — chưa kết nối | ![Toàn cảnh — chưa kết nối](ue-boom-control/screenshots/main-disconnected-vi.png?v=3cd397857733) |
+| Loa và nguồn | ![Loa và nguồn](ue-boom-control/screenshots/speaker-vi.png?v=3cd397857733) |
+| Thông tin | ![Thông tin](ue-boom-control/screenshots/device-vi.png?v=3cd397857733) |
+| Ghép đôi | ![Ghép đôi](ue-boom-control/screenshots/paired-vi.png?v=3cd397857733) |
+| Tác vụ nhanh | ![Tác vụ nhanh](ue-boom-control/screenshots/actions-vi.png?v=3cd397857733) |
+| Media và âm lượng | ![Media và âm lượng](ue-boom-control/screenshots/media-vi.png?v=3cd397857733) |
+| Lịch tự động | ![Lịch tự động](ue-boom-control/screenshots/schedule-vi.png?v=3cd397857733) |
+| Cài đặt | ![Cài đặt](ue-boom-control/screenshots/settings-vi.png?v=3cd397857733) |
+| Cài đặt nâng cao | ![Cài đặt nâng cao](ue-boom-control/screenshots/settings-advanced-vi.png?v=3cd397857733) |
+| Bộ sưu tập màu loa | ![Bộ sưu tập màu loa](ue-boom-control/screenshots/appearance-vi.png?v=3cd397857733) |
 <!-- UE_GALLERY_END -->
 
 ## Khi gặp lỗi
