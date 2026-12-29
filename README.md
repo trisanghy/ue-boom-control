@@ -27,7 +27,9 @@
 <!-- UE_RELEASES_END -->
 
 <!-- UE_BUILD_BEGIN -->
-**Ưu tiên macOS Stable 0.4.56; Windows chưa có Stable.** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49924268423) · [Release macOS 0.4.56](https://github.com/trisanghy/ue-boom-control/releases/tag/macos-v0.4.56)
+**Bản CI thành công mới nhất trên nhánh: 0.4.56** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/52509983166) · Source `96cb0d1ba1f8`
+
+*UI capture did not complete for this build; see CI logs. / Chưa hoàn tất chụp ảnh cho bản này.*
 <!-- UE_BUILD_END -->
 
 ### macOS

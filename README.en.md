@@ -27,7 +27,9 @@ Native speaker control for macOS, Android and iOS, focused on Ultimate Ears BOOM
 <!-- UE_RELEASES_END -->
 
 <!-- UE_BUILD_BEGIN -->
-**Latest successful branch build: 0.4.55** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/49924268423) · Source `567e4d562215`
+**Latest successful branch build: 0.4.56** · [CI](https://github.com/trisanghy/ue-boom-control/actions/runs/52509983166) · Source `96cb0d1ba1f8`
+
+*UI capture did not complete for this build; see CI logs. / Chưa hoàn tất chụp ảnh cho bản này.*
 <!-- UE_BUILD_END -->
 
 Mac: use the [Stable-first automatic installer](https://github.com/trisanghy/ue-boom-control/blob/main/ue-boom-control/scripts/install-mac-stable.sh). A verified branch DMG is used only when no matching Stable release exists. The DMG is ad-hoc signed, not notarized; full media support depends on a compatible helper. Android: install the APK, grant Bluetooth permission, then use Settings → Check for updates. Update in place only with the matching signature. iOS: sign and provision the IPA using a supported installation workflow; downloading alone does not install it.
